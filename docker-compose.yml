@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    container_name: doghood-db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-doghood}
+      POSTGRES_USER: ${POSTGRES_USER:-doghood}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-locally}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-doghood} -d ${POSTGRES_DB:-doghood}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # MinIO's official images are no longer publicly pullable from Docker Hub/Quay
+  # (checked 2026-12-21). This legacy image is local-dev only; choosing the S3
+  # provider for pilot/staging is an OPEN QUESTION.
+  minio:
+    image: bitnamilegacy/minio:latest
+    container_name: doghood-minio
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-doghood-local}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change-me-locally}
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio-data:/data
+
+volumes:
+  db-data:
+  minio-data:

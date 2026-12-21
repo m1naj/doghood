@@ -1,0 +1,33 @@
+# dependencies
+node_modules/
+**/node_modules/
+
+# next.js
+frontend/.next/
+frontend/out/
+
+# builds
+backend/target/
+*.jar
+
+# environment
+.env
+.env.local
+.env.*.local
+!**/.env.example
+
+# tests
+frontend/playwright-report/
+frontend/test-results/
+frontend/blob-report/
+
+# logs
+*.log
+npm-debug.log*
+*.tsbuildinfo
+
+# os/editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
