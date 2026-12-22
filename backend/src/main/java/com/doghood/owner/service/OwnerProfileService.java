@@ -64,7 +64,9 @@ public class OwnerProfileService {
                 city.getName(),
                 city.getCountryCode(),
                 city.getTimeZone(),
-                city.isDemo()
+                city.isDemo(),
+                city.getCenterLat(),
+                city.getCenterLon()
         );
 
         return new OwnerProfileResponse(

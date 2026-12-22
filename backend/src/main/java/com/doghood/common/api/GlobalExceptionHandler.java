@@ -1,12 +1,15 @@
 package com.doghood.common.api;
 
+import jakarta.validation.ConstraintViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
@@ -38,6 +41,16 @@ public class GlobalExceptionHandler {
         // Do not echo the rejected value: it may be user-supplied input.
         return ResponseEntity.badRequest()
                 .body(new ApiErrorResponse("invalid_request", "Request parameter is invalid"));
+    }
+
+    @ExceptionHandler({
+            HandlerMethodValidationException.class,
+            MissingServletRequestParameterException.class,
+            ConstraintViolationException.class
+    })
+    public ResponseEntity<ApiErrorResponse> onInvalidParameter(Exception exception) {
+        return ResponseEntity.badRequest()
+                .body(new ApiErrorResponse("validation_error", "Request parameter is invalid"));
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)

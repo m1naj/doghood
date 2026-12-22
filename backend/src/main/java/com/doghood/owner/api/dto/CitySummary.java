@@ -7,6 +7,8 @@ public record CitySummary(
         String name,
         String countryCode,
         String timeZone,
-        boolean demo
+        boolean demo,
+        Double centerLat,
+        Double centerLon
 ) {
 }

@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for slice 4)
+# Architecture (ADR-0001, accepted for slice 0; updated for slice 5)
 
 ## Shape
 
@@ -16,6 +16,14 @@ Implemented:
   signed download URLs, cleanup on replace/delete.
 - `health` — private owner health journal entries with optional attachments.
 - `reminders` — city-time-zone reminders, recurrence and completion history.
+- `places` — fixed category taxonomy, place cards, controlled attributes and
+  PostGIS nearby search (`V5__places.sql`). Uses `geography(Point,4326)` with a
+  GIST index for `ST_DWithin`/`ST_Distance`; `pg_trgm` GIN indexes support
+  escaped `ILIKE` name/address search. The domain model has no map-vendor
+  dependency. Five explicitly demo places are seeded idempotently only into the
+  demo city when `doghood.places.demo-fixtures-enabled` (env
+  `DOG_PLACES_DEMO_FIXTURES`) is true; when false they are not seeded and any
+  existing demo rows stay hidden from public search/detail.
 
 Cross-module access goes through ports/services and checks ownership on the
 server:
@@ -26,15 +34,19 @@ server:
   `DogDeletingEvent` to delete stored objects after a dog is removed.
 - `health` and `reminders` depend on `DogAccessService`; they do not reach into
   `pets` repositories.
+- `places` owns `Place`, `PlaceCategory`, `PlaceAttribute` and its search SQL;
+  it reads cities only for the demo seeder. `identity` city rows gained nullable
+  `center_lat`/`center_lon`; the demo city center is a search fallback anchor,
+  not a pilot-city decision.
 - The dog's `photo_attachment_id` is optional with `ON DELETE SET NULL`; profile
   photos and health attachments are distinguished by `AttachmentPurpose` so one
   purpose cannot be used in the other flow.
 
-Planned, not yet implemented: `household` sharing, `places`, `place-reviews`,
-`community`, `walk-events`, `lost-pets`, `services`, `moderation`,
-`notifications`. `billing` is later only. The domain model will not depend on a
-map vendor. Future household sharing must extend the same server-side access
-checks instead of adding client-side visibility rules.
+Planned, not yet implemented: `household` sharing, place suggestions/moderation
+queue (slice 6), `place-reviews`, `community`, `walk-events`, `lost-pets`,
+`services`, `moderation`, `notifications`. `billing` is later only. The domain
+model will not depend on a map vendor. Future household sharing must extend the
+same server-side access checks instead of adding client-side visibility rules.
 
 ## Technology decisions
 
@@ -61,6 +73,14 @@ checks instead of adding client-side visibility rules.
 - Public dog cards are opt-in; the response contains only name, photo, breed,
   sex and age in months. Missing and hidden cards both return `404 dog_not_found`.
 - Health records are private to the owner and are not diagnoses or dosages.
+- Place endpoints require authentication in slice 5; anonymous public read
+  access and rate limiting remain open. Exact browser geolocation is requested
+  only on explicit click, sent only as search coordinates and never stored or
+  logged. Places are visible only in public statuses; `NEEDS_REVIEW` and
+  `REJECTED` (and disabled demo rows) return the same `404 place_not_found`.
+- No map tiles or geocoding provider is embedded. The external route action on
+  place details stays disabled unless `NEXT_PUBLIC_ROUTE_URL_TEMPLATE` is set
+  with `{lat}`/`{lon}` placeholders; the provider choice is an open question.
 - Antivirus scanning, photo moderation, EXIF stripping, account export and
   notification delivery are not implemented yet and remain open questions.
 

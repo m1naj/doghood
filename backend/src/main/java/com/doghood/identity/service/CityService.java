@@ -30,7 +30,9 @@ public class CityService {
                 city.getName(),
                 city.getCountryCode(),
                 city.getTimeZone(),
-                city.isDemo()
+                city.isDemo(),
+                city.getCenterLat(),
+                city.getCenterLon()
         );
     }
 }

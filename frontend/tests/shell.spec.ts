@@ -14,6 +14,7 @@ test("app shell works on mobile and desktop", async ({ page }) => {
 
   await page.getByRole("link", { name: "Карта" }).click();
   await expect(page).toHaveURL(/\/map$/);
-  await expect(page.getByText("Места пока не загружены")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Карта");
+  await expect(page.getByText("Войдите в аккаунт")).toBeVisible();
   await expect(page.getByRole("link", { name: "Карта" })).toHaveAttribute("aria-current", "page");
 });

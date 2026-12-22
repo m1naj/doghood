@@ -26,6 +26,12 @@ public class City {
     @Column(name = "is_demo", nullable = false)
     private boolean demo;
 
+    @Column(name = "center_lat")
+    private Double centerLat;
+
+    @Column(name = "center_lon")
+    private Double centerLon;
+
     protected City() {
     }
 
@@ -47,5 +53,13 @@ public class City {
 
     public boolean isDemo() {
         return demo;
+    }
+
+    public Double getCenterLat() {
+        return centerLat;
+    }
+
+    public Double getCenterLon() {
+        return centerLon;
     }
 }

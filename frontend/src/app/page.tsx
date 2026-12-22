@@ -121,6 +121,21 @@ export default function HomePage() {
           ) : null}
         </div>
       ) : null}
+
+      <section className="home-places-entry card" aria-labelledby="home-places-title">
+        <div>
+          <h2 className="section-title" id="home-places-title">
+            Места рядом
+          </h2>
+          <p className="form-hint">
+            Найдите парки, площадки и кафе, куда можно с собакой. Демо-карточки
+            явно помечены и не считаются проверенными.
+          </p>
+        </div>
+        <Link className="button button--secondary" href="/map">
+          Открыть поиск мест
+        </Link>
+      </section>
     </Screen>
   );
 }

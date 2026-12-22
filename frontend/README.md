@@ -1,6 +1,6 @@
 # Doghood frontend
 
-Next.js 16 + TypeScript + React 19, mobile-first PWA shell.
+Next.js 16 + React 19 + TypeScript PWA shell and app flows.
 
 ## Commands
 
@@ -17,6 +17,13 @@ Playwright browsers are required once: `npx playwright install chromium`.
 
 ## Current scope
 
-Only the app shell: design-system tokens, bottom navigation, and honest
-`empty / loading / error / disabled` states. There are no fake actions and no
-invented places, reviews or activity. Domain screens arrive in later slices.
+Mobile-first auth/onboarding, dog profiles with optional photo and opt-in public
+card, private health journal with attachments, reminders, and the places
+directory (`/map` list-based PostGIS search with filters, demo labels and
+geolocation opt-in; `/places/{id}` detail with source, verification status,
+unknown-field labels and a disabled-unless-configured external route action).
+
+There are no embedded map tiles or chosen map provider yet. Demo cards are
+explicitly labelled and unverified; Playwright specs use their own explicit API
+mocks and do not ship demo accounts or data. Open product questions live in
+`../docs/open-questions.md`.

@@ -2,9 +2,11 @@
 
 Mobile-first superapp for dog owners in the CIS. Development is staged; the
 repository currently contains **slice 0 (foundation/app shell), slice 2 (auth,
-owner profile, city/locale), slice 3 (dog profiles and owner-only permissions)
-and slice 4 (dog profile photos + opt-in public dog card, private health journal
-with attachments, and reminders)**. See `Doghood_Full_TZ_Superapp_2026.docx`
+owner profile, city/locale), slice 3 (dog profiles and owner-only permissions),
+slice 4 (dog profile photos + opt-in public dog card, private health journal
+with attachments, and reminders) and slice 5 (places directory with categories,
+attributes, filters and PostGIS nearby search)**. See
+`Doghood_Full_TZ_Superapp_2026.docx`
 (source of truth) and `Doghood_OpenCode_Master_Prompt_2026.md` (working rules).
 Product decisions that are not made yet are listed in
 [docs/open-questions.md](docs/open-questions.md).
@@ -38,6 +40,8 @@ MinIO console: `http://localhost:9001`
 Local defaults connect the backend to PostgreSQL on `localhost:5432` and the
 private MinIO bucket `doghood-private` on `localhost:9000`. Override them with
 the `DOG_STORAGE_*` and `SPRING_DATASOURCE_*` environment variables when needed.
+`DOG_PLACES_DEMO_FIXTURES` (default `true` locally, set `false` outside local
+development) controls the explicitly labelled demo places described below.
 
 ## Implemented API
 
@@ -68,6 +72,9 @@ the `DOG_STORAGE_*` and `SPRING_DATASOURCE_*` environment variables when needed.
 | POST | `/api/v1/reminders` | yes | Create a reminder in the owner's city time zone |
 | POST | `/api/v1/reminders/{id}/complete` | yes | Complete an occurrence and schedule the next one |
 | DELETE | `/api/v1/reminders/{id}` | yes | Delete an owned reminder |
+| GET | `/api/v1/places/categories` | yes | Fixed place-category taxonomy ordered for UI |
+| GET | `/api/v1/places/nearby` | yes | PostGIS radius search with category, text, attribute and verification filters |
+| GET | `/api/v1/places/{id}` | yes | Place detail with source, verification status, attributes and honest unknown fields |
 
 Example:
 
@@ -124,6 +131,55 @@ the product auth decision is made.
   slice keeps completion history. Actual email/push delivery and notification
   preferences are deferred to slice 9.
 
+### Places, PostGIS search and demo fixtures
+
+- Categories are a fixed taxonomy (parks, dog areas, cafes, shops, hotels,
+  clinics, grooming, trainers, boarding) and make no claim that any real
+  business exists. `GET /api/v1/places/categories` returns them sorted.
+- `GET /api/v1/places/nearby` requires `lat` and `lon`. Optional query params:
+  `radiusMeters` (default `5000`, range `100..50000`), `category` (known slug
+  only), `q` (2–100 chars, case-insensitive match on name/address with escaped
+  LIKE wildcards, `pg_trgm` indexes), repeated `attribute=KEY:VALUE` (controlled
+  vocabulary, all conditions must match — AND semantics), `onlyVerified=true`,
+  `limit` (default `20`, max `50`) and `offset` (0–10000). Distances come from
+  PostGIS `ST_DWithin`/`ST_Distance` and items are ordered by distance, then name
+  and id for stable pagination. Response: `{items,total,limit,offset}` with
+  `distanceMeters` on each item.
+- Malformed lat/lon/radius/limit/offset/boolean, unknown category or attribute
+  key/value, duplicate attribute keys and length-invalid `q` return the unified
+  `400 invalid_filter` envelope without echoing the rejected value. Malformed
+  place UUID returns `400 invalid_request`; a missing place returns
+  `404 place_not_found`.
+- Publicly visible statuses are `USER_SUBMITTED`, `BUSINESS_CLAIMED` and
+  `MODERATOR_VERIFIED`. `NEEDS_REVIEW` and `REJECTED` are hidden behind the same
+  `404 place_not_found` as missing cards. A card is marked verified only with
+  `MODERATOR_VERIFIED` plus a real `lastVerifiedAt`; demo rows cannot claim it.
+  Unknown description, rules, phone, website, opening hours and attributes are
+  returned as `null`/absent and shown in the UI as not specified.
+- **Demo fixtures:** five synthetic places (park, dog area, cafe, shop, grooming;
+  no clinic) exist only in the demo city (`is_demo=true`, `source=DEMO_FIXTURE`,
+  status `USER_SUBMITTED`, no verification date, no ratings/reviews/hours/
+  contacts) and are labelled “Демо-место · не проверено”. They are not real
+  organizations and are not a pilot-city decision. The seeder is idempotent and
+  gated by `DOG_PLACES_DEMO_FIXTURES`; when disabled it does not seed, and any
+  existing demo rows are hidden from both search and detail.
+- The city API/`City` response now includes nullable `centerLat`/`centerLon`; the
+  demo city center (`55.751244, 37.618423`) is used only as an explicit fallback
+  search anchor. It is not a pilot-city or map-provider decision.
+- Frontend `/map` is a list-based search (no embedded map tiles because the map
+  provider is still an open question). Exact browser geolocation is requested
+  only after clicking “Искать рядом”, sent only as search coordinates and never
+  saved in the profile; if permission is denied or unavailable, the user can
+  search from the city center. `/places/{id}` shows category, status, source,
+  last-verified date or “не проводилась”, all attributes with their source,
+  unknown fields as not specified, and a route action that stays disabled unless
+  `NEXT_PUBLIC_ROUTE_URL_TEMPLATE` is configured with `{lat}` and `{lon}`
+  placeholders. The route provider is not chosen in code.
+- All place endpoints require a bearer token in slice 5. Anonymous public read
+  access and per-user/IP rate limiting are not implemented yet; they are recorded
+  as open questions. Place suggestions, reviews and the moderation queue belong
+  to slice 6.
+
 ## Checks
 
 ```bash
@@ -152,25 +208,31 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO
   envelope, Flyway migrations, PostGIS, Spring Security with hashed opaque
   bearer sessions, owner profile with city/locale onboarding, owner-only dog
   profiles CRUD, optional dog profile photo, opt-in public dog card, private
-  health journal with attachments, and reminders with recurrence/history.
+  health journal with attachments, reminders with recurrence/history, and the
+  places directory with PostGIS nearby search, filters, detail cards and gated
+  demo fixtures.
 - Frontend flows: mobile-first auth/onboarding, dog CRUD, dog profile tabs for
-  photo/visibility, health journal, reminders and home nearest reminders. All
-  pages cover loading, empty, error, success and disabled states.
+  photo/visibility, health journal, reminders, home nearest reminders, places
+  search on `/map` and place detail on `/places/{id}`. All pages cover loading,
+  empty, error, success and disabled states.
 - Household access is not implemented: dog profiles, health records and
   reminders are visible only to their owner. Another owner receives the same
   `404 dog_not_found` as for a missing dog, which prevents IDOR and pet-id
   enumeration.
 - Not implemented yet: antivirus/scanning or moderation for uploaded photos and
   documents, EXIF stripping, account deletion/export, notification delivery and
-  preferences, household sharing, places, moderation, lost pets, social flow,
-  billing.
-- No invented places, reviews, clinics, ratings or real-user activity are seeded.
-  The only city is explicitly `demo=true` and labeled as such in the UI.
+  preferences, household sharing, place suggestions/moderation queue, place
+  reviews, lost pets, social flow, billing.
+- No real places, clinics, reviews, ratings, opening hours or real-user activity
+  are seeded. The only city is explicitly `demo=true` and labelled as such in the
+  UI. The five demo places are explicitly `demo=true`, labelled as demo and
+  unverified, and are disabled/hidden when `DOG_PLACES_DEMO_FIXTURES=false`.
 - Slice-2 technical assumptions (not final product decisions): email/password
   with BCrypt, opaque 12-hour session stored as SHA-256 hash, only `ru` locale.
   Slice-4 storage uses an S3-compatible API locally via the legacy MinIO image
   (chosen because official MinIO images were not publicly pullable here); the
   production S3 provider remains open. See
   [docs/open-questions.md](docs/open-questions.md) for all open product
-  decisions, including photo/document policy, retention, notification channels
-  and pilot city/map provider.
+  decisions, including photo/document policy, retention, notification channels,
+  place visibility/moderation and anonymous place access, and pilot city/map
+  provider.

@@ -4,6 +4,8 @@ export type City = {
   countryCode: string;
   timeZone: string;
   demo: boolean;
+  centerLat: number | null;
+  centerLon: number | null;
 };
 
 export type OwnerProfile = {
@@ -126,6 +128,97 @@ export type ReminderInput = {
   recurrence: ReminderRecurrence;
 };
 
+export type PlaceCategory = {
+  id: string;
+  slug: string;
+  name: string;
+};
+
+export type PlaceAttributeKey =
+  | "DOGS_ALLOWED"
+  | "OFF_LEASH"
+  | "WATER_BOWL"
+  | "TERRACE_ALLOWED"
+  | "ENTRY_FEE"
+  | "APPOINTMENT_REQUIRED"
+  | "MUZZLE_REQUIRED";
+
+export type AttributeSource = "DEMO_FIXTURE" | "MODERATOR" | "BUSINESS_OWNER";
+
+export type PlaceAttribute = {
+  key: PlaceAttributeKey;
+  value: string;
+  source: AttributeSource;
+  updatedAt: string;
+};
+
+export type PlaceVerificationStatus =
+  | "USER_SUBMITTED"
+  | "BUSINESS_CLAIMED"
+  | "MODERATOR_VERIFIED"
+  | "NEEDS_REVIEW"
+  | "REJECTED";
+
+export type PlaceSource =
+  | "DEMO_FIXTURE"
+  | "USER_SUGGESTION"
+  | "BUSINESS_OWNER"
+  | "MODERATOR_IMPORT";
+
+export type PlaceSummary = {
+  id: string;
+  category: PlaceCategory;
+  name: string;
+  address: string;
+  lat: number;
+  lon: number;
+  distanceMeters: number;
+  verificationStatus: PlaceVerificationStatus;
+  demo: boolean;
+  lastVerifiedAt: string | null;
+  attributes: PlaceAttribute[];
+};
+
+export type PlaceDetail = {
+  id: string;
+  category: PlaceCategory;
+  name: string;
+  address: string;
+  lat: number;
+  lon: number;
+  description: string | null;
+  visitingRules: string | null;
+  phone: string | null;
+  website: string | null;
+  openingHours: string | null;
+  source: PlaceSource;
+  verificationStatus: PlaceVerificationStatus;
+  demo: boolean;
+  lastVerifiedAt: string | null;
+  attributes: PlaceAttribute[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PlaceSearchResponse = {
+  items: PlaceSummary[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type PlaceSearchParams = {
+  lat: number;
+  lon: number;
+  radiusMeters?: number;
+  category?: string;
+  q?: string;
+  attributes?: string[];
+  onlyVerified?: boolean;
+  limit?: number;
+  offset?: number;
+};
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -158,6 +251,8 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   reminder_not_found: "Напоминание не найдено",
   reminder_not_active: "Напоминание уже выполнено",
   reminder_in_past: "Выберите время в будущем",
+  place_not_found: "Место не найдено",
+  invalid_filter: "Проверьте параметры поиска мест",
   timezone_unavailable:
     "Сначала укажите город в профиле — от него зависит часовой пояс напоминаний",
   unsupported_media_type: "Неподдерживаемый формат запроса",
@@ -393,5 +488,35 @@ export const api = {
 
   deleteReminder(token: string, reminderId: string) {
     return request<void>(`/api/v1/reminders/${reminderId}`, { method: "DELETE" }, token);
+  },
+
+  getPlaceCategories(token: string) {
+    return request<PlaceCategory[]>("/api/v1/places/categories", { method: "GET" }, token);
+  },
+
+  searchPlaces(token: string, params: PlaceSearchParams) {
+    const query = new URLSearchParams();
+    query.set("lat", String(params.lat));
+    query.set("lon", String(params.lon));
+    if (params.radiusMeters !== undefined) {
+      query.set("radiusMeters", String(params.radiusMeters));
+    }
+    if (params.category) query.set("category", params.category);
+    if (params.q) query.set("q", params.q);
+    for (const attribute of params.attributes ?? []) {
+      query.append("attribute", attribute);
+    }
+    if (params.onlyVerified) query.set("onlyVerified", "true");
+    if (params.limit !== undefined) query.set("limit", String(params.limit));
+    if (params.offset !== undefined) query.set("offset", String(params.offset));
+    return request<PlaceSearchResponse>(
+      `/api/v1/places/nearby?${query.toString()}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  getPlace(token: string, placeId: string) {
+    return request<PlaceDetail>(`/api/v1/places/${placeId}`, { method: "GET" }, token);
   },
 };
