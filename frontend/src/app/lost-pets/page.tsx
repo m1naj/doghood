@@ -2,11 +2,15 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { AppealSection } from "@/components/AppealSection";
+import { ReportForm } from "@/components/ReportForm";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
 import {
   api,
   errorMessage,
+  type Appeal,
+  type AppealTargetType,
   type LostPetReport,
   type LostPetReportType,
 } from "@/lib/api";
@@ -131,6 +135,21 @@ export default function LostPetsPage() {
   const [closingId, setClosingId] = useState<string | null>(null);
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
+  const [appeals, setAppeals] = useState<Appeal[]>([]);
+
+  useEffect(() => {
+    if (!token || !canLoad) return;
+    let cancelled = false;
+    api
+      .getMyAppeals(token)
+      .then((items) => {
+        if (!cancelled) setAppeals(items);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [token, canLoad]);
 
   useEffect(() => {
     if (!token || !canLoad) return;
@@ -217,6 +236,17 @@ export default function LostPetsPage() {
   }
 
   const authToken = token;
+
+  function findAppeal(targetType: AppealTargetType, targetId: string): Appeal | null {
+    return appeals.find((item) => item.targetType === targetType && item.targetId === targetId) ?? null;
+  }
+
+  function handleAppealCreated(appeal: Appeal): void {
+    setAppeals((previous) => [
+      appeal,
+      ...previous.filter((item) => item.id !== appeal.id && !(item.targetType === appeal.targetType && item.targetId === appeal.targetId)),
+    ]);
+  }
 
   function changeTypeFilter(next: TypeFilter): void {
     setTypeFilter(next);
@@ -396,6 +426,15 @@ export default function LostPetsPage() {
                       {report.petName ?? "Кличка не указана"}
                     </h3>
                     <ReportFacts report={report} />
+                    {!mine.some((own) => own.id === report.id) ? (
+                      <div className="lost-pet-card__actions">
+                        <ReportForm
+                          token={authToken}
+                          targetType="LOST_PET_REPORT"
+                          targetId={report.id}
+                        />
+                      </div>
+                    ) : null}
                   </article>
                 ))}
               </div>
@@ -501,9 +540,16 @@ export default function LostPetsPage() {
                       </p>
                     ) : null}
                     {report.status === "REJECTED" ? (
-                      <p className="form-hint">
-                        Объявление отклонено и не опубликовано.
-                      </p>
+                      <AppealSection
+                        token={authToken}
+                        targetType="LOST_PET_REPORT"
+                        targetId={report.id}
+                        rejectionReason={report.rejectionReason ?? null}
+                        rejectionComment={report.rejectionComment ?? null}
+                        moderatedAt={report.moderatedAt}
+                        appeal={findAppeal("LOST_PET_REPORT", report.id)}
+                        onAppealCreated={handleAppealCreated}
+                      />
                     ) : null}
                     {report.status === "EXPIRED" ? (
                       <p className="form-hint">

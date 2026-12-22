@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P0-1)
+# Architecture (ADR-0001, accepted for slice 0; updated for P0-2)
 
 ## Shape
 
@@ -42,7 +42,9 @@ security, account deletion/export, rate limiting/anti-spam; **P1** maps, family
 access, push+email notifications, improved lost-pet reports, public card
 discovery; **P2** community comments/reactions/photos/author profiles/blocking/
 reports, place photos/comments, more cities. P0-1 (email confirmation + email
-outbox infrastructure) is implemented; the remaining items are pending.
+outbox) and P0-2 (moderation SLA/reasons/appeals, reports, account blocks and
+the admin panel with audit journal) are implemented; P0-3..P0-5 and later items
+remain pending.
 
 ## Boundaries
 
@@ -60,7 +62,13 @@ Implemented:
   `POST /api/v1/auth/verify-email` marks email verified and returns a normal
   session; `POST /api/v1/auth/resend-verification` always returns `202` for
   valid email format while only queuing a new link for an unverified account
-  after a 60 s cooldown, invalidating older unused tokens.
+  after a 60 s cooldown, invalidating older unused tokens. P0-2
+  (`V12__moderation_admin.sql`) adds account block fields
+  (`blocked_at/blocked_by/block_reason`) with a consistency check; blocked
+  accounts (`enabled=false`) are rejected by session lookup, login returns
+  `403 account_blocked` after a correct password, and blocking revokes all
+  sessions (`AuthSessionRepository.revokeAllForUser`). `ADMIN` role stays
+  non-assignable via API.
   `V7__russian_cities.sql` seeds the four featured test cities
   (Москва, Санкт-Петербург, Новосибирск, Красноярск) plus all 1116 cities of
   Russia from `hflabs/city` (Wikipedia list, CC BY-SA 4.0), with normalized
@@ -102,10 +110,34 @@ Implemented:
 - `moderation` — unified oldest-first queue over pending suggestions, reviews,
   lost-pet reports and community posts (native SQL union with stable paging),
   approve/reject decisions that call the owning services in one transaction, and
-  an append-only `moderation_actions` audit table (moderator id, action code,
-  target type/id, timestamp). Queue and decision endpoints are restricted to
-  `MODERATOR`/`ADMIN` in Spring Security; there is no self-elevation or
-  role-management API yet.
+  an append-only `moderation_actions` audit table (actor id, action code,
+  target type/id, structured details, timestamp). P0-2 adds 24 h SLA fields
+  (`slaDueAt`/`overdue`, configurable via `doghood.moderation.sla-hours`),
+  mandatory rejection reason (`ModerationRejectionReason` vocabulary) + optional
+  comment stored on each publication, author appeals
+  (`moderation_appeals`, one per publication, 14-day window by default),
+  up/down decisions with `AppealService` (overturn calls the owning service to
+  publish; `UPHELD` keeps rejection) and `AuditLogService`. `AppealController`
+  serves `POST /api/v1/appeals` and `GET /api/v1/appeals/mine`. Queue/decision
+  endpoints are restricted to `MODERATOR`/`ADMIN`; appeal decisions are ADMIN-only
+  via `/api/v1/admin/appeals/**`.
+- `reports` — `ContentReport` (`V12__moderation_admin.sql`): reports on
+  published reviews, publicly readable lost-pet reports and published community
+  posts from `POST /api/v1/reports` (one per reporter/target, no own content,
+  `OPEN`/`RESOLVED`/`DISMISSED`). `ReportService` validates targets through
+  `ReviewService`/`LostPetReportService`/`CommunityPostService`
+  (`ReportTargetInfo`) and writes `REPORT_RESOLVED`/`REPORT_DISMISSED` audit
+  entries on admin resolution. Closing a report does not alter the publication.
+- `admin` — ADMIN-only panel API (`/api/v1/admin/**`) and read projections in
+  `AdminReadRepository` (JDBC): overview counters, unified publications list
+  with author email/state/rejection/SLA, reports and appeals queues with target
+  previews/appellant email, searchable users list, and audit journal with actor
+  email/role and target email for user targets. Writes go through
+  `AdminUserService` (USER↔MODERATOR, block/unblock with session revocation,
+  never ADMIN/self), `AppealService`, `ReportService` and `ModerationService`.
+  `moderation` owns audit records; `admin` has no duplicate audit repository.
+- `frontend-admin` — `/admin` page (ADMIN-only) with overview and tabs for
+  reports/appeals/publications/users/audit.
 - `lostpets` — `LostPetReport` (`LOST`/`FOUND`, approximate area, optional coarse
   coordinates rounded to two decimals, optional linked own dog, statuses
   `NEEDS_REVIEW`/`ACTIVE`/`CLOSED`/`REJECTED` plus read-time `EXPIRED`;
@@ -145,8 +177,14 @@ Implemented:
 - `reviews` depends on `PlaceService.getReviewTarget`; `moderation` depends on
   `PlaceSuggestionService`, `ReviewService`, `LostPetReportService`,
   `CommunityPostService` and `PlaceService.getPlaceNames` and owns the audit
-  repository. The moderation queue response contains no submitter or author
-  identity.
+  repository/`AuditLogService`. The moderation queue response contains no
+  submitter or author identity. Owning services expose minimal read-only
+  `AppealTargetInfo`/`ReportTargetInfo` checks and overturn methods so
+  moderation/reports never read foreign publication repositories. `admin`
+  depends on the owning services for every write and on `AdminReadRepository`
+  for read-only cross-table projections (including `AppUser`/`AuthSession`
+  operations via `AdminUserService`). `reports` depends on review/lost-pet/
+  community services for target validation and on `AuditLogService`.
 - `lostpets` depends on `OwnerProfileRepository` (author's city), `CityRepository`
   (city names), `DogAccessService` (ownership check and report previews) and
   `DogPhotoGateway` (5-minute signed photo for the explicitly linked dog); it
@@ -162,19 +200,19 @@ Implemented:
   photos and health attachments are distinguished by `AttachmentPurpose` so one
   purpose cannot be used in the other flow.
 
-Planned, not yet implemented (in agreed priority order): **P0** moderation
-SLA/reasons/appeals and admin panel (users, moderators, reports, publications,
-blocks, audit UI), antivirus/EXIF file security, account deletion/data export,
-rate limiting/anti-spam and public read scope; **P1** OpenStreetMap tiles +
-geocoder adapters, `household` family access and roles, push+email
-notifications with topic preferences (beyond the P0-1 verification mail port),
-lost-pet extension/found-dog photos/nearby alerts/reports, public dog card
-discovery and anti-scraping; **P2** community comments/reactions/photos/author
-profiles/blocking/reports, place photos/comments, additional cities. `billing`
-is later only; a production SMTP provider/sender domain/DNS is still an
-operational open question. The domain model will not depend on a map vendor.
-Future household sharing must extend the same server-side access checks instead
-of adding client-side visibility rules.
+Planned, not yet implemented (in agreed priority order): **P0** antivirus/EXIF
+file security, account deletion/data export, rate limiting/anti-spam and public
+read scope; **P1** OpenStreetMap tiles + geocoder adapters, `household` family
+access and roles, push+email notifications with topic preferences (beyond the
+P0-1 verification mail port and P0-2 audit/journal), lost-pet extension/
+found-dog photos/nearby alerts/reports, public dog card discovery and
+anti-scraping; **P2** community comments/reactions/photos/author profiles/
+user-level blocking/reports, place photos/comments, additional cities. `billing`
+is later only; a production SMTP provider/sender domain/DNS, operational ADMIN
+assignment, automatic SLA escalation, post-report takedown of published content
+and audit export/retention remain open. The domain model will not depend on a
+map vendor. Future household sharing must extend the same server-side access
+checks instead of adding client-side visibility rules.
 
 ## Technology decisions
 
@@ -188,6 +226,7 @@ of adding client-side visibility rules.
 | API docs | springdoc OpenAPI at `/api/v1/api-docs` | Contract stays close to code |
 | Local infra | Docker Compose | One command to run dependencies |
 | Transactional email | Spring Mail SMTP + `email_outbox` dispatcher; Mailpit locally | Provider-agnostic SMTP; registration stays atomic and independent from SMTP availability |
+| Moderation/admin | Spring MVC services + append-only audit table + JDBC read model (`AdminReadRepository`) | Unified queue/appeals/reports/blocks; admin projections read-only, every write goes through the owning service |
 | CI | GitHub Actions | Lint/test/build on every PR |
 | City reference data | `hflabs/city` (Wikipedia city list), CC BY-SA 4.0 | Full Russian city directory with coordinates; attribution recorded in README/migration |
 
@@ -214,15 +253,25 @@ of adding client-side visibility rules.
   sex and age in months. Missing and hidden cards both return `404 dog_not_found`.
 - Health records are private to the owner and are not diagnoses or dosages.
 - Place, suggestion and review endpoints require authentication; anonymous public
-  read access, generic reports and rate limiting remain open. Exact browser
+  read access and rate limiting remain open. Exact browser
   geolocation is requested only on explicit click, sent only as search
   coordinates and never stored or logged. Places are visible only in public
   statuses; `NEEDS_REVIEW` and `REJECTED` (and disabled demo rows) return the
   same `404 place_not_found`.
-- Moderation endpoints require the `MODERATOR` or `ADMIN` role checked on the
-  server per request; roles are not self-assignable through the API. Queue
-  responses omit author/submitter identity and emails. Review responses omit
-  author identity. The audit log stores only ids, action code and timestamps.
+- `/api/v1/moderation/**` requires `MODERATOR` or `ADMIN`; `/api/v1/admin/**`
+  requires `ADMIN` (checked on the server per request; roles are not
+  self-assignable, `ADMIN` is SQL-only). Queue responses omit author/submitter
+  identity and emails; admin projections intentionally show author/reporter/
+  actor emails for user management and reports. Rejection requires a reason
+  code and optional comment (visible only to the author and admins); appeals are
+  author-only, one per publication, window-limited (14 days default) and
+  decided by `ADMIN`; report submission is authenticated, one per reporter per
+  publication, cannot target own or hidden content, and its response exposes no
+  identities. Blocks require a reason, revoke sessions immediately and make the
+  account unauthenticatable (`403 account_blocked`). Audit journal rows store
+  actor/target ids, action codes, structured details (reason codes/role
+  transitions/appeal ids) and timestamps; free-text notes, request bodies,
+  tokens and passwords never enter the journal or application logs.
 - Demo places cannot be approved/verified or reviewed. User suggestions are
   created hidden and only become searchable after a moderator approves them as
   `MODERATOR_VERIFIED` with a real verification timestamp; that approval
@@ -245,14 +294,16 @@ of adding client-side visibility rules.
   author id, email or display name; the UI uses the neutral label “Пользователь
   Doghood”. Posts are plain text (no HTML, media, comments or reactions rendered),
   and only the author can delete a post (foreign and missing posts are
-  indistinguishable). Abuse reports, blocking, rate limits, media/comments
-  moderation and author profiles remain open (#4, #14, #18).
+  indistinguishable). Reporting published posts is available (P0-2); user-level
+  blocking, rate limits, media/comments moderation and author profiles remain
+  open (#4, #14, #18).
 - No map tiles or geocoding provider is embedded. The external route action on
   place details stays disabled unless `NEXT_PUBLIC_ROUTE_URL_TEMPLATE` is set
   with `{lat}`/`{lon}` placeholders; the provider choice is an open question.
-- Antivirus scanning, photo moderation, EXIF stripping, account export and
-  notification delivery beyond verification email are not implemented yet and
-  remain open questions.
+- Antivirus scanning, photo moderation, EXIF stripping, account export,
+  post-report takedown of published content, audit export/retention policy,
+  automatic SLA escalation and notification delivery beyond verification email
+  are not implemented yet and remain open questions.
 
 ## Non-goals for MVP
 

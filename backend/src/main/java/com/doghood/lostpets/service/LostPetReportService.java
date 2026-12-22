@@ -1,5 +1,8 @@
 package com.doghood.lostpets.service;
 
+import com.doghood.common.moderation.AppealTargetInfo;
+import com.doghood.common.moderation.ModerationRejectionReason;
+import com.doghood.common.moderation.ReportTargetInfo;
 import com.doghood.common.security.AuthenticatedUser;
 import com.doghood.identity.domain.City;
 import com.doghood.identity.repo.CityRepository;
@@ -241,11 +244,53 @@ public class LostPetReportService {
     }
 
     @Transactional
-    public Instant reject(UUID reportId, UUID moderatorId) {
+    public Instant reject(
+            UUID reportId,
+            UUID moderatorId,
+            ModerationRejectionReason reason,
+            String comment
+    ) {
+        if (reason == null) {
+            throw new LostPetReportValidationException();
+        }
         LostPetReport report = requirePendingForModeration(reportId);
         Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS);
-        report.reject(moderatorId, at);
+        report.reject(moderatorId, at, reason, comment);
         return at;
+    }
+
+    @Transactional
+    public void overturnRejection(UUID reportId, UUID adminId, Instant at) {
+        if (adminId == null || at == null) {
+            throw new IllegalArgumentException("Admin and decision time are required");
+        }
+        LostPetReport report = reports.findForUpdate(reportId)
+                .orElseThrow(LostPetReportNotFoundException::new);
+        if (report.getStatus() != LostPetReportStatus.REJECTED) {
+            throw new LostPetReportConflictException();
+        }
+        report.publishOnAppeal(adminId, at, at.plus(expiryDays, ChronoUnit.DAYS));
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<AppealTargetInfo> getAppealTarget(UUID reportId) {
+        return reports.findById(reportId)
+                .map(report -> new AppealTargetInfo(
+                        report.getId(),
+                        report.getAuthorId(),
+                        report.getStatus() == LostPetReportStatus.REJECTED,
+                        report.getModeratedAt()
+                ));
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<ReportTargetInfo> getReportTarget(UUID reportId) {
+        return reports.findById(reportId)
+                .map(report -> new ReportTargetInfo(
+                        report.getId(),
+                        report.getAuthorId(),
+                        report.isPubliclyReadable()
+                ));
     }
 
     private LostPetReport requirePendingForModeration(UUID reportId) {
@@ -306,7 +351,9 @@ public class LostPetReportService {
                     report.getPublishedAt(),
                     report.getExpiresAt(),
                     report.getClosedAt(),
-                    report.getModeratedAt()
+                    report.getModeratedAt(),
+                    report.getRejectionReason(),
+                    report.getRejectionComment()
             ));
         }
         return result;

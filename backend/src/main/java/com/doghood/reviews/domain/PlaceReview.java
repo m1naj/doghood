@@ -1,5 +1,6 @@
 package com.doghood.reviews.domain;
 
+import com.doghood.common.moderation.ModerationRejectionReason;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -39,6 +40,13 @@ public class PlaceReview {
     @Column(name = "moderated_at")
     private Instant moderatedAt;
 
+    @Column(name = "rejection_reason", length = 24)
+    @Enumerated(EnumType.STRING)
+    private ModerationRejectionReason rejectionReason;
+
+    @Column(name = "rejection_comment", length = 500)
+    private String rejectionComment;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -70,6 +78,10 @@ public class PlaceReview {
         return placeId;
     }
 
+    public UUID getUserId() {
+        return userId;
+    }
+
     public int getRating() {
         return rating;
     }
@@ -82,6 +94,18 @@ public class PlaceReview {
         return moderationStatus;
     }
 
+    public Instant getModeratedAt() {
+        return moderatedAt;
+    }
+
+    public ModerationRejectionReason getRejectionReason() {
+        return rejectionReason;
+    }
+
+    public String getRejectionComment() {
+        return rejectionComment;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
@@ -91,20 +115,49 @@ public class PlaceReview {
     }
 
     public void publish(UUID moderatorId, Instant at) {
-        decide(ReviewModerationStatus.PUBLISHED, moderatorId, at);
+        decide(ReviewModerationStatus.PUBLISHED, moderatorId, at, null, null);
     }
 
-    public void reject(UUID moderatorId, Instant at) {
-        decide(ReviewModerationStatus.REJECTED, moderatorId, at);
+    public void reject(
+            UUID moderatorId,
+            Instant at,
+            ModerationRejectionReason reason,
+            String comment
+    ) {
+        if (reason == null) {
+            throw new IllegalArgumentException("Rejection reason is required");
+        }
+        decide(ReviewModerationStatus.REJECTED, moderatorId, at, reason, comment);
     }
 
-    private void decide(ReviewModerationStatus next, UUID moderatorId, Instant at) {
+    /** An upheld appeal overturns the rejection and publishes the review. */
+    public void publishOnAppeal(UUID adminId, Instant at) {
+        if (moderationStatus != ReviewModerationStatus.REJECTED || adminId == null || at == null) {
+            throw new IllegalStateException("Only a rejected review can be published on appeal");
+        }
+        this.moderationStatus = ReviewModerationStatus.PUBLISHED;
+        this.moderatedBy = adminId;
+        this.moderatedAt = at;
+        this.rejectionReason = null;
+        this.rejectionComment = null;
+        this.updatedAt = at;
+    }
+
+    private void decide(
+            ReviewModerationStatus next,
+            UUID moderatorId,
+            Instant at,
+            ModerationRejectionReason reason,
+            String comment
+    ) {
         if (moderationStatus != ReviewModerationStatus.NEEDS_REVIEW || moderatorId == null || at == null) {
             throw new IllegalStateException("Only reviews awaiting moderation can be decided");
         }
         this.moderationStatus = next;
         this.moderatedBy = moderatorId;
         this.moderatedAt = at;
+        this.rejectionReason = reason;
+        this.rejectionComment = comment;
         this.updatedAt = at;
     }
 }

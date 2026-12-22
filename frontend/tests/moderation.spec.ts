@@ -55,6 +55,8 @@ const EXISTING_SUGGESTION = {
   createdAt: "2026-12-19T09:00:00Z",
   updatedAt: "2026-12-20T09:00:00Z",
   moderatedAt: "2026-12-20T09:00:00Z",
+  rejectionReason: "OFF_TOPIC",
+  rejectionComment: "Не по теме города.",
 };
 
 const MOCK_PLACE_SUMMARY = {
@@ -140,6 +142,8 @@ const SUGGESTION_ITEM = {
   type: "PLACE_SUGGESTION",
   id: "moderation-suggestion-mock-1",
   createdAt: "2026-12-21T10:00:00Z",
+  slaDueAt: "2026-12-22T10:00:00Z",
+  overdue: false,
   place: {
     placeId: "moderation-place-mock-1",
     category: CAFES,
@@ -160,6 +164,8 @@ const REVIEW_ITEM = {
   type: "PLACE_REVIEW",
   id: "moderation-review-mock-1",
   createdAt: "2026-12-21T11:00:00Z",
+  slaDueAt: "2026-12-22T11:00:00Z",
+  overdue: false,
   place: null,
   review: {
     reviewId: "moderation-review-mock-1",
@@ -318,7 +324,10 @@ test("owner proposes a place, validates the form and sees the moderation status"
     hasText: "Отклонённое место (мок)",
   });
   await expect(rejectedCard).toContainText("Отклонено");
-  await expect(rejectedCard).toContainText("Предложение отклонено и не опубликовано.");
+  await expect(rejectedCard).toContainText("Причина отклонения:");
+  await expect(rejectedCard).toContainText("Не по теме");
+  await expect(rejectedCard).toContainText("Не по теме города.");
+  await expect(rejectedCard.getByLabel("Текст апелляции")).toBeVisible();
 
   // Client-side validation blocks empty/invalid forms without a request.
   await page.getByRole("button", { name: "Отправить на модерацию" }).click();
@@ -530,7 +539,7 @@ test("moderator approves a suggestion and rejects a review, with audit-safe erro
   page,
 }) => {
   const queueRequests: URL[] = [];
-  const decisionRequests: Array<{ url: string; method: string }> = [];
+  const decisionRequests: Array<{ url: string; method: string; body: unknown }> = [];
   let reviewRejectCalls = 0;
 
   await mockLogin(page, MODERATOR_PROFILE);
@@ -552,7 +561,11 @@ test("moderator approves a suggestion and rejects a review, with audit-safe erro
     new RegExp(`/api/v1/moderation/place-suggestions/${SUGGESTION_ITEM.id}/approve$`),
     async (route) => {
       if (await preflight(route)) return;
-      decisionRequests.push({ url: route.request().url(), method: route.request().method() });
+      decisionRequests.push({
+        url: route.request().url(),
+        method: route.request().method(),
+        body: route.request().postData() ?? null,
+      });
       await json(route, 200, {
         type: "PLACE_SUGGESTION",
         id: SUGGESTION_ITEM.id,
@@ -565,7 +578,11 @@ test("moderator approves a suggestion and rejects a review, with audit-safe erro
     new RegExp(`/api/v1/moderation/reviews/${REVIEW_ITEM.id}/reject$`),
     async (route) => {
       if (await preflight(route)) return;
-      decisionRequests.push({ url: route.request().url(), method: route.request().method() });
+      decisionRequests.push({
+        url: route.request().url(),
+        method: route.request().method(),
+        body: route.request().postData() ?? null,
+      });
       reviewRejectCalls += 1;
       if (reviewRejectCalls === 1) {
         await json(route, 500, { code: "internal_error", message: "Internal error" });
@@ -613,6 +630,7 @@ test("moderator approves a suggestion and rejects a review, with audit-safe erro
   await expect(reviewCard).toContainText("Отзыв");
   await expect(reviewCard).toContainText(REVIEW_ITEM.review.placeName);
   await expect(reviewCard).toContainText("Оценка: 4 из 5");
+  await expect(reviewCard).toContainText("Проверить до:");
 
   // Approve the place suggestion: card is removed and a confirmation is shown.
   await suggestionCard.getByRole("button", { name: "Одобрить и проверить" }).click();
@@ -625,15 +643,25 @@ test("moderator approves a suggestion and rejects a review, with audit-safe erro
   );
   await expect(reviewCard).toBeVisible();
 
-  // First reject attempt fails: the card stays with an error; the retry succeeds.
+  // Reject requires a reason: the form opens, validates locally, then the first
+  // server attempt fails and the retry succeeds with the same reason/comment.
   await reviewCard.getByRole("button", { name: "Отклонить" }).click();
+  await reviewCard
+    .getByLabel("Комментарий для автора (необязательно)")
+    .fill("Реклама в отзыве");
+  await reviewCard.getByRole("button", { name: "Подтвердить отклонение" }).click();
+  await expect(reviewCard.getByText("Выберите причину отклонения.")).toBeVisible();
+  expect(decisionRequests).toHaveLength(1);
+
+  await reviewCard.getByLabel("Причина отклонения").selectOption("SPAM");
+  await reviewCard.getByRole("button", { name: "Подтвердить отклонение" }).click();
   await expect(
     reviewCard.getByText("Не удалось выполнить запрос. Попробуйте ещё раз."),
   ).toBeVisible();
   await expect(reviewCard).toBeVisible();
   await expect(page.getByText("Очередь пуста")).toHaveCount(0);
 
-  await reviewCard.getByRole("button", { name: "Отклонить" }).click();
+  await reviewCard.getByRole("button", { name: "Подтвердить отклонение" }).click();
   await expect(
     page.getByText("Отзыв отклонён и не показывается другим пользователям."),
   ).toBeVisible();
@@ -644,8 +672,12 @@ test("moderator approves a suggestion and rejects a review, with audit-safe erro
   expect(decisionRequests[0].url).toMatch(
     new RegExp(`/moderation/place-suggestions/${SUGGESTION_ITEM.id}/approve$`),
   );
+  expect(decisionRequests[0].body).toBeNull();
   expect(decisionRequests[1].url).toMatch(new RegExp(`/moderation/reviews/${REVIEW_ITEM.id}/reject$`));
   expect(decisionRequests[2].url).toMatch(new RegExp(`/moderation/reviews/${REVIEW_ITEM.id}/reject$`));
+  const expectedRejectBody = JSON.stringify({ reason: "SPAM", comment: "Реклама в отзыве" });
+  expect(decisionRequests[1].body).toBe(expectedRejectBody);
+  expect(decisionRequests[2].body).toBe(expectedRejectBody);
   await expectNoHorizontalOverflow(page);
 });
 

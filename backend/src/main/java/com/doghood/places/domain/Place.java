@@ -208,6 +208,19 @@ public class Place {
         this.updatedAt = at;
     }
 
+    /** An upheld appeal overturns the moderator rejection and publishes the card. */
+    public void markModeratorVerifiedOnAppeal(Instant at) {
+        if (demo) {
+            throw new IllegalStateException("Demo places cannot be verified");
+        }
+        if (verificationStatus != PlaceVerificationStatus.REJECTED || at == null) {
+            throw new IllegalStateException("Only a rejected card can be published on appeal");
+        }
+        this.verificationStatus = PlaceVerificationStatus.MODERATOR_VERIFIED;
+        this.lastVerifiedAt = at;
+        this.updatedAt = at;
+    }
+
     private void requireAwaitingReview(Instant at) {
         if (demo) {
             throw new IllegalStateException("Demo places cannot be moderated for verification");

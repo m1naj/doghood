@@ -1,5 +1,6 @@
 package com.doghood.lostpets.domain;
 
+import com.doghood.common.moderation.ModerationRejectionReason;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -69,6 +70,13 @@ public class LostPetReport {
 
     @Column(name = "moderated_at")
     private Instant moderatedAt;
+
+    @Column(name = "rejection_reason", length = 24)
+    @Enumerated(EnumType.STRING)
+    private ModerationRejectionReason rejectionReason;
+
+    @Column(name = "rejection_comment", length = 500)
+    private String rejectionComment;
 
     protected LostPetReport() {
     }
@@ -169,6 +177,14 @@ public class LostPetReport {
         return moderatedAt;
     }
 
+    public ModerationRejectionReason getRejectionReason() {
+        return rejectionReason;
+    }
+
+    public String getRejectionComment() {
+        return rejectionComment;
+    }
+
     public void publish(UUID moderatorId, Instant at, Instant expiry) {
         if (status != LostPetReportStatus.NEEDS_REVIEW || moderatorId == null || at == null) {
             throw new IllegalStateException("Only reports awaiting moderation can be published");
@@ -176,21 +192,48 @@ public class LostPetReport {
         if (expiry == null || !expiry.isAfter(at)) {
             throw new IllegalArgumentException("Report expiry must be after publication");
         }
+        applyPublication(moderatorId, at, expiry);
+    }
+
+    public void reject(
+            UUID moderatorId,
+            Instant at,
+            ModerationRejectionReason reason,
+            String comment
+    ) {
+        if (status != LostPetReportStatus.NEEDS_REVIEW || moderatorId == null || at == null) {
+            throw new IllegalStateException("Only reports awaiting moderation can be rejected");
+        }
+        if (reason == null) {
+            throw new IllegalArgumentException("Rejection reason is required");
+        }
+        this.status = LostPetReportStatus.REJECTED;
+        this.moderatedBy = moderatorId;
+        this.moderatedAt = at;
+        this.rejectionReason = reason;
+        this.rejectionComment = comment;
+        this.updatedAt = at;
+    }
+
+    /** An upheld appeal overturns the rejection and publishes the report. */
+    public void publishOnAppeal(UUID adminId, Instant at, Instant expiry) {
+        if (status != LostPetReportStatus.REJECTED || adminId == null || at == null) {
+            throw new IllegalStateException("Only a rejected report can be published on appeal");
+        }
+        if (expiry == null || !expiry.isAfter(at)) {
+            throw new IllegalArgumentException("Report expiry must be after publication");
+        }
+        applyPublication(adminId, at, expiry);
+    }
+
+    private void applyPublication(UUID moderatorId, Instant at, Instant expiry) {
         this.status = LostPetReportStatus.ACTIVE;
         this.moderatedBy = moderatorId;
         this.moderatedAt = at;
         this.publishedAt = at;
         this.expiresAt = expiry;
-        this.updatedAt = at;
-    }
-
-    public void reject(UUID moderatorId, Instant at) {
-        if (status != LostPetReportStatus.NEEDS_REVIEW || moderatorId == null || at == null) {
-            throw new IllegalStateException("Only reports awaiting moderation can be rejected");
-        }
-        this.status = LostPetReportStatus.REJECTED;
-        this.moderatedBy = moderatorId;
-        this.moderatedAt = at;
+        this.rejectionReason = null;
+        this.rejectionComment = null;
         this.updatedAt = at;
     }
 

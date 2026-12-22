@@ -247,6 +247,8 @@ export type PlaceSuggestion = {
   createdAt: string;
   updatedAt: string;
   moderatedAt: string | null;
+  rejectionReason: string | null;
+  rejectionComment: string | null;
 };
 
 export type PlaceSuggestionInput = {
@@ -272,6 +274,8 @@ export type PlaceReview = {
   moderationStatus: ReviewModerationStatus;
   createdAt: string;
   updatedAt: string;
+  rejectionReason: string | null;
+  rejectionComment: string | null;
 };
 
 export type PlaceReviewPage = {
@@ -305,6 +309,8 @@ export type CommunityPost = {
   updatedAt: string;
   publishedAt: string | null;
   moderatedAt: string | null;
+  rejectionReason: string | null;
+  rejectionComment: string | null;
 };
 
 export type CommunityPostPage = {
@@ -358,6 +364,8 @@ export type LostPetReport = {
   expiresAt: string | null;
   closedAt: string | null;
   moderatedAt: string | null;
+  rejectionReason: string | null;
+  rejectionComment: string | null;
 };
 
 export type LostPetReportPage = {
@@ -419,6 +427,165 @@ export type ModerationItem = {
   review: ModerationReview | null;
   lostPet: ModerationLostPet | null;
   communityPost: ModerationCommunityPost | null;
+  slaDueAt: string | null;
+  overdue: boolean;
+};
+
+export type ModerationRejectionReason =
+  | "SPAM"
+  | "OFF_TOPIC"
+  | "INACCURATE"
+  | "PERSONAL_DATA"
+  | "OFFENSIVE"
+  | "DUPLICATE"
+  | "OTHER";
+
+export type ModerationRejectInput = {
+  reason: ModerationRejectionReason;
+  comment?: string;
+};
+
+export type ReportTargetType = "PLACE_REVIEW" | "LOST_PET_REPORT" | "COMMUNITY_POST";
+
+export type ReportReason =
+  | "SPAM"
+  | "OFF_TOPIC"
+  | "INACCURATE"
+  | "PERSONAL_DATA"
+  | "OFFENSIVE"
+  | "OTHER";
+
+export type ReportStatus = "OPEN" | "RESOLVED" | "DISMISSED";
+
+export type ReportInput = {
+  targetType: ReportTargetType;
+  targetId: string;
+  reason: ReportReason;
+  comment?: string;
+};
+
+export type ReportResponse = {
+  id: string;
+  targetType: ReportTargetType;
+  targetId: string;
+  reason: ReportReason;
+  comment: string | null;
+  status: ReportStatus;
+  createdAt: string;
+};
+
+export type AppealTargetType = ModerationItemType;
+
+export type AppealStatus = "SUBMITTED" | "UPHELD" | "OVERTURNED";
+
+export type Appeal = {
+  id: string;
+  targetType: AppealTargetType;
+  targetId: string;
+  status: AppealStatus;
+  text: string;
+  createdAt: string;
+  decidedAt: string | null;
+  decisionNote: string | null;
+};
+
+export type AppealInput = {
+  targetType: AppealTargetType;
+  targetId: string;
+  text: string;
+};
+
+export type AdminOverview = {
+  pendingPublications: number;
+  overduePublications: number;
+  openReports: number;
+  submittedAppeals: number;
+  blockedUsers: number;
+};
+
+export type AdminPublicationState = "PENDING" | "PUBLISHED" | "REJECTED";
+
+export type AdminPublicationItem = {
+  id: string;
+  type: ModerationItemType;
+  state: AdminPublicationState;
+  status: string;
+  title: string;
+  preview: string;
+  authorEmail: string;
+  createdAt: string;
+  moderatedAt: string | null;
+  publishedAt: string | null;
+  rejectionReason: ModerationRejectionReason | null;
+  rejectionComment: string | null;
+  slaDueAt: string | null;
+  overdue: boolean;
+};
+
+export type AdminAppealItem = {
+  id: string;
+  targetType: AppealTargetType;
+  targetId: string;
+  targetTitle: string | null;
+  targetPreview: string | null;
+  appellantId: string;
+  appellantEmail: string;
+  status: AppealStatus;
+  text: string;
+  createdAt: string;
+  decidedAt: string | null;
+  decidedByEmail: string | null;
+  decisionNote: string | null;
+};
+
+export type AdminReportItem = {
+  id: string;
+  targetType: ReportTargetType;
+  targetId: string;
+  targetTitle: string | null;
+  targetPreview: string | null;
+  targetAuthorEmail: string | null;
+  reporterId: string;
+  reporterEmail: string;
+  reason: ReportReason;
+  comment: string | null;
+  status: ReportStatus;
+  createdAt: string;
+  resolvedAt: string | null;
+  resolvedByEmail: string | null;
+  resolutionNote: string | null;
+};
+
+export type AdminUserItem = {
+  id: string;
+  email: string;
+  role: UserRole;
+  enabled: boolean;
+  emailVerified: boolean;
+  createdAt: string;
+  blockedAt: string | null;
+  blockedByEmail: string | null;
+  blockReason: string | null;
+};
+
+export type AdminAuditItem = {
+  id: string;
+  actorId: string;
+  actorEmail: string;
+  actorRole: UserRole;
+  action: string;
+  targetType: string;
+  targetId: string;
+  targetEmail: string | null;
+  details: string | null;
+  createdAt: string;
+};
+
+export type AdminPage<T> = {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
 };
 
 export type ModerationQueue = {
@@ -453,6 +620,7 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   invalid_credentials: "Неверный email или пароль",
   email_already_used: "Этот email уже зарегистрирован",
   email_not_verified: "Подтвердите email — мы отправили ссылку на вашу почту.",
+  account_blocked: "Аккаунт заблокирован администратором. Обратитесь в поддержку.",
   invalid_verification_token:
     "Ссылка подтверждения недействительна или истекла. Запросите новое письмо.",
   unauthenticated: "Войдите в аккаунт",
@@ -479,6 +647,20 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   review_already_exists: "Вы уже отправляли отзыв об этом месте",
   review_not_allowed: "Демо-места нельзя оценивать",
   moderation_conflict: "Решение уже принято. Обновите список.",
+  appeal_target_not_found: "Публикация для апелляции не найдена.",
+  appeal_not_allowed: "Апелляция доступна только для отклонённой публикации.",
+  appeal_window_expired: "Срок подачи апелляции истёк.",
+  appeal_already_exists: "Апелляция на эту публикацию уже подана.",
+  appeal_not_found: "Апелляция не найдена.",
+  appeal_conflict: "Апелляция уже рассмотрена или публикация недоступна.",
+  report_target_not_found: "Публикация для жалобы не найдена или ещё не опубликована.",
+  report_own_content: "Нельзя пожаловаться на собственную публикацию.",
+  report_already_exists: "Вы уже отправляли жалобу на эту публикацию.",
+  report_not_found: "Жалоба не найдена.",
+  report_conflict: "Жалоба уже закрыта. Обновите список.",
+  user_not_found: "Пользователь не найден.",
+  admin_conflict: "Действие недоступно для этого аккаунта или уже выполнено.",
+  method_not_allowed: "Действие не поддерживается.",
   lost_pet_report_not_found: "Объявление не найдено",
   report_not_active: "Объявление уже закрыто или срок действия истёк",
   post_not_found: "Публикация не найдена",
@@ -843,18 +1025,28 @@ export const api = {
     token: string,
     suggestionId: string,
     decision: "approve" | "reject",
+    rejectInput?: ModerationRejectInput,
   ) {
     return request<ModerationDecision>(
       `/api/v1/moderation/place-suggestions/${suggestionId}/${decision}`,
-      { method: "POST" },
+      rejectInput
+        ? { method: "POST", body: JSON.stringify(rejectInput) }
+        : { method: "POST" },
       token,
     );
   },
 
-  decideReview(token: string, reviewId: string, decision: "approve" | "reject") {
+  decideReview(
+    token: string,
+    reviewId: string,
+    decision: "approve" | "reject",
+    rejectInput?: ModerationRejectInput,
+  ) {
     return request<ModerationDecision>(
       `/api/v1/moderation/reviews/${reviewId}/${decision}`,
-      { method: "POST" },
+      rejectInput
+        ? { method: "POST", body: JSON.stringify(rejectInput) }
+        : { method: "POST" },
       token,
     );
   },
@@ -863,10 +1055,13 @@ export const api = {
     token: string,
     reportId: string,
     decision: "approve" | "reject",
+    rejectInput?: ModerationRejectInput,
   ) {
     return request<ModerationDecision>(
       `/api/v1/moderation/lost-pet-reports/${reportId}/${decision}`,
-      { method: "POST" },
+      rejectInput
+        ? { method: "POST", body: JSON.stringify(rejectInput) }
+        : { method: "POST" },
       token,
     );
   },
@@ -922,10 +1117,13 @@ export const api = {
     token: string,
     postId: string,
     decision: "approve" | "reject",
+    rejectInput?: ModerationRejectInput,
   ) {
     return request<ModerationDecision>(
       `/api/v1/moderation/community-posts/${postId}/${decision}`,
-      { method: "POST" },
+      rejectInput
+        ? { method: "POST", body: JSON.stringify(rejectInput) }
+        : { method: "POST" },
       token,
     );
   },
@@ -960,4 +1158,163 @@ export const api = {
   deleteCommunityPost(token: string, postId: string) {
     return request<void>(`/api/v1/community/posts/${postId}`, { method: "DELETE" }, token);
   },
+
+  createReport(token: string, input: ReportInput) {
+    return request<ReportResponse>(
+      "/api/v1/reports",
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+      token,
+    );
+  },
+
+  createAppeal(token: string, input: AppealInput) {
+    return request<Appeal>(
+      "/api/v1/appeals",
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+      token,
+    );
+  },
+
+  getMyAppeals(token: string) {
+    return request<Appeal[]>("/api/v1/appeals/mine", { method: "GET" }, token);
+  },
+
+  getAdminOverview(token: string) {
+    return request<AdminOverview>("/api/v1/admin/overview", { method: "GET" }, token);
+  },
+
+  getAdminPublications(
+    token: string,
+    params?: {
+      type?: ModerationItemType;
+      state?: AdminPublicationState;
+      limit?: number;
+      offset?: number;
+    },
+  ) {
+    return request<AdminPage<AdminPublicationItem>>(
+      `/api/v1/admin/publications${adminQuery(params)}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  getAdminReports(
+    token: string,
+    params?: { status?: "ALL" | ReportStatus; limit?: number; offset?: number },
+  ) {
+    return request<AdminPage<AdminReportItem>>(
+      `/api/v1/admin/reports${adminQuery(params)}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  resolveReport(token: string, reportId: string, note?: string) {
+    return request<{ id: string; status: ReportStatus; resolvedAt: string }>(
+      `/api/v1/admin/reports/${reportId}/resolve`,
+      { method: "POST", body: JSON.stringify({ note: note ?? "" }) },
+      token,
+    );
+  },
+
+  dismissReport(token: string, reportId: string, note?: string) {
+    return request<{ id: string; status: ReportStatus; resolvedAt: string }>(
+      `/api/v1/admin/reports/${reportId}/dismiss`,
+      { method: "POST", body: JSON.stringify({ note: note ?? "" }) },
+      token,
+    );
+  },
+
+  getAdminAppeals(
+    token: string,
+    params?: { status?: "ALL" | AppealStatus; limit?: number; offset?: number },
+  ) {
+    return request<AdminPage<AdminAppealItem>>(
+      `/api/v1/admin/appeals${adminQuery(params)}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  upholdAppeal(token: string, appealId: string, note?: string) {
+    return request<Appeal>(
+      `/api/v1/admin/appeals/${appealId}/uphold`,
+      { method: "POST", body: JSON.stringify({ note: note ?? "" }) },
+      token,
+    );
+  },
+
+  overturnAppeal(token: string, appealId: string, note?: string) {
+    return request<Appeal>(
+      `/api/v1/admin/appeals/${appealId}/overturn`,
+      { method: "POST", body: JSON.stringify({ note: note ?? "" }) },
+      token,
+    );
+  },
+
+  getAdminUsers(
+    token: string,
+    params?: {
+      q?: string;
+      status?: "ALL" | "ACTIVE" | "BLOCKED";
+      role?: "ALL" | UserRole;
+      limit?: number;
+      offset?: number;
+    },
+  ) {
+    return request<AdminPage<AdminUserItem>>(
+      `/api/v1/admin/users${adminQuery(params)}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  changeUserRole(token: string, userId: string, role: "USER" | "MODERATOR") {
+    return request<AdminUserItem>(
+      `/api/v1/admin/users/${userId}/role`,
+      { method: "PATCH", body: JSON.stringify({ role }) },
+      token,
+    );
+  },
+
+  blockUser(token: string, userId: string, reason: string) {
+    return request<AdminUserItem>(
+      `/api/v1/admin/users/${userId}/block`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+      token,
+    );
+  },
+
+  unblockUser(token: string, userId: string) {
+    return request<AdminUserItem>(
+      `/api/v1/admin/users/${userId}/unblock`,
+      { method: "POST" },
+      token,
+    );
+  },
+
+  getAdminAudit(token: string, params?: { limit?: number; offset?: number }) {
+    return request<AdminPage<AdminAuditItem>>(
+      `/api/v1/admin/audit${adminQuery(params)}`,
+      { method: "GET" },
+      token,
+    );
+  },
 };
+
+function adminQuery(params?: Record<string, string | number | undefined>): string {
+  if (!params) return "";
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "") query.set(key, String(value));
+  }
+  const suffix = query.toString();
+  return suffix ? `?${suffix}` : "";
+}

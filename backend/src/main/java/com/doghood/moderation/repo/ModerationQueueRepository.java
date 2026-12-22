@@ -60,6 +60,7 @@ public class ModerationQueueRepository {
                         + "FROM lost_pet_reports WHERE status = 'NEEDS_REVIEW'";
                 case COMMUNITY_POST -> "SELECT 'COMMUNITY_POST'::varchar AS item_type, id AS item_id "
                         + "FROM community_posts WHERE status = 'NEEDS_REVIEW'";
+                default -> throw new IllegalArgumentException("Unsupported queue type");
             };
             sql = source + " ORDER BY created_at ASC, id ASC LIMIT :limit OFFSET :offset";
         }
@@ -89,6 +90,7 @@ public class ModerationQueueRepository {
             case PLACE_REVIEW -> "SELECT count(*) FROM place_reviews WHERE moderation_status = 'NEEDS_REVIEW'";
             case LOST_PET_REPORT -> "SELECT count(*) FROM lost_pet_reports WHERE status = 'NEEDS_REVIEW'";
             case COMMUNITY_POST -> "SELECT count(*) FROM community_posts WHERE status = 'NEEDS_REVIEW'";
+            default -> throw new IllegalArgumentException("Unsupported queue type");
         };
         Object result = entityManager.createNativeQuery(sql).getSingleResult();
         return ((Number) result).longValue();

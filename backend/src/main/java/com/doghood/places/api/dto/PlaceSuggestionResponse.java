@@ -1,5 +1,6 @@
 package com.doghood.places.api.dto;
 
+import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.places.domain.PlaceSuggestionStatus;
 
 import java.time.Instant;
@@ -16,6 +17,8 @@ public record PlaceSuggestionResponse(
         double lon,
         Instant createdAt,
         Instant updatedAt,
-        Instant moderatedAt
+        Instant moderatedAt,
+        ModerationRejectionReason rejectionReason,
+        String rejectionComment
 ) {
 }

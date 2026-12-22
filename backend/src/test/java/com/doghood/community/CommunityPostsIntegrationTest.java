@@ -233,7 +233,9 @@ class CommunityPostsIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("moderation_conflict"));
         mockMvc.perform(post("/api/v1/moderation/community-posts/" + post1Id + "/reject")
-                        .header(AUTH, moderator))
+                        .header(AUTH, moderator)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"SPAM\",\"comment\":\"Нарушение правил\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("moderation_conflict"));
 
@@ -294,14 +296,18 @@ class CommunityPostsIntegrationTest {
         // Rejected posts are visible only in the author's own list and can be deleted.
         String post3Id = createPost(owner1, "Третий пост, который модератор отклонит без публикации.");
         mockMvc.perform(post("/api/v1/moderation/community-posts/" + post3Id + "/reject")
-                        .header(AUTH, moderator))
+                        .header(AUTH, moderator)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"SPAM\",\"comment\":\"Нарушение правил\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("REJECTED"));
         mockMvc.perform(post("/api/v1/moderation/community-posts/" + post3Id + "/approve")
                         .header(AUTH, moderator))
                 .andExpect(status().isConflict());
         mockMvc.perform(post("/api/v1/moderation/community-posts/" + post3Id + "/reject")
-                        .header(AUTH, moderator))
+                        .header(AUTH, moderator)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"SPAM\",\"comment\":\"Нарушение правил\"}"))
                 .andExpect(status().isConflict());
         mockMvc.perform(get("/api/v1/community/posts").header(AUTH, owner2))
                 .andExpect(status().isOk())

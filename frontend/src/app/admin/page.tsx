@@ -1,0 +1,1862 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { Screen } from "@/components/Screen";
+import { StatePanel } from "@/components/StatePanel";
+import {
+  api,
+  errorMessage,
+  type AdminAppealItem,
+  type AdminAuditItem,
+  type AdminOverview,
+  type AdminPublicationItem,
+  type AdminPublicationState,
+  type AdminReportItem,
+  type AdminUserItem,
+  type AppealStatus,
+  type ModerationItemType,
+  type ModerationRejectionReason,
+  type ReportStatus,
+  type UserRole,
+} from "@/lib/api";
+import { useAuth } from "@/lib/auth-store";
+import {
+  ADMIN_PUBLICATION_STATE_BADGE,
+  ADMIN_PUBLICATION_STATE_LABELS,
+  APPEAL_STATUS_BADGE,
+  APPEAL_TARGET_LABELS,
+  appealStatusLabel,
+  AUDIT_TARGET_LABELS,
+  auditActionLabel,
+  formatDateTime,
+  moderationSlaText,
+  moderationTypeLabel,
+  REJECTION_REASON_OPTIONS,
+  rejectionReasonLabel,
+  REPORT_STATUS_BADGE,
+  REPORT_TARGET_LABELS,
+  reportReasonLabel,
+  reportStatusLabel,
+} from "@/lib/moderation-format";
+
+type AdminTab = "reports" | "appeals" | "publications" | "users" | "audit";
+type LoadState = "loading" | "ready" | "error";
+
+const PAGE_SIZE = 10;
+
+const TABS: Array<{ value: AdminTab; label: string }> = [
+  { value: "reports", label: "Жалобы" },
+  { value: "appeals", label: "Апелляции" },
+  { value: "publications", label: "Публикации" },
+  { value: "users", label: "Пользователи" },
+  { value: "audit", label: "Журнал" },
+];
+
+function roleLabel(role: UserRole): string {
+  if (role === "ADMIN") return "Администратор";
+  if (role === "MODERATOR") return "Модератор";
+  return "Пользователь";
+}
+
+function roleBadgeClass(role: UserRole): string {
+  if (role === "ADMIN") return "badge badge--danger";
+  if (role === "MODERATOR") return "badge";
+  return "badge badge--muted";
+}
+
+export default function AdminPage() {
+  const { token, profile } = useAuth();
+  const canAdmin = Boolean(token && profile?.role === "ADMIN");
+
+  const [tab, setTab] = useState<AdminTab>("reports");
+  const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [overviewKey, setOverviewKey] = useState(0);
+
+  useEffect(() => {
+    if (!token || !canAdmin) return;
+    let cancelled = false;
+    api
+      .getAdminOverview(token)
+      .then((value) => {
+        if (cancelled) return;
+        setOverview(value);
+        setOverviewError(null);
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        setOverviewError(errorMessage(cause));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, canAdmin, overviewKey]);
+
+  if (!token) {
+    return (
+      <Screen title="Админ-панель" subtitle="Жалобы, апелляции, публикации и пользователи">
+        <StatePanel
+          kind="empty"
+          title="Нужно войти в аккаунт"
+          description="Админ-панель доступна только администраторам Doghood."
+          action={{ href: "/login", label: "Войти" }}
+        />
+      </Screen>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <Screen title="Админ-панель" subtitle="Жалобы, апелляции, публикации и пользователи">
+        <StatePanel kind="loading" title="Загружаем профиль" description="Подождите немного." />
+      </Screen>
+    );
+  }
+
+  if (!profile.onboardingCompleted || !profile.city) {
+    return (
+      <Screen title="Админ-панель" subtitle="Жалобы, апелляции, публикации и пользователи">
+        <StatePanel
+          kind="disabled"
+          title="Сначала настройте профиль"
+          description="Выберите город и язык, чтобы продолжить работу с админ-панелью."
+          action={{ href: "/onboarding", label: "Настроить профиль" }}
+        />
+      </Screen>
+    );
+  }
+
+  if (!canAdmin) {
+    return (
+      <Screen title="Админ-панель" subtitle="Жалобы, апелляции, публикации и пользователи">
+        <StatePanel
+          kind="disabled"
+          title="Раздел только для администраторов"
+          description="Ваш аккаунт не имеет роли администратора. Доступ проверяется на сервере при каждом запросе."
+          action={{ href: "/", label: "На главную" }}
+        />
+      </Screen>
+    );
+  }
+
+  const authToken = token;
+  const currentEmail = profile.email;
+  const refreshOverview = () => setOverviewKey((value) => value + 1);
+
+  return (
+    <Screen title="Админ-панель" subtitle="Жалобы, апелляции, публикации и пользователи">
+      <div className="admin-page">
+        <section aria-label="Сводка">
+          {overviewError ? (
+            <div className="admin-overview-error">
+              <p className="form-error" role="alert">
+                Не удалось загрузить сводку: {overviewError}
+              </p>
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={refreshOverview}
+              >
+                Повторить
+              </button>
+            </div>
+          ) : null}
+          <dl className="admin-stats">
+            <div className="admin-stat card">
+              <dt>На модерации</dt>
+              <dd>{overview ? overview.pendingPublications : "…"}</dd>
+            </div>
+            <div className="admin-stat card">
+              <dt>Просрочено (SLA 24 ч)</dt>
+              <dd>{overview ? overview.overduePublications : "…"}</dd>
+            </div>
+            <div className="admin-stat card">
+              <dt>Открытые жалобы</dt>
+              <dd>{overview ? overview.openReports : "…"}</dd>
+            </div>
+            <div className="admin-stat card">
+              <dt>Апелляции на рассмотрении</dt>
+              <dd>{overview ? overview.submittedAppeals : "…"}</dd>
+            </div>
+            <div className="admin-stat card">
+              <dt>Заблокированные</dt>
+              <dd>{overview ? overview.blockedUsers : "…"}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <div className="admin-tabs" role="tablist" aria-label="Разделы админ-панели">
+          {TABS.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.value}
+              className={
+                tab === item.value ? "admin-tab admin-tab--active" : "admin-tab"
+              }
+              onClick={() => setTab(item.value)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <div role="tabpanel" aria-label={TABS.find((item) => item.value === tab)?.label}>
+          {tab === "reports" ? (
+            <ReportsPanel token={authToken} onChanged={refreshOverview} />
+          ) : null}
+          {tab === "appeals" ? (
+            <AppealsPanel token={authToken} onChanged={refreshOverview} />
+          ) : null}
+          {tab === "publications" ? (
+            <PublicationsPanel token={authToken} onChanged={refreshOverview} />
+          ) : null}
+          {tab === "users" ? (
+            <UsersPanel
+              token={authToken}
+              currentEmail={currentEmail}
+              onChanged={refreshOverview}
+            />
+          ) : null}
+          {tab === "audit" ? <AuditPanel token={authToken} /> : null}
+        </div>
+      </div>
+    </Screen>
+  );
+}
+
+function ReportsPanel({ token, onChanged }: { token: string; onChanged: () => void }) {
+  const [status, setStatus] = useState<"ALL" | ReportStatus>("OPEN");
+  const [items, setItems] = useState<AdminReportItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [fetched, setFetched] = useState(0);
+  const [loadState, setLoadState] = useState<LoadState>("loading");
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getAdminReports(token, {
+        status,
+        limit: PAGE_SIZE,
+        offset: 0,
+      })
+      .then((page) => {
+        if (cancelled) return;
+        setItems(page.items);
+        setTotal(page.total);
+        setFetched(page.items.length);
+        setLoadState("ready");
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        setError(errorMessage(cause));
+        setLoadState("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, status, reloadKey]);
+
+  async function handleLoadMore(): Promise<void> {
+    setLoadingMore(true);
+    setLoadMoreError(null);
+    try {
+      const page = await api.getAdminReports(token, {
+        status,
+        limit: PAGE_SIZE,
+        offset: fetched,
+      });
+      setItems((previous) => [...previous, ...page.items]);
+      setTotal(page.total);
+      setFetched((previous) => previous + page.items.length);
+    } catch (cause) {
+      setLoadMoreError(errorMessage(cause));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  async function decide(item: AdminReportItem, kind: "resolve" | "dismiss"): Promise<void> {
+    const key = item.id;
+    setPendingKey(`${key}:${kind}`);
+    setNotice(null);
+    setActionErrors((previous) => {
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+    const note = (notes[key] ?? "").trim();
+    try {
+      if (kind === "resolve") {
+        await api.resolveReport(token, item.id, note || undefined);
+      } else {
+        await api.dismissReport(token, item.id, note || undefined);
+      }
+      setNotice(kind === "resolve" ? "Жалоба закрыта: приняты меры." : "Жалоба отклонена.");
+      setNotes((previous) => {
+        const next = { ...previous };
+        delete next[key];
+        return next;
+      });
+      onChanged();
+      if (status === "ALL") {
+        setLoadState("loading");
+        setError(null);
+        setLoadMoreError(null);
+        setFetched(0);
+        setReloadKey((value) => value + 1);
+      } else {
+        const remaining = items.filter((candidate) => candidate.id !== item.id);
+        const remainingTotal = Math.max(0, total - 1);
+        setItems(remaining);
+        setTotal(remainingTotal);
+        setFetched((value) => Math.max(0, value - 1));
+        if (remaining.length === 0 && remainingTotal > 0) {
+          setLoadState("loading");
+          setError(null);
+          setLoadMoreError(null);
+          setFetched(0);
+          setReloadKey((value) => value + 1);
+        }
+      }
+    } catch (cause) {
+      setActionErrors((previous) => ({ ...previous, [key]: errorMessage(cause) }));
+    } finally {
+      setPendingKey(null);
+    }
+  }
+
+  return (
+    <div className="admin-panel">
+      <div className="card moderation-toolbar">
+        <div className="form-field">
+          <label htmlFor="admin-report-status">Статус жалоб</label>
+          <select
+            id="admin-report-status"
+            value={status}
+            onChange={(event) => {
+              setStatus(event.target.value as "ALL" | ReportStatus);
+              setNotice(null);
+              setLoadState("loading");
+              setError(null);
+              setLoadMoreError(null);
+              setFetched(0);
+            }}
+          >
+            <option value="OPEN">Открытые</option>
+            <option value="RESOLVED">Приняты меры</option>
+            <option value="DISMISSED">Отклонённые</option>
+            <option value="ALL">Все жалобы</option>
+          </select>
+        </div>
+        <p className="form-hint">
+          Жалобы пользователей на опубликованные отзывы, объявления о потеряшках и
+          публикации сообщества. Решение по жалобе закрывает её; сама публикация
+          рассматривается отдельно в разделе «Публикации» или в очереди модерации.
+        </p>
+      </div>
+
+      {notice ? (
+        <p className="success-banner" role="status">
+          {notice}
+        </p>
+      ) : null}
+
+      {loadState === "loading" ? (
+        <StatePanel kind="loading" title="Загружаем жалобы" description="Подождите немного." />
+      ) : null}
+
+      {loadState === "error" ? (
+        <>
+          <StatePanel
+            kind="error"
+            title="Не удалось загрузить жалобы"
+            description={error ?? "Попробуйте ещё раз."}
+          />
+          <div className="section-actions">
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => {
+                setLoadState("loading");
+                setError(null);
+                setLoadMoreError(null);
+                setFetched(0);
+                setReloadKey((value) => value + 1);
+              }}
+            >
+              Повторить
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {loadState === "ready" && items.length === 0 ? (
+        <StatePanel
+          kind="empty"
+          title={status === "OPEN" ? "Открытых жалоб нет" : "Жалоб не найдено"}
+          description="Когда пользователь пожалуется на опубликованный отзыв, объявление или пост, жалоба появится здесь."
+        />
+      ) : null}
+
+      {loadState === "ready" && items.length > 0 ? (
+        <>
+          <p className="moderation-summary" role="status">
+            Жалоб: {total}. Показано: {items.length}.
+          </p>
+          <div className="admin-list">
+            {items.map((item) => {
+              const key = item.id;
+              const actionError = actionErrors[key];
+              const resolvePending = pendingKey === `${key}:resolve`;
+              const dismissPending = pendingKey === `${key}:dismiss`;
+              const anyPending = pendingKey !== null;
+              const targetLabel = REPORT_TARGET_LABELS[item.targetType] ?? item.targetType;
+              return (
+                <article
+                  key={item.id}
+                  className="admin-card card"
+                  aria-label={`Жалоба: ${targetLabel}`}
+                >
+                  <div className="moderation-card__header">
+                    <span className={REPORT_STATUS_BADGE[item.status]}>
+                      {reportStatusLabel(item.status)}
+                    </span>
+                    <span className="badge badge--muted">{targetLabel}</span>
+                    <span className="moderation-card__date">{formatDateTime(item.createdAt)}</span>
+                  </div>
+                  <h3 className="moderation-card__title">
+                    {item.targetTitle ?? "Публикация удалена или недоступна"}
+                  </h3>
+                  {item.targetPreview ? (
+                    <p className="moderation-card__text">{item.targetPreview}</p>
+                  ) : null}
+                  <dl className="moderation-facts">
+                    <div className="moderation-facts__row">
+                      <dt>Автор публикации</dt>
+                      <dd>{item.targetAuthorEmail ?? "Недоступен (публикация удалена)"}</dd>
+                    </div>
+                    <div className="moderation-facts__row">
+                      <dt>Заявитель</dt>
+                      <dd>{item.reporterEmail}</dd>
+                    </div>
+                    <div className="moderation-facts__row">
+                      <dt>Причина</dt>
+                      <dd>{reportReasonLabel(item.reason)}</dd>
+                    </div>
+                    <div className="moderation-facts__row">
+                      <dt>Комментарий заявителя</dt>
+                      <dd>{item.comment ?? "Не указан"}</dd>
+                    </div>
+                    {item.status !== "OPEN" ? (
+                      <div className="moderation-facts__row">
+                        <dt>Решение</dt>
+                        <dd>
+                          {reportStatusLabel(item.status)} · {formatDateTime(item.resolvedAt)}
+                          {item.resolvedByEmail ? ` · ${item.resolvedByEmail}` : ""}
+                          {item.resolutionNote ? ` · ${item.resolutionNote}` : ""}
+                        </dd>
+                      </div>
+                    ) : null}
+                  </dl>
+
+                  {actionError ? (
+                    <p className="form-error" role="alert">
+                      {actionError}
+                    </p>
+                  ) : null}
+
+                  {item.status === "OPEN" ? (
+                    <div className="admin-action-form">
+                      <div className="form-field">
+                        <label htmlFor={`report-note-${item.id}`}>
+                          Комментарий к решению (необязательно)
+                        </label>
+                        <textarea
+                          id={`report-note-${item.id}`}
+                          value={notes[key] ?? ""}
+                          maxLength={500}
+                          disabled={anyPending}
+                          placeholder="Например, какая мера принята по жалобе"
+                          onChange={(event) =>
+                            setNotes((previous) => ({
+                              ...previous,
+                              [key]: event.target.value,
+                            }))
+                          }
+                        />
+                      </div>
+                      <div className="moderation-card__actions">
+                        <button
+                          type="button"
+                          className="button button--primary"
+                          disabled={anyPending}
+                          onClick={() => void decide(item, "resolve")}
+                        >
+                          {resolvePending ? "Сохраняем…" : "Принять меры"}
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--secondary"
+                          disabled={anyPending}
+                          onClick={() => void decide(item, "dismiss")}
+                        >
+                          {dismissPending ? "Сохраняем…" : "Отклонить жалобу"}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+          {items.length < total ? (
+            <div className="moderation-more">
+              {loadMoreError ? (
+                <p className="form-error" role="alert">
+                  {loadMoreError}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => void handleLoadMore()}
+                disabled={loadingMore}
+              >
+                {loadingMore ? "Загружаем…" : "Показать ещё"}
+              </button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function AppealsPanel({ token, onChanged }: { token: string; onChanged: () => void }) {
+  const [status, setStatus] = useState<"ALL" | AppealStatus>("SUBMITTED");
+  const [items, setItems] = useState<AdminAppealItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [fetched, setFetched] = useState(0);
+  const [loadState, setLoadState] = useState<LoadState>("loading");
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getAdminAppeals(token, { status, limit: PAGE_SIZE, offset: 0 })
+      .then((page) => {
+        if (cancelled) return;
+        setItems(page.items);
+        setTotal(page.total);
+        setFetched(page.items.length);
+        setLoadState("ready");
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        setError(errorMessage(cause));
+        setLoadState("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, status, reloadKey]);
+
+  async function handleLoadMore(): Promise<void> {
+    setLoadingMore(true);
+    setLoadMoreError(null);
+    try {
+      const page = await api.getAdminAppeals(token, {
+        status,
+        limit: PAGE_SIZE,
+        offset: fetched,
+      });
+      setItems((previous) => [...previous, ...page.items]);
+      setTotal(page.total);
+      setFetched((previous) => previous + page.items.length);
+    } catch (cause) {
+      setLoadMoreError(errorMessage(cause));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  async function decide(item: AdminAppealItem, overturn: boolean): Promise<void> {
+    const key = item.id;
+    setPendingKey(`${key}:${overturn ? "overturn" : "uphold"}`);
+    setNotice(null);
+    setActionErrors((previous) => {
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+    const note = (notes[key] ?? "").trim();
+    try {
+      if (overturn) {
+        await api.overturnAppeal(token, item.id, note || undefined);
+        setNotice("Апелляция удовлетворена: публикация опубликована.");
+      } else {
+        await api.upholdAppeal(token, item.id, note || undefined);
+        setNotice("Апелляция оставлена без удовлетворения: отклонение в силе.");
+      }
+      setNotes((previous) => {
+        const next = { ...previous };
+        delete next[key];
+        return next;
+      });
+      onChanged();
+      if (status === "ALL") {
+        setLoadState("loading");
+        setError(null);
+        setLoadMoreError(null);
+        setFetched(0);
+        setReloadKey((value) => value + 1);
+      } else {
+        const remaining = items.filter((candidate) => candidate.id !== item.id);
+        const remainingTotal = Math.max(0, total - 1);
+        setItems(remaining);
+        setTotal(remainingTotal);
+        setFetched((value) => Math.max(0, value - 1));
+        if (remaining.length === 0 && remainingTotal > 0) {
+          setLoadState("loading");
+          setError(null);
+          setLoadMoreError(null);
+          setFetched(0);
+          setReloadKey((value) => value + 1);
+        }
+      }
+    } catch (cause) {
+      setActionErrors((previous) => ({ ...previous, [key]: errorMessage(cause) }));
+    } finally {
+      setPendingKey(null);
+    }
+  }
+
+  return (
+    <div className="admin-panel">
+      <div className="card moderation-toolbar">
+        <div className="form-field">
+          <label htmlFor="admin-appeal-status">Статус апелляций</label>
+          <select
+            id="admin-appeal-status"
+            value={status}
+            onChange={(event) => {
+              setStatus(event.target.value as "ALL" | AppealStatus);
+              setNotice(null);
+              setLoadState("loading");
+              setError(null);
+              setLoadMoreError(null);
+              setFetched(0);
+            }}
+          >
+            <option value="SUBMITTED">На рассмотрении</option>
+            <option value="UPHELD">Отклонение оставлено в силе</option>
+            <option value="OVERTURNED">Отклонение отменено</option>
+            <option value="ALL">Все апелляции</option>
+          </select>
+        </div>
+        <p className="form-hint">
+          Апелляции авторов отклонённых публикаций. Подать апелляцию можно один раз в течение
+          14 дней после отклонения; решение принимает администратор. «Опубликовать по
+          апелляции» отменяет отклонение и публикует материал.
+        </p>
+      </div>
+
+      {notice ? (
+        <p className="success-banner" role="status">
+          {notice}
+        </p>
+      ) : null}
+
+      {loadState === "loading" ? (
+        <StatePanel kind="loading" title="Загружаем апелляции" description="Подождите немного." />
+      ) : null}
+
+      {loadState === "error" ? (
+        <>
+          <StatePanel
+            kind="error"
+            title="Не удалось загрузить апелляции"
+            description={error ?? "Попробуйте ещё раз."}
+          />
+          <div className="section-actions">
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => {
+                setLoadState("loading");
+                setError(null);
+                setLoadMoreError(null);
+                setFetched(0);
+                setReloadKey((value) => value + 1);
+              }}
+            >
+              Повторить
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {loadState === "ready" && items.length === 0 ? (
+        <StatePanel
+          kind="empty"
+          title={status === "SUBMITTED" ? "Нет апелляций на рассмотрении" : "Апелляций не найдено"}
+          description="Апелляции авторов отклонённых публикаций появятся здесь. Автор увидит решение в своём списке."
+        />
+      ) : null}
+
+      {loadState === "ready" && items.length > 0 ? (
+        <>
+          <p className="moderation-summary" role="status">
+            Апелляций: {total}. Показано: {items.length}.
+          </p>
+          <div className="admin-list">
+            {items.map((item) => {
+              const key = item.id;
+              const actionError = actionErrors[key];
+              const upholdPending = pendingKey === `${key}:uphold`;
+              const overturnPending = pendingKey === `${key}:overturn`;
+              const anyPending = pendingKey !== null;
+              const targetLabel = APPEAL_TARGET_LABELS[item.targetType] ?? item.targetType;
+              return (
+                <article
+                  key={item.id}
+                  className="admin-card card"
+                  aria-label={`Апелляция: ${targetLabel}`}
+                >
+                  <div className="moderation-card__header">
+                    <span className={APPEAL_STATUS_BADGE[item.status]}>
+                      {appealStatusLabel(item.status)}
+                    </span>
+                    <span className="badge badge--muted">{targetLabel}</span>
+                    <span className="moderation-card__date">{formatDateTime(item.createdAt)}</span>
+                  </div>
+                  <h3 className="moderation-card__title">
+                    {item.targetTitle ?? "Публикация удалена или недоступна"}
+                  </h3>
+                  {item.targetPreview ? (
+                    <p className="moderation-card__text">{item.targetPreview}</p>
+                  ) : null}
+                  <dl className="moderation-facts">
+                    <div className="moderation-facts__row">
+                      <dt>Заявитель</dt>
+                      <dd>{item.appellantEmail}</dd>
+                    </div>
+                    <div className="moderation-facts__row">
+                      <dt>Текст апелляции</dt>
+                      <dd>{item.text}</dd>
+                    </div>
+                    <div className="moderation-facts__row">
+                      <dt>Подана</dt>
+                      <dd>{formatDateTime(item.createdAt)}</dd>
+                    </div>
+                    {item.status !== "SUBMITTED" ? (
+                      <div className="moderation-facts__row">
+                        <dt>Решение</dt>
+                        <dd>
+                          {appealStatusLabel(item.status)} · {formatDateTime(item.decidedAt)}
+                          {item.decidedByEmail ? ` · ${item.decidedByEmail}` : ""}
+                          {item.decisionNote ? ` · ${item.decisionNote}` : ""}
+                        </dd>
+                      </div>
+                    ) : null}
+                  </dl>
+
+                  {actionError ? (
+                    <p className="form-error" role="alert">
+                      {actionError}
+                    </p>
+                  ) : null}
+
+                  {item.status === "SUBMITTED" ? (
+                    <div className="admin-action-form">
+                      <div className="form-field">
+                        <label htmlFor={`appeal-note-${item.id}`}>
+                          Комментарий к решению (необязательно)
+                        </label>
+                        <textarea
+                          id={`appeal-note-${item.id}`}
+                          value={notes[key] ?? ""}
+                          maxLength={500}
+                          disabled={anyPending}
+                          placeholder="Автор увидит этот комментарий"
+                          onChange={(event) =>
+                            setNotes((previous) => ({
+                              ...previous,
+                              [key]: event.target.value,
+                            }))
+                          }
+                        />
+                      </div>
+                      <div className="moderation-card__actions">
+                        <button
+                          type="button"
+                          className="button button--secondary"
+                          disabled={anyPending}
+                          onClick={() => void decide(item, false)}
+                        >
+                          {upholdPending ? "Сохраняем…" : "Оставить отклонённой"}
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--primary"
+                          disabled={anyPending}
+                          onClick={() => void decide(item, true)}
+                        >
+                          {overturnPending ? "Сохраняем…" : "Опубликовать по апелляции"}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+          {items.length < total ? (
+            <div className="moderation-more">
+              {loadMoreError ? (
+                <p className="form-error" role="alert">
+                  {loadMoreError}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => void handleLoadMore()}
+                disabled={loadingMore}
+              >
+                {loadingMore ? "Загружаем…" : "Показать ещё"}
+              </button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function PublicationsPanel({ token, onChanged }: { token: string; onChanged: () => void }) {
+  const [typeFilter, setTypeFilter] = useState<"ALL" | ModerationItemType>("ALL");
+  const [stateFilter, setStateFilter] = useState<"ALL" | AdminPublicationState>("ALL");
+  const [items, setItems] = useState<AdminPublicationItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [fetched, setFetched] = useState(0);
+  const [loadState, setLoadState] = useState<LoadState>("loading");
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState<ModerationRejectionReason | "">("");
+  const [rejectComment, setRejectComment] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getAdminPublications(token, {
+        type: typeFilter === "ALL" ? undefined : typeFilter,
+        state: stateFilter === "ALL" ? undefined : stateFilter,
+        limit: PAGE_SIZE,
+        offset: 0,
+      })
+      .then((page) => {
+        if (cancelled) return;
+        setItems(page.items);
+        setTotal(page.total);
+        setFetched(page.items.length);
+        setLoadState("ready");
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        setError(errorMessage(cause));
+        setLoadState("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, typeFilter, stateFilter, reloadKey]);
+
+  async function handleLoadMore(): Promise<void> {
+    setLoadingMore(true);
+    setLoadMoreError(null);
+    try {
+      const page = await api.getAdminPublications(token, {
+        type: typeFilter === "ALL" ? undefined : typeFilter,
+        state: stateFilter === "ALL" ? undefined : stateFilter,
+        limit: PAGE_SIZE,
+        offset: fetched,
+      });
+      setItems((previous) => [...previous, ...page.items]);
+      setTotal(page.total);
+      setFetched((previous) => previous + page.items.length);
+    } catch (cause) {
+      setLoadMoreError(errorMessage(cause));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  async function decide(
+    item: AdminPublicationItem,
+    decision: "approve" | "reject",
+    rejectInput?: { reason: ModerationRejectionReason; comment?: string },
+  ): Promise<void> {
+    const key = item.id;
+    setPendingKey(`${key}:${decision}`);
+    setNotice(null);
+    setActionErrors((previous) => {
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+    try {
+      if (item.type === "PLACE_SUGGESTION") {
+        await api.decidePlaceSuggestion(
+          token,
+          item.id,
+          decision,
+          decision === "reject" ? rejectInput : undefined,
+        );
+      } else if (item.type === "PLACE_REVIEW") {
+        await api.decideReview(
+          token,
+          item.id,
+          decision,
+          decision === "reject" ? rejectInput : undefined,
+        );
+      } else if (item.type === "LOST_PET_REPORT") {
+        await api.decideLostPetReport(
+          token,
+          item.id,
+          decision,
+          decision === "reject" ? rejectInput : undefined,
+        );
+      } else {
+        await api.decideCommunityPost(
+          token,
+          item.id,
+          decision,
+          decision === "reject" ? rejectInput : undefined,
+        );
+      }
+      setNotice(
+        decision === "approve"
+          ? "Публикация одобрена."
+          : "Публикация отклонена; причина будет видна автору.",
+      );
+      setRejectingId(null);
+      setRejectReason("");
+      setRejectComment("");
+      onChanged();
+      setLoadState("loading");
+      setError(null);
+      setLoadMoreError(null);
+      setFetched(0);
+      setReloadKey((value) => value + 1);
+    } catch (cause) {
+      setActionErrors((previous) => ({ ...previous, [key]: errorMessage(cause) }));
+    } finally {
+      setPendingKey(null);
+    }
+  }
+
+  return (
+    <div className="admin-panel">
+      <div className="card moderation-toolbar admin-publication-filters">
+        <div className="form-field">
+          <label htmlFor="admin-publication-type">Тип публикации</label>
+          <select
+            id="admin-publication-type"
+            value={typeFilter}
+            onChange={(event) => {
+              setTypeFilter(event.target.value as "ALL" | ModerationItemType);
+              setRejectingId(null);
+              setNotice(null);
+              setLoadState("loading");
+              setError(null);
+              setLoadMoreError(null);
+              setFetched(0);
+            }}
+          >
+            <option value="ALL">Все типы</option>
+            <option value="PLACE_SUGGESTION">Предложения мест</option>
+            <option value="PLACE_REVIEW">Отзывы</option>
+            <option value="LOST_PET_REPORT">Объявления о потеряшках</option>
+            <option value="COMMUNITY_POST">Публикации сообщества</option>
+          </select>
+        </div>
+        <div className="form-field">
+          <label htmlFor="admin-publication-state">Статус модерации</label>
+          <select
+            id="admin-publication-state"
+            value={stateFilter}
+            onChange={(event) => {
+              setStateFilter(event.target.value as "ALL" | AdminPublicationState);
+              setRejectingId(null);
+              setNotice(null);
+              setLoadState("loading");
+              setError(null);
+              setLoadMoreError(null);
+              setFetched(0);
+            }}
+          >
+            <option value="ALL">Все статусы</option>
+            <option value="PENDING">На модерации</option>
+            <option value="PUBLISHED">Опубликованные</option>
+            <option value="REJECTED">Отклонённые</option>
+          </select>
+        </div>
+        <p className="form-hint">
+          Все публикации города и их авторы. Ожидающие проверки можно одобрить или отклонить
+          с обязательной причиной; причина и комментарий сохраняются для автора. SLA проверки —
+          24 часа, просроченные заявки подсвечиваются.
+        </p>
+      </div>
+
+      {notice ? (
+        <p className="success-banner" role="status">
+          {notice}
+        </p>
+      ) : null}
+
+      {loadState === "loading" ? (
+        <StatePanel kind="loading" title="Загружаем публикации" description="Подождите немного." />
+      ) : null}
+
+      {loadState === "error" ? (
+        <>
+          <StatePanel
+            kind="error"
+            title="Не удалось загрузить публикации"
+            description={error ?? "Попробуйте ещё раз."}
+          />
+          <div className="section-actions">
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => {
+                setLoadState("loading");
+                setError(null);
+                setLoadMoreError(null);
+                setFetched(0);
+                setReloadKey((value) => value + 1);
+              }}
+            >
+              Повторить
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {loadState === "ready" && items.length === 0 ? (
+        <StatePanel
+          kind="empty"
+          title="Публикаций не найдено"
+          description="Измените фильтры типа или статуса — публикации появятся здесь после отправки пользователями."
+        />
+      ) : null}
+
+      {loadState === "ready" && items.length > 0 ? (
+        <>
+          <p className="moderation-summary" role="status">
+            Публикаций: {total}. Показано: {items.length}.
+          </p>
+          <div className="admin-list">
+            {items.map((item) => {
+              const key = item.id;
+              const actionError = actionErrors[key];
+              const approvePending = pendingKey === `${key}:approve`;
+              const rejectPending = pendingKey === `${key}:reject`;
+              const anyPending = pendingKey !== null;
+              const rejectFormId = `admin-publication-reject-${item.id}`;
+              const slaText = moderationSlaText(item);
+              return (
+                <article
+                  key={item.id}
+                  className="admin-card card"
+                  aria-label={`Публикация: ${moderationTypeLabel(item.type)}`}
+                >
+                  <div className="moderation-card__header">
+                    <span className={ADMIN_PUBLICATION_STATE_BADGE[item.state]}>
+                      {ADMIN_PUBLICATION_STATE_LABELS[item.state]}
+                    </span>
+                    <span className="badge badge--muted">{moderationTypeLabel(item.type)}</span>
+                    <span className="moderation-card__date">{formatDateTime(item.createdAt)}</span>
+                  </div>
+                  <h3 className="moderation-card__title">{item.title}</h3>
+                  <p className="moderation-card__text">{item.preview}</p>
+                  {slaText ? (
+                    <p
+                      className={
+                        item.overdue
+                          ? "moderation-card__sla moderation-card__sla--overdue"
+                          : "moderation-card__sla"
+                      }
+                    >
+                      {slaText}
+                    </p>
+                  ) : null}
+                  <dl className="moderation-facts">
+                    <div className="moderation-facts__row">
+                      <dt>Автор</dt>
+                      <dd>{item.authorEmail}</dd>
+                    </div>
+                    <div className="moderation-facts__row">
+                      <dt>Статус</dt>
+                      <dd>{item.status}</dd>
+                    </div>
+                    {item.moderatedAt ? (
+                      <div className="moderation-facts__row">
+                        <dt>Решение</dt>
+                        <dd>{formatDateTime(item.moderatedAt)}</dd>
+                      </div>
+                    ) : null}
+                    {item.state === "REJECTED" ? (
+                      <>
+                        <div className="moderation-facts__row">
+                          <dt>Причина отклонения</dt>
+                          <dd>{rejectionReasonLabel(item.rejectionReason)}</dd>
+                        </div>
+                        {item.rejectionComment ? (
+                          <div className="moderation-facts__row">
+                            <dt>Комментарий автору</dt>
+                            <dd>{item.rejectionComment}</dd>
+                          </div>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </dl>
+
+                  {actionError ? (
+                    <p className="form-error" role="alert">
+                      {actionError}
+                    </p>
+                  ) : null}
+
+                  {item.state === "PENDING" ? (
+                    <>
+                      <div className="moderation-card__actions">
+                        <button
+                          type="button"
+                          className="button button--primary"
+                          disabled={anyPending}
+                          onClick={() => void decide(item, "approve")}
+                        >
+                          {approvePending ? "Сохраняем…" : "Опубликовать"}
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--danger"
+                          disabled={anyPending}
+                          onClick={() => {
+                            if (rejectingId === key) {
+                              setRejectingId(null);
+                            } else {
+                              setRejectingId(key);
+                              setRejectReason("");
+                              setRejectComment("");
+                            }
+                          }}
+                        >
+                          {rejectingId === key ? "Скрыть форму отклонения" : "Отклонить"}
+                        </button>
+                      </div>
+                      {rejectingId === key ? (
+                        <div className="moderation-reject-form">
+                          <div className="form-field">
+                            <label htmlFor={`${rejectFormId}-reason`}>Причина отклонения</label>
+                            <select
+                              id={`${rejectFormId}-reason`}
+                              value={rejectReason}
+                              disabled={anyPending}
+                              onChange={(event) => {
+                                setRejectReason(
+                                  event.target.value as ModerationRejectionReason | "",
+                                );
+                                setActionErrors((previous) => {
+                                  const next = { ...previous };
+                                  delete next[key];
+                                  return next;
+                                });
+                              }}
+                            >
+                              <option value="">Выберите причину</option>
+                              {REJECTION_REASON_OPTIONS.map((option) => (
+                                <option key={option.value} value={option.value}>
+                                  {option.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="form-field">
+                            <label htmlFor={`${rejectFormId}-comment`}>
+                              Комментарий для автора (необязательно)
+                            </label>
+                            <textarea
+                              id={`${rejectFormId}-comment`}
+                              value={rejectComment}
+                              maxLength={500}
+                              disabled={anyPending}
+                              placeholder="Что именно нарушает правила?"
+                              onChange={(event) => setRejectComment(event.target.value)}
+                            />
+                          </div>
+                          <div className="form-actions">
+                            <button
+                              type="button"
+                              className="button button--danger"
+                              disabled={anyPending}
+                              onClick={() => {
+                                if (!rejectReason) {
+                                  setActionErrors((previous) => ({
+                                    ...previous,
+                                    [key]: "Выберите причину отклонения.",
+                                  }));
+                                  return;
+                                }
+                                const trimmed = rejectComment.trim();
+                                if (trimmed.length > 0 && trimmed.length < 3) {
+                                  setActionErrors((previous) => ({
+                                    ...previous,
+                                    [key]: "Комментарий для автора: минимум 3 символа.",
+                                  }));
+                                  return;
+                                }
+                                void decide(item, "reject", {
+                                  reason: rejectReason,
+                                  ...(trimmed ? { comment: trimmed } : {}),
+                                });
+                              }}
+                            >
+                              {rejectPending ? "Сохраняем…" : "Подтвердить отклонение"}
+                            </button>
+                            <button
+                              type="button"
+                              className="button button--secondary"
+                              disabled={anyPending}
+                              onClick={() => {
+                                setRejectingId(null);
+                                setRejectReason("");
+                                setRejectComment("");
+                              }}
+                            >
+                              Отмена
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+                    </>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+          {items.length < total ? (
+            <div className="moderation-more">
+              {loadMoreError ? (
+                <p className="form-error" role="alert">
+                  {loadMoreError}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => void handleLoadMore()}
+                disabled={loadingMore}
+              >
+                {loadingMore ? "Загружаем…" : "Показать ещё"}
+              </button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function UsersPanel({
+  token,
+  currentEmail,
+  onChanged,
+}: {
+  token: string;
+  currentEmail: string;
+  onChanged: () => void;
+}) {
+  const [queryInput, setQueryInput] = useState("");
+  const [statusInput, setStatusInput] = useState<"ALL" | "ACTIVE" | "BLOCKED">("ALL");
+  const [roleInput, setRoleInput] = useState<"ALL" | UserRole>("ALL");
+  const [filters, setFilters] = useState<{
+    q: string;
+    status: "ALL" | "ACTIVE" | "BLOCKED";
+    role: "ALL" | UserRole;
+  }>({ q: "", status: "ALL", role: "ALL" });
+
+  const [items, setItems] = useState<AdminUserItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [fetched, setFetched] = useState(0);
+  const [loadState, setLoadState] = useState<LoadState>("loading");
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
+  const [blockReasons, setBlockReasons] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getAdminUsers(token, {
+        q: filters.q || undefined,
+        status: filters.status === "ALL" ? undefined : filters.status,
+        role: filters.role === "ALL" ? undefined : filters.role,
+        limit: PAGE_SIZE,
+        offset: 0,
+      })
+      .then((page) => {
+        if (cancelled) return;
+        setItems(page.items);
+        setTotal(page.total);
+        setFetched(page.items.length);
+        setLoadState("ready");
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        setError(errorMessage(cause));
+        setLoadState("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, filters, reloadKey]);
+
+  function applyFilters(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    setNotice(null);
+    setLoadState("loading");
+    setError(null);
+    setLoadMoreError(null);
+    setFetched(0);
+    setFilters({
+      q: queryInput.trim(),
+      status: statusInput,
+      role: roleInput,
+    });
+    setReloadKey((value) => value + 1);
+  }
+
+  async function handleLoadMore(): Promise<void> {
+    setLoadingMore(true);
+    setLoadMoreError(null);
+    try {
+      const page = await api.getAdminUsers(token, {
+        q: filters.q || undefined,
+        status: filters.status === "ALL" ? undefined : filters.status,
+        role: filters.role === "ALL" ? undefined : filters.role,
+        limit: PAGE_SIZE,
+        offset: fetched,
+      });
+      setItems((previous) => [...previous, ...page.items]);
+      setTotal(page.total);
+      setFetched((previous) => previous + page.items.length);
+    } catch (cause) {
+      setLoadMoreError(errorMessage(cause));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  function replaceItem(updated: AdminUserItem): void {
+    setItems((previous) =>
+      previous.map((candidate) => (candidate.id === updated.id ? updated : candidate)),
+    );
+  }
+
+  async function changeRole(item: AdminUserItem): Promise<void> {
+    const key = item.id;
+    const nextRole: "USER" | "MODERATOR" = item.role === "MODERATOR" ? "USER" : "MODERATOR";
+    setPendingKey(`${key}:role`);
+    setNotice(null);
+    setActionErrors((previous) => {
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+    try {
+      const updated = await api.changeUserRole(token, item.id, nextRole);
+      replaceItem(updated);
+      setNotice(`Роль изменена: ${item.email} — ${roleLabel(nextRole)}.`);
+      onChanged();
+    } catch (cause) {
+      setActionErrors((previous) => ({ ...previous, [key]: errorMessage(cause) }));
+    } finally {
+      setPendingKey(null);
+    }
+  }
+
+  async function block(item: AdminUserItem): Promise<void> {
+    const key = item.id;
+    const reason = (blockReasons[key] ?? "").trim();
+    if (reason.length < 3 || reason.length > 500) {
+      setActionErrors((previous) => ({
+        ...previous,
+        [key]: "Укажите причину блокировки (от 3 до 500 символов).",
+      }));
+      return;
+    }
+    setPendingKey(`${key}:block`);
+    setNotice(null);
+    setActionErrors((previous) => {
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+    try {
+      const updated = await api.blockUser(token, item.id, reason);
+      replaceItem(updated);
+      setBlockReasons((previous) => {
+        const next = { ...previous };
+        delete next[key];
+        return next;
+      });
+      setNotice(`Пользователь заблокирован: ${item.email}.`);
+      onChanged();
+    } catch (cause) {
+      setActionErrors((previous) => ({ ...previous, [key]: errorMessage(cause) }));
+    } finally {
+      setPendingKey(null);
+    }
+  }
+
+  async function unblock(item: AdminUserItem): Promise<void> {
+    const key = item.id;
+    setPendingKey(`${key}:unblock`);
+    setNotice(null);
+    setActionErrors((previous) => {
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+    try {
+      const updated = await api.unblockUser(token, item.id);
+      replaceItem(updated);
+      setNotice(`Пользователь разблокирован: ${item.email}.`);
+      onChanged();
+    } catch (cause) {
+      setActionErrors((previous) => ({ ...previous, [key]: errorMessage(cause) }));
+    } finally {
+      setPendingKey(null);
+    }
+  }
+
+  return (
+    <div className="admin-panel">
+      <form className="card admin-user-filters" onSubmit={applyFilters} noValidate>
+        <div className="form-field">
+          <label htmlFor="admin-users-query">Поиск по email</label>
+          <input
+            id="admin-users-query"
+            type="search"
+            value={queryInput}
+            maxLength={120}
+            disabled={loadState === "loading"}
+            placeholder="Например, owner@example.com"
+            onChange={(event) => setQueryInput(event.target.value)}
+          />
+        </div>
+        <div className="form-field">
+          <label htmlFor="admin-users-status">Статус аккаунта</label>
+          <select
+            id="admin-users-status"
+            value={statusInput}
+            onChange={(event) =>
+              setStatusInput(event.target.value as "ALL" | "ACTIVE" | "BLOCKED")
+            }
+          >
+            <option value="ALL">Все</option>
+            <option value="ACTIVE">Активные</option>
+            <option value="BLOCKED">Заблокированные</option>
+          </select>
+        </div>
+        <div className="form-field">
+          <label htmlFor="admin-users-role">Роль</label>
+          <select
+            id="admin-users-role"
+            value={roleInput}
+            onChange={(event) => setRoleInput(event.target.value as "ALL" | UserRole)}
+          >
+            <option value="ALL">Все роли</option>
+            <option value="USER">Пользователи</option>
+            <option value="MODERATOR">Модераторы</option>
+            <option value="ADMIN">Администраторы</option>
+          </select>
+        </div>
+        <button type="submit" className="button button--secondary">
+          Найти
+        </button>
+      </form>
+
+      {notice ? (
+        <p className="success-banner" role="status">
+          {notice}
+        </p>
+      ) : null}
+
+      {loadState === "loading" ? (
+        <StatePanel kind="loading" title="Загружаем пользователей" description="Подождите немного." />
+      ) : null}
+
+      {loadState === "error" ? (
+        <>
+          <StatePanel
+            kind="error"
+            title="Не удалось загрузить пользователей"
+            description={error ?? "Попробуйте ещё раз."}
+          />
+          <div className="section-actions">
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => {
+                setLoadState("loading");
+                setError(null);
+                setLoadMoreError(null);
+                setFetched(0);
+                setReloadKey((value) => value + 1);
+              }}
+            >
+              Повторить
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {loadState === "ready" && items.length === 0 ? (
+        <StatePanel
+          kind="empty"
+          title="Пользователей не найдено"
+          description="Проверьте запрос или измените фильтры статуса и роли."
+        />
+      ) : null}
+
+      {loadState === "ready" && items.length > 0 ? (
+        <>
+          <p className="moderation-summary" role="status">
+            Пользователей: {total}. Показано: {items.length}.
+          </p>
+          <div className="admin-list">
+            {items.map((item) => {
+              const key = item.id;
+              const actionError = actionErrors[key];
+              const rolePending = pendingKey === `${key}:role`;
+              const blockPending = pendingKey === `${key}:block`;
+              const unblockPending = pendingKey === `${key}:unblock`;
+              const anyPending = pendingKey !== null;
+              const isSelf = item.email === currentEmail;
+              const readOnly = item.role === "ADMIN" || isSelf;
+              return (
+                <article key={item.id} className="admin-card card" aria-label={`Пользователь ${item.email}`}>
+                  <div className="moderation-card__header">
+                    <span className={roleBadgeClass(item.role)}>{roleLabel(item.role)}</span>
+                    <span className={item.enabled ? "badge" : "badge badge--danger"}>
+                      {item.enabled ? "Активен" : "Заблокирован"}
+                    </span>
+                    <span className="moderation-card__date">
+                      {formatDateTime(item.createdAt)}
+                    </span>
+                  </div>
+                  <h3 className="moderation-card__title admin-user-email">{item.email}</h3>
+                  <dl className="moderation-facts">
+                    <div className="moderation-facts__row">
+                      <dt>Email подтверждён</dt>
+                      <dd>{item.emailVerified ? "Да" : "Нет"}</dd>
+                    </div>
+                    {!item.enabled ? (
+                      <>
+                        <div className="moderation-facts__row">
+                          <dt>Причина блокировки</dt>
+                          <dd>{item.blockReason ?? "Не указана"}</dd>
+                        </div>
+                        <div className="moderation-facts__row">
+                          <dt>Заблокирован</dt>
+                          <dd>
+                            {formatDateTime(item.blockedAt)}
+                            {item.blockedByEmail ? ` · ${item.blockedByEmail}` : ""}
+                          </dd>
+                        </div>
+                      </>
+                    ) : null}
+                  </dl>
+
+                  {readOnly ? (
+                    <p className="form-hint">
+                      {item.role === "ADMIN"
+                        ? "Роль ADMIN управляется только через SQL; действия в панели недоступны."
+                        : "Нельзя менять роль или блокировать собственный аккаунт."}
+                    </p>
+                  ) : (
+                    <>
+                      {actionError ? (
+                        <p className="form-error" role="alert">
+                          {actionError}
+                        </p>
+                      ) : null}
+                      <div className="moderation-card__actions">
+                        <button
+                          type="button"
+                          className="button button--secondary"
+                          disabled={anyPending}
+                          onClick={() => void changeRole(item)}
+                        >
+                          {rolePending
+                            ? "Сохраняем…"
+                            : item.role === "MODERATOR"
+                              ? "Снять модератора"
+                              : "Сделать модератором"}
+                        </button>
+                        {item.enabled ? null : (
+                          <button
+                            type="button"
+                            className="button button--primary"
+                            disabled={anyPending}
+                            onClick={() => void unblock(item)}
+                          >
+                            {unblockPending ? "Сохраняем…" : "Разблокировать"}
+                          </button>
+                        )}
+                      </div>
+                      {item.enabled ? (
+                        <div className="moderation-reject-form">
+                          <div className="form-field">
+                            <label htmlFor={`block-reason-${item.id}`}>Причина блокировки</label>
+                            <input
+                              id={`block-reason-${item.id}`}
+                              type="text"
+                              value={blockReasons[key] ?? ""}
+                              maxLength={500}
+                              disabled={anyPending}
+                              placeholder="Например, спам и оскорбления"
+                              onChange={(event) =>
+                                setBlockReasons((previous) => ({
+                                  ...previous,
+                                  [key]: event.target.value,
+                                }))
+                              }
+                            />
+                          </div>
+                          <div className="form-actions">
+                            <button
+                              type="button"
+                              className="button button--danger"
+                              disabled={anyPending}
+                              onClick={() => void block(item)}
+                            >
+                              {blockPending ? "Сохраняем…" : "Заблокировать"}
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+                    </>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+          {items.length < total ? (
+            <div className="moderation-more">
+              {loadMoreError ? (
+                <p className="form-error" role="alert">
+                  {loadMoreError}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => void handleLoadMore()}
+                disabled={loadingMore}
+              >
+                {loadingMore ? "Загружаем…" : "Показать ещё"}
+              </button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function AuditPanel({ token }: { token: string }) {
+  const [items, setItems] = useState<AdminAuditItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [fetched, setFetched] = useState(0);
+  const [loadState, setLoadState] = useState<LoadState>("loading");
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getAdminAudit(token, { limit: PAGE_SIZE, offset: 0 })
+      .then((page) => {
+        if (cancelled) return;
+        setItems(page.items);
+        setTotal(page.total);
+        setFetched(page.items.length);
+        setLoadState("ready");
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        setError(errorMessage(cause));
+        setLoadState("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, reloadKey]);
+
+  async function handleLoadMore(): Promise<void> {
+    setLoadingMore(true);
+    setLoadMoreError(null);
+    try {
+      const page = await api.getAdminAudit(token, {
+        limit: PAGE_SIZE,
+        offset: fetched,
+      });
+      setItems((previous) => [...previous, ...page.items]);
+      setTotal(page.total);
+      setFetched((previous) => previous + page.items.length);
+    } catch (cause) {
+      setLoadMoreError(errorMessage(cause));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  return (
+    <div className="admin-panel">
+      <div className="card moderation-toolbar">
+        <p className="form-hint">
+          Журнал действий модераторов и администраторов: решения по публикациям, апелляциям,
+          жалобам, ролям и блокировкам. Хранятся только коды и идентификаторы без переписки
+          и персональных данных.
+        </p>
+      </div>
+
+      {loadState === "loading" ? (
+        <StatePanel kind="loading" title="Загружаем журнал" description="Подождите немного." />
+      ) : null}
+
+      {loadState === "error" ? (
+        <>
+          <StatePanel
+            kind="error"
+            title="Не удалось загрузить журнал"
+            description={error ?? "Попробуйте ещё раз."}
+          />
+          <div className="section-actions">
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => {
+                setLoadState("loading");
+                setError(null);
+                setLoadMoreError(null);
+                setFetched(0);
+                setReloadKey((value) => value + 1);
+              }}
+            >
+              Повторить
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {loadState === "ready" && items.length === 0 ? (
+        <StatePanel
+          kind="empty"
+          title="Журнал пуст"
+          description="Здесь появятся действия модераторов и администраторов."
+        />
+      ) : null}
+
+      {loadState === "ready" && items.length > 0 ? (
+        <>
+          <p className="moderation-summary" role="status">
+            Записей: {total}. Показано: {items.length}.
+          </p>
+          <div className="admin-list">
+            {items.map((item) => (
+              <article key={item.id} className="admin-card card" aria-label="Запись журнала">
+                <div className="moderation-card__header">
+                  <span className="badge badge--muted">{auditActionLabel(item.action)}</span>
+                  <span className="moderation-card__date">{formatDateTime(item.createdAt)}</span>
+                </div>
+                <dl className="moderation-facts">
+                  <div className="moderation-facts__row">
+                    <dt>Кто</dt>
+                    <dd>
+                      {item.actorEmail} · {roleLabel(item.actorRole)}
+                    </dd>
+                  </div>
+                  <div className="moderation-facts__row">
+                    <dt>Объект</dt>
+                    <dd>
+                      {AUDIT_TARGET_LABELS[item.targetType] ?? item.targetType} · {item.targetId}
+                      {item.targetEmail ? ` · ${item.targetEmail}` : ""}
+                    </dd>
+                  </div>
+                  {item.details ? (
+                    <div className="moderation-facts__row">
+                      <dt>Детали</dt>
+                      <dd>{item.details}</dd>
+                    </div>
+                  ) : null}
+                </dl>
+              </article>
+            ))}
+          </div>
+          {items.length < total ? (
+            <div className="moderation-more">
+              {loadMoreError ? (
+                <p className="form-error" role="alert">
+                  {loadMoreError}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => void handleLoadMore()}
+                disabled={loadingMore}
+              >
+                {loadingMore ? "Загружаем…" : "Показать ещё"}
+              </button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}

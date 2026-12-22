@@ -4,6 +4,7 @@ import com.doghood.identity.api.dto.AuthResponse;
 import com.doghood.identity.api.dto.LoginRequest;
 import com.doghood.identity.api.dto.RegisterRequest;
 import com.doghood.identity.api.dto.RegisterResponse;
+import com.doghood.identity.api.exception.AccountBlockedException;
 import com.doghood.identity.api.exception.DuplicateEmailException;
 import com.doghood.identity.api.exception.EmailNotVerifiedException;
 import com.doghood.identity.api.exception.InvalidCredentialsException;
@@ -148,12 +149,15 @@ public class AuthService {
 
     @Transactional
     public AuthResponse login(LoginRequest request) {
+        // Password is verified first so account state is only revealed to the owner.
         AppUser user = users.findByEmail(normalizeEmail(request.email()))
-                .filter(AppUser::isEnabled)
                 .orElseThrow(InvalidCredentialsException::new);
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             throw new InvalidCredentialsException();
+        }
+        if (!user.isEnabled()) {
+            throw new AccountBlockedException();
         }
         if (!user.isEmailVerified()) {
             throw new EmailNotVerifiedException();

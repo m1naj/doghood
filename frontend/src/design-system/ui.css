@@ -1987,3 +1987,182 @@ a {
     width: 100%;
   }
 }
+
+/* P0-2: rejection reasons, appeals, reports and admin panel */
+
+.moderation-card__sla {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+}
+
+.moderation-card__sla--overdue {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.moderation-reject-form,
+.admin-action-form {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.rejection-note {
+  margin: 0;
+  font-size: var(--font-size-small);
+}
+
+.appeal-section {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.appeal-status,
+.appeal-form,
+.report-form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.appeal-status p {
+  margin: 0;
+}
+
+.report-form {
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.report-form .form-field textarea,
+.appeal-form .form-field textarea {
+  min-height: 80px;
+}
+
+.report-form__toggle {
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  font-size: var(--font-size-caption);
+}
+
+.report-form__sent {
+  margin: var(--space-2) 0 0;
+}
+
+.lost-pet-card__actions,
+.review-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.admin-page,
+.admin-panel {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.admin-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.admin-stat {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+}
+
+.admin-stat dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+}
+
+.admin-stat dd {
+  margin: 0;
+  font-size: var(--font-size-title, 1.5rem);
+  font-weight: 700;
+}
+
+.admin-overview-error {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  margin-bottom: var(--space-3);
+}
+
+.admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.admin-tab {
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-tab--active {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-primary-contrast);
+}
+
+.admin-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.admin-card {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.admin-card__actions,
+.admin-user-filters,
+.admin-publication-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.admin-user-filters .form-field,
+.admin-publication-filters .form-field {
+  flex: 1 1 200px;
+}
+
+.admin-publication-filters .form-hint {
+  flex: 1 1 100%;
+}
+
+.admin-user-email {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .admin-user-filters .button,
+  .admin-publication-filters .form-field,
+  .admin-tabs .admin-tab {
+    width: 100%;
+  }
+}

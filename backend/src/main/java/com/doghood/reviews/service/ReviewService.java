@@ -1,5 +1,8 @@
 package com.doghood.reviews.service;
 
+import com.doghood.common.moderation.AppealTargetInfo;
+import com.doghood.common.moderation.ModerationRejectionReason;
+import com.doghood.common.moderation.ReportTargetInfo;
 import com.doghood.places.service.PlaceReviewTarget;
 import com.doghood.places.service.PlaceService;
 import com.doghood.reviews.api.dto.PlaceReviewPageResponse;
@@ -125,12 +128,54 @@ public class ReviewService {
 
     @Transactional
     public Instant publish(UUID reviewId, UUID moderatorId) {
-        return decide(reviewId, moderatorId, true);
+        return decide(reviewId, moderatorId, true, null, null);
     }
 
     @Transactional
-    public Instant reject(UUID reviewId, UUID moderatorId) {
-        return decide(reviewId, moderatorId, false);
+    public Instant reject(
+            UUID reviewId,
+            UUID moderatorId,
+            ModerationRejectionReason reason,
+            String comment
+    ) {
+        if (reason == null) {
+            throw new ReviewValidationException();
+        }
+        return decide(reviewId, moderatorId, false, reason, comment);
+    }
+
+    @Transactional
+    public void overturnRejection(UUID reviewId, UUID adminId, Instant at) {
+        if (adminId == null || at == null) {
+            throw new IllegalArgumentException("Admin and decision time are required");
+        }
+        PlaceReview review = reviews.findForUpdate(reviewId)
+                .orElseThrow(ReviewNotFoundException::new);
+        if (review.getModerationStatus() != ReviewModerationStatus.REJECTED) {
+            throw new ReviewConflictException();
+        }
+        review.publishOnAppeal(adminId, at);
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<AppealTargetInfo> getAppealTarget(UUID reviewId) {
+        return reviews.findById(reviewId)
+                .map(review -> new AppealTargetInfo(
+                        review.getId(),
+                        review.getUserId(),
+                        review.getModerationStatus() == ReviewModerationStatus.REJECTED,
+                        review.getModeratedAt()
+                ));
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<ReportTargetInfo> getReportTarget(UUID reviewId) {
+        return reviews.findById(reviewId)
+                .map(review -> new ReportTargetInfo(
+                        review.getId(),
+                        review.getUserId(),
+                        review.getModerationStatus() == ReviewModerationStatus.PUBLISHED
+                ));
     }
 
     @Transactional(readOnly = true)
@@ -152,7 +197,13 @@ public class ReviewService {
         return result;
     }
 
-    private Instant decide(UUID reviewId, UUID moderatorId, boolean publish) {
+    private Instant decide(
+            UUID reviewId,
+            UUID moderatorId,
+            boolean publish,
+            ModerationRejectionReason reason,
+            String comment
+    ) {
         PlaceReview review = reviews.findForUpdate(reviewId)
                 .orElseThrow(ReviewNotFoundException::new);
         if (review.getModerationStatus() != ReviewModerationStatus.NEEDS_REVIEW) {
@@ -162,7 +213,7 @@ public class ReviewService {
         if (publish) {
             review.publish(moderatorId, at);
         } else {
-            review.reject(moderatorId, at);
+            review.reject(moderatorId, at, reason, comment);
         }
         return at;
     }

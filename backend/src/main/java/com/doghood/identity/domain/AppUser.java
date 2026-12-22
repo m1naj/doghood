@@ -37,6 +37,15 @@ public class AppUser {
     @Enumerated(EnumType.STRING)
     private UserRole role;
 
+    @Column(name = "blocked_at")
+    private Instant blockedAt;
+
+    @Column(name = "blocked_by")
+    private UUID blockedBy;
+
+    @Column(name = "block_reason", length = 500)
+    private String blockReason;
+
     protected AppUser() {
     }
 
@@ -62,6 +71,10 @@ public class AppUser {
         return passwordHash;
     }
 
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
     public boolean isEnabled() {
         return enabled;
     }
@@ -82,5 +95,53 @@ public class AppUser {
         if (emailVerifiedAt == null) {
             emailVerifiedAt = now;
         }
+    }
+
+    public Instant getBlockedAt() {
+        return blockedAt;
+    }
+
+    public UUID getBlockedBy() {
+        return blockedBy;
+    }
+
+    public String getBlockReason() {
+        return blockReason;
+    }
+
+    public boolean isBlocked() {
+        return !enabled;
+    }
+
+    /** Blocks the account and records who/when/why; requires a 3..500 char reason. */
+    public void block(UUID adminId, String reason, Instant at) {
+        if (!enabled || adminId == null || at == null || reason == null) {
+            throw new IllegalStateException("Only an active account can be blocked with a reason");
+        }
+        String trimmed = reason.trim();
+        if (trimmed.length() < 3 || trimmed.length() > 500) {
+            throw new IllegalArgumentException("Block reason must be 3..500 characters");
+        }
+        this.enabled = false;
+        this.blockedAt = at;
+        this.blockedBy = adminId;
+        this.blockReason = trimmed;
+    }
+
+    public void unblock() {
+        if (enabled) {
+            throw new IllegalStateException("Only a blocked account can be unblocked");
+        }
+        this.enabled = true;
+        this.blockedAt = null;
+        this.blockedBy = null;
+        this.blockReason = null;
+    }
+
+    public void changeRole(UserRole next) {
+        if (next == null) {
+            throw new IllegalArgumentException("Role is required");
+        }
+        this.role = next;
     }
 }

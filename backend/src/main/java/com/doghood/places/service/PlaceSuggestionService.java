@@ -1,5 +1,7 @@
 package com.doghood.places.service;
 
+import com.doghood.common.moderation.AppealTargetInfo;
+import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.identity.domain.City;
 import com.doghood.owner.domain.OwnerProfile;
 import com.doghood.owner.repo.OwnerProfileRepository;
@@ -149,12 +151,50 @@ public class PlaceSuggestionService {
 
     @Transactional
     public Instant approve(UUID suggestionId, UUID moderatorId) {
-        return decide(suggestionId, moderatorId, true);
+        return decide(suggestionId, moderatorId, true, null, null);
     }
 
     @Transactional
-    public Instant reject(UUID suggestionId, UUID moderatorId) {
-        return decide(suggestionId, moderatorId, false);
+    public Instant reject(
+            UUID suggestionId,
+            UUID moderatorId,
+            ModerationRejectionReason reason,
+            String comment
+    ) {
+        if (reason == null) {
+            throw new InvalidPlaceSuggestionException();
+        }
+        return decide(suggestionId, moderatorId, false, reason, comment);
+    }
+
+    @Transactional
+    public void overturnRejection(UUID suggestionId, UUID adminId, Instant at) {
+        if (adminId == null || at == null) {
+            throw new IllegalArgumentException("Admin and decision time are required");
+        }
+        PlaceSuggestion suggestion = suggestions.findForUpdate(suggestionId)
+                .orElseThrow(PlaceSuggestionNotFoundException::new);
+        if (suggestion.getStatus() != PlaceSuggestionStatus.REJECTED) {
+            throw new PlaceSuggestionConflictException();
+        }
+        Place place = places.findById(suggestion.getPlaceId())
+                .orElseThrow(PlaceSuggestionNotFoundException::new);
+        if (place.getVerificationStatus() != PlaceVerificationStatus.REJECTED) {
+            throw new PlaceSuggestionConflictException();
+        }
+        suggestion.approveOnAppeal(adminId, at);
+        place.markModeratorVerifiedOnAppeal(at);
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<AppealTargetInfo> getAppealTarget(UUID suggestionId) {
+        return suggestions.findById(suggestionId)
+                .map(suggestion -> new AppealTargetInfo(
+                        suggestion.getId(),
+                        suggestion.getSuggestedBy(),
+                        suggestion.getStatus() == PlaceSuggestionStatus.REJECTED,
+                        suggestion.getModeratedAt()
+                ));
     }
 
     @Transactional(readOnly = true)
@@ -202,7 +242,13 @@ public class PlaceSuggestionService {
         return result;
     }
 
-    private Instant decide(UUID suggestionId, UUID moderatorId, boolean approve) {
+    private Instant decide(
+            UUID suggestionId,
+            UUID moderatorId,
+            boolean approve,
+            ModerationRejectionReason reason,
+            String comment
+    ) {
         PlaceSuggestion suggestion = suggestions.findForUpdate(suggestionId)
                 .orElseThrow(PlaceSuggestionNotFoundException::new);
         if (suggestion.getStatus() != PlaceSuggestionStatus.PENDING) {
@@ -219,7 +265,7 @@ public class PlaceSuggestionService {
             suggestion.approve(moderatorId, at);
             place.markModeratorVerified(at);
         } else {
-            suggestion.reject(moderatorId, at);
+            suggestion.reject(moderatorId, at, reason, comment);
             place.rejectSubmission(at);
         }
         return at;
@@ -241,7 +287,9 @@ public class PlaceSuggestionService {
                 place.getLon(),
                 suggestion.getCreatedAt(),
                 suggestion.getUpdatedAt(),
-                suggestion.getModeratedAt()
+                suggestion.getModeratedAt(),
+                suggestion.getRejectionReason(),
+                suggestion.getRejectionComment()
         );
     }
 

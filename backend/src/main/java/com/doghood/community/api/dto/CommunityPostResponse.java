@@ -1,5 +1,6 @@
 package com.doghood.community.api.dto;
 
+import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.community.domain.CommunityPostStatus;
 
 import java.time.Instant;
@@ -7,7 +8,8 @@ import java.util.UUID;
 
 /**
  * Public-safe post view. Never includes the author id, email or a display name
- * (no display name exists in the owner profile yet).
+ * (no display name exists in the owner profile yet). Rejection reason/comment
+ * are populated only for rejected own posts.
  */
 public record CommunityPostResponse(
         UUID id,
@@ -18,6 +20,8 @@ public record CommunityPostResponse(
         Instant createdAt,
         Instant updatedAt,
         Instant publishedAt,
-        Instant moderatedAt
+        Instant moderatedAt,
+        ModerationRejectionReason rejectionReason,
+        String rejectionComment
 ) {
 }

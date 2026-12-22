@@ -2,11 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
+import { AppealSection } from "@/components/AppealSection";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
 import {
   api,
   errorMessage,
+  type Appeal,
+  type AppealTargetType,
   type PlaceCategory,
   type PlaceSuggestion,
   type PlaceSuggestionInput,
@@ -94,6 +97,21 @@ export default function SuggestPlacePage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState<PlaceSuggestion | null>(null);
+  const [appeals, setAppeals] = useState<Appeal[]>([]);
+
+  useEffect(() => {
+    if (!token || needsOnboarding || !city) return;
+    let cancelled = false;
+    api
+      .getMyAppeals(token)
+      .then((items) => {
+        if (!cancelled) setAppeals(items);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [token, needsOnboarding, city]);
 
   useEffect(() => {
     if (!token || needsOnboarding || !city) return;
@@ -146,6 +164,17 @@ export default function SuggestPlacePage() {
 
   const authToken = token;
   const cityName = city.name;
+
+  function findAppeal(targetType: AppealTargetType, targetId: string): Appeal | null {
+    return appeals.find((item) => item.targetType === targetType && item.targetId === targetId) ?? null;
+  }
+
+  function handleAppealCreated(appeal: Appeal): void {
+    setAppeals((previous) => [
+      appeal,
+      ...previous.filter((item) => item.id !== appeal.id && !(item.targetType === appeal.targetType && item.targetId === appeal.targetId)),
+    ]);
+  }
 
   if (status === "idle" || status === "loading") {
     return (
@@ -482,10 +511,16 @@ export default function SuggestPlacePage() {
                     </Link>
                   ) : null}
                   {suggestion.status === "REJECTED" ? (
-                    <p className="form-hint">
-                      Предложение отклонено и не опубликовано. Можно предложить другое место
-                      или уточнить данные и отправить заново.
-                    </p>
+                    <AppealSection
+                      token={authToken}
+                      targetType="PLACE_SUGGESTION"
+                      targetId={suggestion.id}
+                      rejectionReason={suggestion.rejectionReason ?? null}
+                      rejectionComment={suggestion.rejectionComment ?? null}
+                      moderatedAt={suggestion.moderatedAt}
+                      appeal={findAppeal("PLACE_SUGGESTION", suggestion.id)}
+                      onAppealCreated={handleAppealCreated}
+                    />
                   ) : null}
                 </article>
               ))}

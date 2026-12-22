@@ -1,5 +1,6 @@
 package com.doghood.community.domain;
 
+import com.doghood.common.moderation.ModerationRejectionReason;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -44,6 +45,13 @@ public class CommunityPost {
 
     @Column(name = "moderated_at")
     private Instant moderatedAt;
+
+    @Column(name = "rejection_reason", length = 24)
+    @Enumerated(EnumType.STRING)
+    private ModerationRejectionReason rejectionReason;
+
+    @Column(name = "rejection_comment", length = 500)
+    private String rejectionComment;
 
     protected CommunityPost() {
     }
@@ -94,24 +102,56 @@ public class CommunityPost {
         return moderatedAt;
     }
 
+    public ModerationRejectionReason getRejectionReason() {
+        return rejectionReason;
+    }
+
+    public String getRejectionComment() {
+        return rejectionComment;
+    }
+
     public void publish(UUID moderatorId, Instant at) {
         if (status != CommunityPostStatus.NEEDS_REVIEW || moderatorId == null || at == null) {
             throw new IllegalStateException("Only posts awaiting moderation can be published");
         }
-        this.status = CommunityPostStatus.PUBLISHED;
-        this.moderatedBy = moderatorId;
-        this.moderatedAt = at;
-        this.publishedAt = at;
-        this.updatedAt = at;
+        applyPublication(moderatorId, at);
     }
 
-    public void reject(UUID moderatorId, Instant at) {
+    public void reject(
+            UUID moderatorId,
+            Instant at,
+            ModerationRejectionReason reason,
+            String comment
+    ) {
         if (status != CommunityPostStatus.NEEDS_REVIEW || moderatorId == null || at == null) {
             throw new IllegalStateException("Only posts awaiting moderation can be rejected");
+        }
+        if (reason == null) {
+            throw new IllegalArgumentException("Rejection reason is required");
         }
         this.status = CommunityPostStatus.REJECTED;
         this.moderatedBy = moderatorId;
         this.moderatedAt = at;
+        this.rejectionReason = reason;
+        this.rejectionComment = comment;
+        this.updatedAt = at;
+    }
+
+    /** An upheld appeal overturns the rejection and publishes the post. */
+    public void publishOnAppeal(UUID adminId, Instant at) {
+        if (status != CommunityPostStatus.REJECTED || adminId == null || at == null) {
+            throw new IllegalStateException("Only a rejected post can be published on appeal");
+        }
+        applyPublication(adminId, at);
+    }
+
+    private void applyPublication(UUID moderatorId, Instant at) {
+        this.status = CommunityPostStatus.PUBLISHED;
+        this.moderatedBy = moderatorId;
+        this.moderatedAt = at;
+        this.publishedAt = at;
+        this.rejectionReason = null;
+        this.rejectionComment = null;
         this.updatedAt = at;
     }
 }

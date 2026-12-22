@@ -8,12 +8,18 @@ import {
   errorMessage,
   type ModerationItem,
   type ModerationItemType,
+  type ModerationRejectInput,
+  type ModerationRejectionReason,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-store";
 import {
   formatApproxCoordinates,
   lostPetTypeLabel,
 } from "@/lib/lost-pet-format";
+import {
+  moderationSlaText,
+  REJECTION_REASON_OPTIONS,
+} from "@/lib/moderation-format";
 import { formatPlaceDate, formatRatingOutOfFive } from "@/lib/place-format";
 
 type QueueStatus = "idle" | "loading" | "ready" | "error";
@@ -46,6 +52,9 @@ export default function ModerationPage() {
   const [pending, setPending] = useState<string | null>(null);
   const [decisionErrors, setDecisionErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
+  const [rejectingKey, setRejectingKey] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState<ModerationRejectionReason | "">("");
+  const [rejectComment, setRejectComment] = useState("");
 
   useEffect(() => {
     if (!token || !canModerate) return;
@@ -132,6 +141,7 @@ export default function ModerationPage() {
   async function handleDecision(
     item: ModerationItem,
     decision: "approve" | "reject",
+    rejectInput?: ModerationRejectInput,
   ): Promise<void> {
     const key = itemKey(item);
     setPending(`${key}:${decision}`);
@@ -145,25 +155,45 @@ export default function ModerationPage() {
     try {
       let message: string;
       if (item.type === "PLACE_SUGGESTION") {
-        await api.decidePlaceSuggestion(authToken, item.id, decision);
+        await api.decidePlaceSuggestion(
+          authToken,
+          item.id,
+          decision,
+          decision === "reject" ? rejectInput : undefined,
+        );
         message =
           decision === "approve"
             ? "Предложение места одобрено и опубликовано как проверенное модератором."
             : "Предложение места отклонено и не опубликовано.";
       } else if (item.type === "PLACE_REVIEW") {
-        await api.decideReview(authToken, item.id, decision);
+        await api.decideReview(
+          authToken,
+          item.id,
+          decision,
+          decision === "reject" ? rejectInput : undefined,
+        );
         message =
           decision === "approve"
             ? "Отзыв опубликован и виден пользователям."
             : "Отзыв отклонён и не показывается другим пользователям.";
       } else if (item.type === "LOST_PET_REPORT") {
-        await api.decideLostPetReport(authToken, item.id, decision);
+        await api.decideLostPetReport(
+          authToken,
+          item.id,
+          decision,
+          decision === "reject" ? rejectInput : undefined,
+        );
         message =
           decision === "approve"
             ? "Объявление о потеряшке опубликовано в ленте города."
             : "Объявление о потеряшке отклонено и не опубликовано.";
       } else {
-        await api.decideCommunityPost(authToken, item.id, decision);
+        await api.decideCommunityPost(
+          authToken,
+          item.id,
+          decision,
+          decision === "reject" ? rejectInput : undefined,
+        );
         message =
           decision === "approve"
             ? "Публикация опубликована в ленте города."
@@ -175,6 +205,11 @@ export default function ModerationPage() {
       setItems(remainingItems);
       setTotal(remainingTotal);
       setNotice(message);
+      if (decision === "reject") {
+        setRejectingKey(null);
+        setRejectReason("");
+        setRejectComment("");
+      }
 
       if (remainingItems.length === 0 && remainingTotal > 0) {
         setReloadKey((value) => value + 1);
@@ -217,6 +252,7 @@ export default function ModerationPage() {
               onChange={(event) => {
                 setTypeFilter(event.target.value as TypeFilter);
                 setNotice(null);
+                setRejectingKey(null);
               }}
             >
               <option value="ALL">Все заявки</option>
@@ -227,10 +263,12 @@ export default function ModerationPage() {
             </select>
           </div>
           <p className="form-hint">
-            Заявки показываются от старых к новым. Каждое решение фиксируется в журнале
-            модерации. Перед одобрением места проверьте название, адрес и координаты, а
-            перед публикацией объявления о потеряшке или поста — текст и приблизительную
-            зону.
+            Заявки показываются от старых к новым. Цель — проверить новую публикацию в
+            течение 24 часов; просроченные заявки помечаются в карточке. Отклонение
+            требует причины и комментария для автора, его можно обжаловать в течение 14
+            дней. Каждое решение фиксируется в журнале модерации. Перед одобрением места
+            проверьте название, адрес и координаты, а перед публикацией объявления о
+            потеряшке или поста — текст и приблизительную зону.
           </p>
         </div>
 
@@ -290,6 +328,8 @@ export default function ModerationPage() {
                 const lostPetCoords = isLostPet && item.lostPet
                   ? formatApproxCoordinates(item.lostPet.approxLat, item.lostPet.approxLon)
                   : null;
+                const slaText = moderationSlaText(item);
+                const rejectFormId = `reject-${item.type}-${item.id}`;
                 return (
                   <article
                     key={key}
@@ -318,6 +358,17 @@ export default function ModerationPage() {
                         {formatPlaceDate(item.createdAt)}
                       </span>
                     </div>
+                    {slaText ? (
+                      <p
+                        className={
+                          item.overdue
+                            ? "moderation-card__sla moderation-card__sla--overdue"
+                            : "moderation-card__sla"
+                        }
+                      >
+                        {slaText}
+                      </p>
+                    ) : null}
 
                     {isSuggestion && item.place ? (
                       <>
@@ -438,12 +489,113 @@ export default function ModerationPage() {
                       <button
                         type="button"
                         className="button button--danger"
-                        onClick={() => handleDecision(item, "reject")}
+                        onClick={() => {
+                          if (rejectingKey === key) {
+                            setRejectingKey(null);
+                          } else {
+                            setRejectingKey(key);
+                            setRejectReason("");
+                            setRejectComment("");
+                          }
+                        }}
                         disabled={Boolean(activePending)}
                       >
-                        {pendingReject ? "Сохраняем…" : "Отклонить"}
+                        {pendingReject
+                          ? "Сохраняем…"
+                          : rejectingKey === key
+                            ? "Скрыть форму отклонения"
+                            : "Отклонить"}
                       </button>
                     </div>
+
+                    {rejectingKey === key ? (
+                      <div className="moderation-reject-form">
+                        <div className="form-field">
+                          <label htmlFor={`${rejectFormId}-reason`}>Причина отклонения</label>
+                          <select
+                            id={`${rejectFormId}-reason`}
+                            value={rejectReason}
+                            disabled={Boolean(activePending)}
+                            onChange={(event) => {
+                              setRejectReason(
+                                event.target.value as ModerationRejectionReason | "",
+                              );
+                              setDecisionErrors((previous) => {
+                                const next = { ...previous };
+                                delete next[key];
+                                return next;
+                              });
+                            }}
+                          >
+                            <option value="">Выберите причину</option>
+                            {REJECTION_REASON_OPTIONS.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="form-field">
+                          <label htmlFor={`${rejectFormId}-comment`}>
+                            Комментарий для автора (необязательно)
+                          </label>
+                          <textarea
+                            id={`${rejectFormId}-comment`}
+                            value={rejectComment}
+                            maxLength={500}
+                            disabled={Boolean(activePending)}
+                            placeholder="Что именно нарушает правила?"
+                            onChange={(event) => setRejectComment(event.target.value)}
+                          />
+                        </div>
+                        <p className="form-hint">
+                          Автор увидит причину и комментарий. Отклонение можно обжаловать в
+                          течение 14 дней; апелляцию рассматривает администратор.
+                        </p>
+                        <div className="form-actions">
+                          <button
+                            type="button"
+                            className="button button--danger"
+                            disabled={Boolean(activePending)}
+                            onClick={() => {
+                              if (!rejectReason) {
+                                setDecisionErrors((previous) => ({
+                                  ...previous,
+                                  [key]: "Выберите причину отклонения.",
+                                }));
+                                return;
+                              }
+                              const trimmedComment = rejectComment.trim();
+                              if (trimmedComment.length > 0 && trimmedComment.length < 3) {
+                                setDecisionErrors((previous) => ({
+                                  ...previous,
+                                  [key]: "Комментарий для автора: минимум 3 символа.",
+                                }));
+                                return;
+                              }
+                              void handleDecision(item, "reject", {
+                                reason: rejectReason,
+                                ...(trimmedComment ? { comment: trimmedComment } : {}),
+                              });
+                            }}
+                          >
+                            {pendingReject ? "Сохраняем…" : "Подтвердить отклонение"}
+                          </button>
+                          <button
+                            type="button"
+                            className="button button--secondary"
+                            disabled={Boolean(activePending)}
+                            onClick={() => {
+                              setRejectingKey(null);
+                              setRejectReason("");
+                              setRejectComment("");
+                            }}
+                          >
+                            Отмена
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
                   </article>
                 );
               })}

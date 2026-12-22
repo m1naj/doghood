@@ -30,6 +30,7 @@ public class SessionLookupService {
         return sessions.findByTokenHashAndRevokedAtIsNull(tokens.hash(token))
                 .filter(session -> session.isActive(Instant.now()))
                 .map(AuthSession::getUser)
+                .filter(AppUser::isEnabled)
                 .filter(AppUser::isEmailVerified)
                 .map(user -> new AuthenticatedUser(user.getId(), user.getEmail(), user.getRole()));
     }

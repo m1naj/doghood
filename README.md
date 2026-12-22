@@ -10,8 +10,9 @@ directory with profile search and city change, place suggestions, reviews and
 the moderation queue) and slice 7 (lost/found pet reports with approximate
 zones, expiry, status and moderation), slice 8 (city-local community feed:
 text posts with pre-moderation, own-post statuses and deletion), and the first
-P0 slice **P0-1 (email confirmation with a transactional email outbox and
-Mailpit locally)**. See
+two P0 slices: **P0-1 (email confirmation with a transactional email outbox and
+Mailpit locally)** and **P0-2 (moderation SLA/rejection reasons/appeals, user
+reports, account blocks and the admin panel with an audit journal)**. See
 `Doghood_Full_TZ_Superapp_2026.docx`
 (source of truth) and `Doghood_OpenCode_Master_Prompt_2026.md` (working rules).
 Product decisions that are not made yet are listed in
@@ -58,11 +59,12 @@ community comments/reactions/photos/author profiles/blocking/reports; place
 photos/comments; more cities.
 
 The repository currently implements the technical baseline through slice 8 and
-**P0-1 email confirmation**. The remaining P0 items (moderation
-SLA/reasons/appeals and admin panel, antivirus/EXIF file security, account
-deletion/export, rate limiting/anti-spam and public read access) are not
-implemented yet and are scheduled next in priority order. Production email
-provider/sender domain/DNS configuration remains an operational open question.
+**P0-1 email confirmation** and **P0-2 moderation/admin panel**. The remaining P0
+items (antivirus/EXIF file security, account deletion/export, rate
+limiting/anti-spam and public read access) are not implemented yet and are
+scheduled next in priority order. Production email provider/sender domain/DNS
+configuration, operational assignment of `ADMIN` accounts, and SLA escalation
+notifications (push/email, P1) remain open items.
 
 ## Prerequisites
 
@@ -104,6 +106,12 @@ no fabricated places); for local demo data set
 `DOG_PLACES_DEMO_FIXTURES=true` when starting the backend (on Windows:
 `$env:DOG_PLACES_DEMO_FIXTURES="true"; ./mvnw spring-boot:run`). The local
 `.env.example` uses `true` for Compose; keep it `false` in production.
+`DOG_MODERATION_SLA_HOURS` (default `24`, range 1..168) sets the SLA for pending
+publications; `DOG_MODERATION_APPEAL_WINDOW_DAYS` (default `14`, range 1..90) is
+the window for an author to appeal a rejection. `ADMIN` accounts are assigned
+operationally via SQL (for example
+`UPDATE app_users SET role='ADMIN' WHERE email='...';`); no API can grant or
+remove `ADMIN`.
 `DOG_LOST_PETS_EXPIRY_DAYS` (default `30`, range 1..365) is the technical
 default for how many days an approved lost-pet report stays active.
 
@@ -115,7 +123,7 @@ default for how many days an approved lost-pet report stays active.
 | POST | `/api/v1/auth/register` | no | Create unverified account + owner profile; queue a verification email (`201 {email, verificationSent}`) |
 | POST | `/api/v1/auth/verify-email` | no | Confirm email with a single-use link token; returns a bearer session (`400 invalid_verification_token`) |
 | POST | `/api/v1/auth/resend-verification` | no | Queue a new verification email; generic `202 {status:"accepted"}`, no email enumeration |
-| POST | `/api/v1/auth/login` | no | Issue an opaque 12-hour bearer token (unverified email → `403 email_not_verified`) |
+| POST | `/api/v1/auth/login` | no | Issue an opaque 12-hour bearer token (unverified → `403 email_not_verified`; blocked → `403 account_blocked`) |
 | POST | `/api/v1/auth/logout` | yes | Revoke current session |
 | GET | `/api/v1/cities?q=&limit=` | yes | Featured test cities by default; search across all cities of Russia |
 | GET | `/api/v1/me` | yes | Current owner profile (includes role and city/region) |
@@ -147,24 +155,40 @@ default for how many days an approved lost-pet report stays active.
 | POST | `/api/v1/places/{id}/reviews` | yes | Submit a review for a published non-demo place (goes to moderation) |
 | GET | `/api/v1/places/{id}/reviews?limit=&offset=` | yes | Public list of published reviews with average rating |
 | GET | `/api/v1/places/{id}/reviews/me` | yes | Current owner's own review (any moderation status) or `404 review_not_found` |
-| GET | `/api/v1/moderation/queue?type=&limit=&offset=` | moderator/admin | Pending place suggestions, reviews, lost-pet reports and community posts, oldest first |
+| GET | `/api/v1/moderation/queue?type=&limit=&offset=` | moderator/admin | Pending publications, oldest first, with `slaDueAt` and `overdue` |
 | POST | `/api/v1/moderation/place-suggestions/{id}/approve` | moderator/admin | Publish the suggested card as `MODERATOR_VERIFIED` with the current date |
-| POST | `/api/v1/moderation/place-suggestions/{id}/reject` | moderator/admin | Reject the suggestion; the card stays hidden |
+| POST | `/api/v1/moderation/place-suggestions/{id}/reject` | moderator/admin | Reject with body `{reason, comment?}`; reason is required and stored for the author |
 | POST | `/api/v1/moderation/reviews/{id}/approve` | moderator/admin | Publish a pending review |
-| POST | `/api/v1/moderation/reviews/{id}/reject` | moderator/admin | Reject a pending review |
+| POST | `/api/v1/moderation/reviews/{id}/reject` | moderator/admin | Reject a pending review with `{reason, comment?}` |
 | POST | `/api/v1/lost-pet-reports` | yes | Create a LOST/FOUND report with approximate zone (goes to moderation) |
 | GET | `/api/v1/lost-pet-reports?type=&limit=&offset=` | yes | Active, non-expired reports in the caller's profile city |
-| GET | `/api/v1/lost-pet-reports/mine` | yes | Caller's own reports with statuses (incl. `EXPIRED`/`CLOSED`) |
+| GET | `/api/v1/lost-pet-reports/mine` | yes | Caller's own reports with statuses (incl. `EXPIRED`/`CLOSED`) and rejection reason |
 | GET | `/api/v1/lost-pet-reports/{id}` | yes | Public report detail while active, closed or expired; hidden ones return 404 |
 | POST | `/api/v1/lost-pet-reports/{id}/close` | yes | Author closes an active report (resolved/owner found) |
 | POST | `/api/v1/moderation/lost-pet-reports/{id}/approve` | moderator/admin | Publish the report as `ACTIVE` with `publishedAt`/`expiresAt` |
-| POST | `/api/v1/moderation/lost-pet-reports/{id}/reject` | moderator/admin | Reject the report; it stays hidden |
+| POST | `/api/v1/moderation/lost-pet-reports/{id}/reject` | moderator/admin | Reject a pending report with `{reason, comment?}` |
 | POST | `/api/v1/community/posts` | yes | Create a text post in the owner's city feed (goes to moderation) |
 | GET | `/api/v1/community/posts?limit=&offset=` | yes | Published posts of the caller's profile city, newest publication first |
-| GET | `/api/v1/community/posts/mine` | yes | Caller's own posts with statuses (`NEEDS_REVIEW`/`PUBLISHED`/`REJECTED`) |
+| GET | `/api/v1/community/posts/mine` | yes | Caller's own posts with statuses and rejection reason/comment |
 | DELETE | `/api/v1/community/posts/{id}` | yes | Author deletes own post (any status); others get the same 404 |
 | POST | `/api/v1/moderation/community-posts/{id}/approve` | moderator/admin | Publish a pending community post |
-| POST | `/api/v1/moderation/community-posts/{id}/reject` | moderator/admin | Reject a pending community post |
+| POST | `/api/v1/moderation/community-posts/{id}/reject` | moderator/admin | Reject a pending post with `{reason, comment?}` |
+| POST | `/api/v1/appeals` | yes | Author appeals a rejected publication (`{targetType, targetId, text}`); once per publication within 14 days |
+| GET | `/api/v1/appeals/mine` | yes | Current author's appeals with status and decision note |
+| POST | `/api/v1/reports` | yes | Report a published review, lost-pet report or community post (`{targetType, targetId, reason, comment?}`) |
+| GET | `/api/v1/admin/overview` | admin | Counters: pending/overdue publications, open reports, submitted appeals, blocked users |
+| GET | `/api/v1/admin/publications?type=&state=&limit=&offset=` | admin | All publications with author email, status, rejection reason and SLA fields |
+| GET | `/api/v1/admin/reports?status=&limit=&offset=` | admin | Reports queue with previews/emails (default `OPEN`; `status=ALL`) |
+| POST | `/api/v1/admin/reports/{id}/resolve` | admin | Close report as `RESOLVED` with optional `{note}` |
+| POST | `/api/v1/admin/reports/{id}/dismiss` | admin | Close report as `DISMISSED` with optional `{note}` |
+| GET | `/api/v1/admin/appeals?status=&limit=&offset=` | admin | Appeals queue (default `SUBMITTED`; `status=ALL`) with target preview and appellant email |
+| POST | `/api/v1/admin/appeals/{id}/uphold` | admin | Keep the rejection (`UPHELD`) with optional `{note}` |
+| POST | `/api/v1/admin/appeals/{id}/overturn` | admin | Overturn rejection (`OVERTURNED`), publish the publication, optional `{note}` |
+| GET | `/api/v1/admin/users?q=&status=&role=&limit=&offset=` | admin | Searchable users list (escaped ILIKE email search) with block info |
+| PATCH | `/api/v1/admin/users/{id}/role` | admin | Change role `USER` ↔ `MODERATOR` (never `ADMIN` or self/other admins) |
+| POST | `/api/v1/admin/users/{id}/block` | admin | Block account with required `{reason}`; revokes all sessions |
+| POST | `/api/v1/admin/users/{id}/unblock` | admin | Unblock account |
+| GET | `/api/v1/admin/audit?limit=&offset=` | admin | Audit journal newest first (actor, action, target ids/emails, structured details) |
 
 Example:
 
@@ -230,6 +254,94 @@ until the product auth decision is made.
   bounce/complaint handling remain open; password reset, email change, login
   rate limiting, push notifications and multi-topic notification preferences are
   not implemented (P0-5/P1).
+
+### Moderation workflow, appeals, reports and admin panel (P0-2)
+
+- **SLA:** pending publications get `slaDueAt = createdAt + 24 h`
+  (`DOG_MODERATION_SLA_HOURS`, range 1..168). The moderator queue and admin
+  publication list return `slaDueAt` and `overdue`; the admin overview shows
+  pending and overdue counts. There is no automatic escalation/notification yet
+  (push/email notifications are P1); overdue items stay in the oldest-first
+  queue and are highlighted.
+- **Rejection reason:** every `.../reject` moderation endpoint requires
+  `{"reason": "<code>", "comment": "optional 3..500 chars"}`. Reasons:
+  `SPAM`, `OFF_TOPIC`, `INACCURATE`, `PERSONAL_DATA`, `OFFENSIVE`, `DUPLICATE`,
+  `OTHER`; comments are trimmed and optional (3..500 chars). A blank/unknown
+  reason is `400 validation_error`/`invalid_request`; missing body is
+  `400 invalid_request`. Reason and comment are stored with the publication and
+  appear in the author's own responses (`rejectionReason`, `rejectionComment`).
+- **Appeals:** `POST /api/v1/appeals {targetType, targetId, text}` is allowed
+  once per publication, only for the author, only while the publication is
+  `REJECTED`, and only within `DOG_MODERATION_APPEAL_WINDOW_DAYS` (default 14)
+  from the rejection time; `text` is trimmed 10..1000 chars. Foreign/unknown
+  targets return the same `404 appeal_target_not_found`; non-rejected targets
+  `409 appeal_not_allowed`; expired windows `409 appeal_window_expired`;
+  duplicates `409 appeal_already_exists`. `GET /api/v1/appeals/mine` returns the
+  author's appeals with status/note. Only `ADMIN` can decide via
+  `POST /api/v1/admin/appeals/{id}/uphold` or `/overturn` (optional `note`
+  3..500 chars); `UPHELD` keeps the rejection, `OVERTURNED` publishes the
+  publication through its owning service (place suggestion becomes
+  `APPROVED`/`MODERATOR_VERIFIED`, review `PUBLISHED`, lost-pet report `ACTIVE`
+  with a fresh 30-day expiry, community post `PUBLISHED`). Decided appeals are
+  final (`409 appeal_conflict`). The author sees the decision and note.
+- **Reports:** `POST /api/v1/reports {targetType, targetId, reason, comment?}`
+  targets published reviews, publicly readable lost-pet reports and published
+  community posts. Reasons: `SPAM`, `OFF_TOPIC`, `INACCURATE`,
+  `PERSONAL_DATA`, `OFFENSIVE`, `OTHER`; comment is optional 3..500 chars and
+  required for `OTHER`. Own content is `400 report_own_content`; hidden/pending
+  or missing targets are `404 report_target_not_found`; one report per
+  reporter per publication (`409 report_already_exists`). Report responses do
+  not expose reporter/author identity. Admins list reports with previews and
+  emails (`default OPEN`, `status` filter, `ALL`), and close them with
+  `POST /api/v1/admin/reports/{id}/resolve` or `/dismiss` (optional `note`
+  3..500 chars). Closing a report does **not** modify the publication; content
+  decisions stay in moderation/publications (for pending content) or require a
+  separate takedown workflow that is not part of P0-2.
+- **Users, moderators, blocks:** `GET /api/v1/admin/users` supports escaped
+  `q` email search (max 120 chars), `status=ACTIVE|BLOCKED|ALL`,
+  `role=USER|MODERATOR|ADMIN|ALL` and paging. `ADMIN` can change a non-ADMIN
+  account between `USER` and `MODERATOR` (`PATCH .../role`). `ADMIN` role is
+  never grantable/removable via API and `ADMIN`/self accounts cannot be
+  blocked or changed (`409 admin_conflict`; requesting `ADMIN` is
+  `400 validation_error`). Blocking requires a trimmed 3..500 char reason,
+  sets `enabled=false`, records `blockedAt`/`blockedBy`/`blockReason` and
+  revokes all sessions; blocked users get `401` on existing tokens and
+  `403 account_blocked` after a correct password on login (wrong password
+  stays `401 invalid_credentials`). Unblock sets `enabled=true`, clears block
+  fields and does not restore old sessions.
+- **Audit journal:** `moderation_actions` (append-only) now stores `details`
+  (structured codes/ids only: `reason=<REASON>`, `appealId=<id>`,
+  `USER->MODERATOR`, or null; no free-text notes or PII) and new actions for
+  appeals, role changes, blocks/unblocks and report resolution. `GET
+  /api/v1/admin/audit` (ADMIN-only) lists newest first with actor email/role
+  and target email for user targets. Existing moderation decisions also write
+  audit rows.
+- **Admin panel API:** all `/api/v1/admin/**` endpoints require `ADMIN`
+  (`403 forbidden` for moderators/users, `401` unauthenticated). Read-model
+  queries live in `admin.repo.AdminReadRepository`; all writes go through
+  `ModerationService`, `AppealService`, `ReportService` and `AdminUserService`.
+  `GET /api/v1/admin/overview` returns pending/overdue publications, open
+  reports, submitted appeals and blocked users. `GET
+  /api/v1/admin/publications` lists all four publication types with type/state
+  filters (`state=PENDING|PUBLISHED|REJECTED`) and author email; pending
+  items are approved/rejected via the existing moderation endpoints.
+- **Frontend:** `/moderation` shows SLA due/overdue text and an inline reject
+  form (required reason + optional comment); author own lists (`/community`,
+  `/lost-pets`, `/places/suggest`, own review on `/places/{id}`) show the
+  rejection reason/comment and a single appeal form/status; published reviews,
+  lost-pet feed cards and community feed posts offer a report form for other
+  users' content. `/admin` (ADMIN-only; linked from `/profile` for admins) has
+  overview cards and tabs: Жалобы (resolve/dismiss with optional note),
+  Апелляции (uphold/overturn), Публикации (filters, SLA, approve, reject with
+  reason), Пользователи (search/filters, role toggle, block with reason,
+  unblock) and Журнал; all panels cover loading/empty/error/success/disabled
+  states.
+- **Limits / not in this slice:** no automatic SLA escalation notifications
+  (P1), no rate limiting/anti-spam for reports/appeals (P0-5), no automatic
+  content takedown from a report (published content moderation beyond pending
+  publications), no appeal withdrawal/threaded discussion, no audit
+  export/retention policy (open), roles/ADMIN assignment remain operational SQL,
+  and no email/push notifications about moderation decisions.
 
 ### Dog photo and public card
 
@@ -511,6 +623,11 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit
   bearer sessions and operational roles, email + password accounts requiring
   email confirmation through a single-use emailed link (transactional
   `email_outbox`, SMTP, generic rate-limited resend, Mailpit locally; P0-1),
+  moderation workflow with a 24 h SLA indicator, mandatory rejection reasons +
+  comments, single-use author appeals decided by an ADMIN, user reports on
+  published content, account blocks with session revocation and an ADMIN-only
+  panel with users/moderators, reports, appeals, publications, blocks and an
+  append-only audit journal (P0-2),
   owner profile with city/locale onboarding and later city change, searchable
   directory of Russian cities (four featured test cities), owner-only dog
   profiles CRUD, optional dog profile photo, opt-in public dog card, private
@@ -525,25 +642,29 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit
   verification, invalid/expired-link recovery and manual resend request), dog
   CRUD, dog profile tabs for photo/visibility, health journal, reminders, home
   nearest reminders, places search on `/map`, place detail on `/places/{id}`
-  with reviews, place suggestion form on `/places/suggest`, profile city
+  with reviews/reports, place suggestion form on `/places/suggest`, profile city
   change, the lost-pet board and creation form on `/lost-pets` and
   `/lost-pets/new`, the city feed on `/community` with `/community/new` post
-  form, and the moderator queue on `/moderation`. All pages cover loading,
+  form and report forms, author rejection notices with appeal forms/statuses,
+  the moderator queue on `/moderation` with SLA text and a reject-reason form,
+  and the ADMIN-only panel on `/admin` (overview, reports, appeals,
+  publications, users/blocks, audit journal). All pages cover loading,
   empty, error, success and disabled states.
 - Household access is not implemented: dog profiles, health records and
   reminders are visible only to their owner. Another owner receives the same
   `404 dog_not_found` as for a missing dog, which prevents IDOR and pet-id
   enumeration.
-- Not implemented yet (ordered by the agreed priorities): **P0** moderation
-  SLA/reasons/appeals and the separate admin panel, antivirus/EXIF stripping and
-  file security, account deletion/data export, rate limiting/anti-spam and
-  public read access; **P1** OpenStreetMap tiles and geocoder, family access,
-  push+email notifications and preferences, lost-pet extension/photos for found
-  dogs/nearby alerts/reports, public card discovery/anti-scraping; **P2**
-  community comments/reactions/photos/author profiles/reports, place
-  photos/comments. Also not implemented: notification delivery beyond
-  verification email, generic reports (`POST /api/v1/reports`), billing,
-  role-management UI and a production email provider choice.
+- Not implemented yet (ordered by the agreed priorities): **P0** antivirus/EXIF
+  stripping and file security, account deletion/data export, rate
+  limiting/anti-spam and public read access; **P1** OpenStreetMap tiles and
+  geocoder, family access, push+email notifications and preferences, lost-pet
+  extension/photos for found dogs/nearby alerts/reports, public card
+  discovery/anti-scraping; **P2** community comments/reactions/photos/author
+  profiles/reports, place photos/comments. Also not implemented: notification
+  delivery beyond verification email, automatic SLA escalation, content
+  takedown after a report (publications decisions cover pending items), billing,
+  audit journal export/retention policy, API role management for `ADMIN`, and a
+  production email provider choice.
 - No real places, clinics, reviews, ratings, opening hours or real-user activity
   are seeded. The city directory is real reference data (see attribution above);
   the five demo places are explicitly `demo=true`, labelled as demo and

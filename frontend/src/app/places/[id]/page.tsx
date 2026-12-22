@@ -2,12 +2,16 @@
 
 import Link from "next/link";
 import { use, useEffect, useState, type FormEvent } from "react";
+import { AppealSection } from "@/components/AppealSection";
+import { ReportForm } from "@/components/ReportForm";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
 import {
   ApiError,
   api,
   errorMessage,
+  type Appeal,
+  type AppealTargetType,
   type PlaceDetail,
   type PlaceReview,
 } from "@/lib/api";
@@ -83,6 +87,21 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
   const [reviewSubmitError, setReviewSubmitError] = useState<string | null>(null);
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [reviewSuccess, setReviewSuccess] = useState<string | null>(null);
+  const [appeals, setAppeals] = useState<Appeal[]>([]);
+
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    api
+      .getMyAppeals(token)
+      .then((items) => {
+        if (!cancelled) setAppeals(items);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
 
   useEffect(() => {
     if (!token) return;
@@ -186,6 +205,17 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
   const verified = isPlaceVerified(place);
   const routeUrl = buildRouteUrl(ROUTE_URL_TEMPLATE, place.lat, place.lon);
   const websiteUrl = safeHttpUrl(place.website);
+
+  function findAppeal(targetType: AppealTargetType, targetId: string): Appeal | null {
+    return appeals.find((item) => item.targetType === targetType && item.targetId === targetId) ?? null;
+  }
+
+  function handleAppealCreated(appeal: Appeal): void {
+    setAppeals((previous) => [
+      appeal,
+      ...previous.filter((item) => item.id !== appeal.id && !(item.targetType === appeal.targetType && item.targetId === appeal.targetId)),
+    ]);
+  }
 
   function retryReviews(): void {
     setReviewsStatus("loading");
@@ -499,6 +529,15 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
                           </span>
                         </div>
                         <p className="review-card__text">{review.text}</p>
+                        {ownReview?.id !== review.id ? (
+                          <div className="review-card__actions">
+                            <ReportForm
+                              token={authToken}
+                              targetType="PLACE_REVIEW"
+                              targetId={review.id}
+                            />
+                          </div>
+                        ) : null}
                       </article>
                     ))}
                   </div>
@@ -571,6 +610,18 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
                           ? "Отзыв опубликован и виден другим пользователям."
                           : "Отзыв отклонён модератором и не показывается другим пользователям."}
                     </p>
+                    {ownReview.moderationStatus === "REJECTED" ? (
+                      <AppealSection
+                        token={authToken}
+                        targetType="PLACE_REVIEW"
+                        targetId={ownReview.id}
+                        rejectionReason={ownReview.rejectionReason ?? null}
+                        rejectionComment={ownReview.rejectionComment ?? null}
+                        moderatedAt={ownReview.updatedAt}
+                        appeal={findAppeal("PLACE_REVIEW", ownReview.id)}
+                        onAppealCreated={handleAppealCreated}
+                      />
+                    ) : null}
                   </div>
                 ) : null}
 

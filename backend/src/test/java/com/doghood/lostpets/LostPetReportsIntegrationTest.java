@@ -321,7 +321,9 @@ class LostPetReportsIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("moderation_conflict"));
         mockMvc.perform(post("/api/v1/moderation/lost-pet-reports/" + report1Id + "/reject")
-                        .header(AUTH, moderator))
+                        .header(AUTH, moderator)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"SPAM\",\"comment\":\"Нарушение правил\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("moderation_conflict"));
         mockMvc.perform(post("/api/v1/moderation/lost-pet-reports/" + UNKNOWN_ID + "/approve")
@@ -422,7 +424,9 @@ class LostPetReportsIntegrationTest {
                 .andReturn();
         String report2Id = readJson(found).get("id").asText();
         mockMvc.perform(post("/api/v1/moderation/lost-pet-reports/" + report2Id + "/reject")
-                        .header(AUTH, moderator))
+                        .header(AUTH, moderator)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"SPAM\",\"comment\":\"Нарушение правил\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("REJECTED"));
         mockMvc.perform(post("/api/v1/moderation/lost-pet-reports/" + report2Id + "/approve")
@@ -430,7 +434,9 @@ class LostPetReportsIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("moderation_conflict"));
         mockMvc.perform(post("/api/v1/moderation/lost-pet-reports/" + report2Id + "/reject")
-                        .header(AUTH, moderator))
+                        .header(AUTH, moderator)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"SPAM\",\"comment\":\"Нарушение правил\"}"))
                 .andExpect(status().isConflict());
         mockMvc.perform(get("/api/v1/lost-pet-reports/" + report2Id).header(AUTH, owner1))
                 .andExpect(status().isNotFound())

@@ -224,6 +224,23 @@ export default function ProfilePage() {
             </Link>
           </section>
         ) : null}
+
+        {profile.role === "ADMIN" ? (
+          <section className="card profile-moderation-entry" aria-labelledby="profile-admin-title">
+            <div>
+              <h2 className="section-title" id="profile-admin-title">
+                Админ-панель
+              </h2>
+              <p className="form-hint">
+                Пользователи и модераторы, жалобы, апелляции, публикации, блокировки и
+                журнал действий.
+              </p>
+            </div>
+            <Link className="button button--secondary" href="/admin">
+              Открыть админ-панель
+            </Link>
+          </section>
+        ) : null}
       </div>
     </Screen>
   );

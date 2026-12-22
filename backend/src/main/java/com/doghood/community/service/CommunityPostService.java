@@ -1,5 +1,8 @@
 package com.doghood.community.service;
 
+import com.doghood.common.moderation.AppealTargetInfo;
+import com.doghood.common.moderation.ModerationRejectionReason;
+import com.doghood.common.moderation.ReportTargetInfo;
 import com.doghood.common.security.AuthenticatedUser;
 import com.doghood.community.api.dto.CommunityPostPageResponse;
 import com.doghood.community.api.dto.CommunityPostRequest;
@@ -159,11 +162,53 @@ public class CommunityPostService {
     }
 
     @Transactional
-    public Instant reject(UUID postId, UUID moderatorId) {
+    public Instant reject(
+            UUID postId,
+            UUID moderatorId,
+            ModerationRejectionReason reason,
+            String comment
+    ) {
+        if (reason == null) {
+            throw new CommunityPostValidationException();
+        }
         CommunityPost post = requirePendingForModeration(postId);
         Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS);
-        post.reject(moderatorId, at);
+        post.reject(moderatorId, at, reason, comment);
         return at;
+    }
+
+    @Transactional
+    public void overturnRejection(UUID postId, UUID adminId, Instant at) {
+        if (adminId == null || at == null) {
+            throw new IllegalArgumentException("Admin and decision time are required");
+        }
+        CommunityPost post = posts.findForUpdate(postId)
+                .orElseThrow(CommunityPostNotFoundException::new);
+        if (post.getStatus() != CommunityPostStatus.REJECTED) {
+            throw new CommunityPostConflictException();
+        }
+        post.publishOnAppeal(adminId, at);
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<AppealTargetInfo> getAppealTarget(UUID postId) {
+        return posts.findById(postId)
+                .map(post -> new AppealTargetInfo(
+                        post.getId(),
+                        post.getAuthorId(),
+                        post.getStatus() == CommunityPostStatus.REJECTED,
+                        post.getModeratedAt()
+                ));
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<ReportTargetInfo> getReportTarget(UUID postId) {
+        return posts.findById(postId)
+                .map(post -> new ReportTargetInfo(
+                        post.getId(),
+                        post.getAuthorId(),
+                        post.getStatus() == CommunityPostStatus.PUBLISHED
+                ));
     }
 
     private CommunityPost requirePendingForModeration(UUID postId) {
@@ -197,7 +242,9 @@ public class CommunityPostService {
                     post.getCreatedAt(),
                     post.getUpdatedAt(),
                     post.getPublishedAt(),
-                    post.getModeratedAt()
+                    post.getModeratedAt(),
+                    post.getRejectionReason(),
+                    post.getRejectionComment()
             ));
         }
         return result;

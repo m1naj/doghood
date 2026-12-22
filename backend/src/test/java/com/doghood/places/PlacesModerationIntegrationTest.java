@@ -273,7 +273,9 @@ class PlacesModerationIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("moderation_conflict"));
         mockMvc.perform(post("/api/v1/moderation/place-suggestions/{id}/reject", suggestionId)
-                        .header(AUTH, moderator))
+                        .header(AUTH, moderator)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"SPAM\",\"comment\":\"Нарушение правил\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("moderation_conflict"));
 
@@ -335,11 +337,15 @@ class PlacesModerationIntegrationTest {
         String secondPlaceId = secondJson.get("placeId").asText();
 
         mockMvc.perform(post("/api/v1/moderation/place-suggestions/{id}/reject", secondSuggestionId)
-                        .header(AUTH, moderator))
+                        .header(AUTH, moderator)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"SPAM\",\"comment\":\"Нарушение правил\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("REJECTED"));
         mockMvc.perform(post("/api/v1/moderation/place-suggestions/{id}/reject", secondSuggestionId)
-                        .header(AUTH, moderator))
+                        .header(AUTH, moderator)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"SPAM\",\"comment\":\"Нарушение правил\"}"))
                 .andExpect(status().isConflict());
         mockMvc.perform(get("/api/v1/places/{id}", secondPlaceId).header(AUTH, owner))
                 .andExpect(status().isNotFound())
@@ -517,7 +523,10 @@ class PlacesModerationIntegrationTest {
         assertThat(queue.getResponse().getContentAsString(StandardCharsets.UTF_8))
                 .doesNotContain("review-author-a@example.com", "author", "userId");
 
-        mockMvc.perform(post("/api/v1/moderation/place-suggestions/{id}/reject", reviewAId).header(AUTH, moderator))
+        mockMvc.perform(post("/api/v1/moderation/place-suggestions/{id}/reject", reviewAId)
+                        .header(AUTH, moderator)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"SPAM\",\"comment\":\"Нарушение правил\"}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("suggestion_not_found"));
         mockMvc.perform(post("/api/v1/moderation/reviews/{id}/approve", reviewAId).header(AUTH, authorA))
@@ -535,7 +544,10 @@ class PlacesModerationIntegrationTest {
         mockMvc.perform(post("/api/v1/moderation/reviews/{id}/approve", reviewAId).header(AUTH, moderator))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("moderation_conflict"));
-        mockMvc.perform(post("/api/v1/moderation/reviews/{id}/reject", reviewAId).header(AUTH, moderator))
+        mockMvc.perform(post("/api/v1/moderation/reviews/{id}/reject", reviewAId)
+                        .header(AUTH, moderator)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"SPAM\",\"comment\":\"Нарушение правил\"}"))
                 .andExpect(status().isConflict());
 
         mockMvc.perform(get("/api/v1/places/{id}/reviews", placeId).header(AUTH, authorB))
@@ -562,7 +574,10 @@ class PlacesModerationIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.averageRating").value(4.0));
-        mockMvc.perform(post("/api/v1/moderation/reviews/{id}/reject", reviewBId).header(AUTH, moderator))
+        mockMvc.perform(post("/api/v1/moderation/reviews/{id}/reject", reviewBId)
+                        .header(AUTH, moderator)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"SPAM\",\"comment\":\"Нарушение правил\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("REJECTED"));
         mockMvc.perform(post("/api/v1/moderation/reviews/{id}/approve", reviewBId).header(AUTH, moderator))
@@ -743,7 +758,9 @@ class PlacesModerationIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("invalid_request"));
         mockMvc.perform(post("/api/v1/moderation/reviews/not-a-uuid/reject")
-                        .header(AUTH, moderator))
+                        .header(AUTH, moderator)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"SPAM\",\"comment\":\"Нарушение правил\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("invalid_request"));
         mockMvc.perform(get("/api/v1/moderation/queue")

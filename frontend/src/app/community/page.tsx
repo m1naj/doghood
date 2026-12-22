@@ -2,9 +2,17 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { AppealSection } from "@/components/AppealSection";
+import { ReportForm } from "@/components/ReportForm";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
-import { api, errorMessage, type CommunityPost } from "@/lib/api";
+import {
+  api,
+  errorMessage,
+  type Appeal,
+  type AppealTargetType,
+  type CommunityPost,
+} from "@/lib/api";
 import { useAuth } from "@/lib/auth-store";
 import {
   COMMUNITY_AUTHOR_LABEL,
@@ -40,6 +48,21 @@ export default function CommunityPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
+  const [appeals, setAppeals] = useState<Appeal[]>([]);
+
+  useEffect(() => {
+    if (!token || !canLoad) return;
+    let cancelled = false;
+    api
+      .getMyAppeals(token)
+      .then((items) => {
+        if (!cancelled) setAppeals(items);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [token, canLoad]);
 
   useEffect(() => {
     if (!token || !canLoad) return;
@@ -122,6 +145,17 @@ export default function CommunityPage() {
   }
 
   const authToken = token;
+
+  function findAppeal(targetType: AppealTargetType, targetId: string): Appeal | null {
+    return appeals.find((item) => item.targetType === targetType && item.targetId === targetId) ?? null;
+  }
+
+  function handleAppealCreated(appeal: Appeal): void {
+    setAppeals((previous) => [
+      appeal,
+      ...previous.filter((item) => item.id !== appeal.id && !(item.targetType === appeal.targetType && item.targetId === appeal.targetId)),
+    ]);
+  }
 
   function retryFeed(): void {
     setFeedStatus("loading");
@@ -278,6 +312,15 @@ export default function CommunityPage() {
                       </span>
                     </div>
                     <p className="post-card__body">{post.body}</p>
+                    {!mine.some((own) => own.id === post.id) ? (
+                      <div className="post-card__actions">
+                        <ReportForm
+                          token={authToken}
+                          targetType="COMMUNITY_POST"
+                          targetId={post.id}
+                        />
+                      </div>
+                    ) : null}
                   </article>
                 ))}
               </div>
@@ -378,9 +421,16 @@ export default function CommunityPage() {
                       </p>
                     ) : null}
                     {post.status === "REJECTED" ? (
-                      <p className="form-hint">
-                        Публикация отклонена и не показывается другим пользователям.
-                      </p>
+                      <AppealSection
+                        token={authToken}
+                        targetType="COMMUNITY_POST"
+                        targetId={post.id}
+                        rejectionReason={post.rejectionReason ?? null}
+                        rejectionComment={post.rejectionComment ?? null}
+                        moderatedAt={post.moderatedAt}
+                        appeal={findAppeal("COMMUNITY_POST", post.id)}
+                        onAppealCreated={handleAppealCreated}
+                      />
                     ) : null}
 
                     {actionError ? (

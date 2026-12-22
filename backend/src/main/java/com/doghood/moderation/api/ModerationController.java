@@ -3,11 +3,14 @@ package com.doghood.moderation.api;
 import com.doghood.common.security.AuthenticatedUser;
 import com.doghood.moderation.api.dto.ModerationDecisionResponse;
 import com.doghood.moderation.api.dto.ModerationQueueResponse;
+import com.doghood.moderation.api.dto.ModerationRejectRequest;
 import com.doghood.moderation.service.ModerationService;
+import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -44,9 +47,11 @@ public class ModerationController {
     @PostMapping("/place-suggestions/{id}/reject")
     public ModerationDecisionResponse rejectPlaceSuggestion(
             @AuthenticationPrincipal AuthenticatedUser moderator,
-            @PathVariable UUID id
+            @PathVariable UUID id,
+            @Valid @RequestBody ModerationRejectRequest request
     ) {
-        return moderation.rejectPlaceSuggestion(id, moderator.userId());
+        return moderation.rejectPlaceSuggestion(
+                id, moderator.userId(), request.reason(), request.comment());
     }
 
     @PostMapping("/reviews/{id}/approve")
@@ -60,9 +65,11 @@ public class ModerationController {
     @PostMapping("/reviews/{id}/reject")
     public ModerationDecisionResponse rejectReview(
             @AuthenticationPrincipal AuthenticatedUser moderator,
-            @PathVariable UUID id
+            @PathVariable UUID id,
+            @Valid @RequestBody ModerationRejectRequest request
     ) {
-        return moderation.rejectReview(id, moderator.userId());
+        return moderation.rejectReview(
+                id, moderator.userId(), request.reason(), request.comment());
     }
 
     @PostMapping("/lost-pet-reports/{id}/approve")
@@ -76,9 +83,11 @@ public class ModerationController {
     @PostMapping("/lost-pet-reports/{id}/reject")
     public ModerationDecisionResponse rejectLostPetReport(
             @AuthenticationPrincipal AuthenticatedUser moderator,
-            @PathVariable UUID id
+            @PathVariable UUID id,
+            @Valid @RequestBody ModerationRejectRequest request
     ) {
-        return moderation.rejectLostPetReport(id, moderator.userId());
+        return moderation.rejectLostPetReport(
+                id, moderator.userId(), request.reason(), request.comment());
     }
 
     @PostMapping("/community-posts/{id}/approve")
@@ -92,8 +101,10 @@ public class ModerationController {
     @PostMapping("/community-posts/{id}/reject")
     public ModerationDecisionResponse rejectCommunityPost(
             @AuthenticationPrincipal AuthenticatedUser moderator,
-            @PathVariable UUID id
+            @PathVariable UUID id,
+            @Valid @RequestBody ModerationRejectRequest request
     ) {
-        return moderation.rejectCommunityPost(id, moderator.userId());
+        return moderation.rejectCommunityPost(
+                id, moderator.userId(), request.reason(), request.comment());
     }
 }

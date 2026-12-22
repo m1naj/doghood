@@ -56,6 +56,8 @@ const OWN_REJECTED = {
   updatedAt: "2026-12-21T10:00:00Z",
   publishedAt: null,
   moderatedAt: "2026-12-21T10:00:00Z",
+  rejectionReason: "OFF_TOPIC",
+  rejectionComment: "Не по теме города.",
 };
 
 const EXTRA_POSTS = Array.from({ length: 9 }, (_, index) => ({
@@ -245,9 +247,10 @@ test("owner reads the local feed, loads more posts, sees own statuses and delete
   );
   const ownRejected = ownCards.filter({ hasText: "Моя отклонённая публикация" });
   await expect(ownRejected).toContainText("Отклонено");
-  await expect(ownRejected).toContainText(
-    "Публикация отклонена и не показывается другим пользователям.",
-  );
+  await expect(ownRejected).toContainText("Причина отклонения:");
+  await expect(ownRejected).toContainText("Не по теме");
+  await expect(ownRejected).toContainText("Не по теме города.");
+  await expect(ownRejected.getByLabel("Текст апелляции")).toBeVisible();
 
   // Deleting a published own post removes it from both the own list and feed.
   await ownPublished.getByRole("button", { name: "Удалить публикацию" }).click();

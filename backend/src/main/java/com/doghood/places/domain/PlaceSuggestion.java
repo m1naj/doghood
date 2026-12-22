@@ -1,5 +1,6 @@
 package com.doghood.places.domain;
 
+import com.doghood.common.moderation.ModerationRejectionReason;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -32,6 +33,13 @@ public class PlaceSuggestion {
 
     @Column(name = "moderated_at")
     private Instant moderatedAt;
+
+    @Column(name = "rejection_reason", length = 24)
+    @Enumerated(EnumType.STRING)
+    private ModerationRejectionReason rejectionReason;
+
+    @Column(name = "rejection_comment", length = 500)
+    private String rejectionComment;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -71,6 +79,14 @@ public class PlaceSuggestion {
         return moderatedAt;
     }
 
+    public ModerationRejectionReason getRejectionReason() {
+        return rejectionReason;
+    }
+
+    public String getRejectionComment() {
+        return rejectionComment;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
@@ -80,20 +96,49 @@ public class PlaceSuggestion {
     }
 
     public void approve(UUID moderatorId, Instant at) {
-        decide(PlaceSuggestionStatus.APPROVED, moderatorId, at);
+        decide(PlaceSuggestionStatus.APPROVED, moderatorId, at, null, null);
     }
 
-    public void reject(UUID moderatorId, Instant at) {
-        decide(PlaceSuggestionStatus.REJECTED, moderatorId, at);
+    public void reject(
+            UUID moderatorId,
+            Instant at,
+            ModerationRejectionReason reason,
+            String comment
+    ) {
+        if (reason == null) {
+            throw new IllegalArgumentException("Rejection reason is required");
+        }
+        decide(PlaceSuggestionStatus.REJECTED, moderatorId, at, reason, comment);
     }
 
-    private void decide(PlaceSuggestionStatus next, UUID moderatorId, Instant at) {
+    /** An upheld appeal overturns the rejection and publishes the suggestion. */
+    public void approveOnAppeal(UUID adminId, Instant at) {
+        if (status != PlaceSuggestionStatus.REJECTED || adminId == null || at == null) {
+            throw new IllegalStateException("Only a rejected suggestion can be published on appeal");
+        }
+        this.status = PlaceSuggestionStatus.APPROVED;
+        this.moderatedBy = adminId;
+        this.moderatedAt = at;
+        this.rejectionReason = null;
+        this.rejectionComment = null;
+        this.updatedAt = at;
+    }
+
+    private void decide(
+            PlaceSuggestionStatus next,
+            UUID moderatorId,
+            Instant at,
+            ModerationRejectionReason reason,
+            String comment
+    ) {
         if (status != PlaceSuggestionStatus.PENDING || moderatorId == null || at == null) {
             throw new IllegalStateException("Only pending suggestions can be moderated");
         }
         this.status = next;
         this.moderatedBy = moderatorId;
         this.moderatedAt = at;
+        this.rejectionReason = reason;
+        this.rejectionComment = comment;
         this.updatedAt = at;
     }
 }

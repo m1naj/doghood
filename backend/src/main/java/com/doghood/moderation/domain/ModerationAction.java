@@ -11,8 +11,9 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Append-only audit record of a moderator decision. Stores only ids and the
- * action; no personal data or free-text notes.
+ * Append-only audit record of a moderator/admin decision. Stores only ids,
+ * action code, structured details (reason codes / ids) and timestamps; no
+ * personal data or free-text notes.
  */
 @Entity
 @Table(name = "moderation_actions")
@@ -24,7 +25,7 @@ public class ModerationAction {
     @Column(name = "moderator_id", nullable = false, updatable = false)
     private UUID moderatorId;
 
-    @Column(nullable = false, length = 32, updatable = false)
+    @Column(nullable = false, length = 40, updatable = false)
     @Enumerated(EnumType.STRING)
     private ModerationActionType action;
 
@@ -34,6 +35,9 @@ public class ModerationAction {
 
     @Column(name = "target_id", nullable = false, updatable = false)
     private UUID targetId;
+
+    @Column(length = 500, updatable = false)
+    private String details;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -49,11 +53,24 @@ public class ModerationAction {
             UUID targetId,
             Instant createdAt
     ) {
+        this(id, moderatorId, action, targetType, targetId, null, createdAt);
+    }
+
+    public ModerationAction(
+            UUID id,
+            UUID moderatorId,
+            ModerationActionType action,
+            ModerationTargetType targetType,
+            UUID targetId,
+            String details,
+            Instant createdAt
+    ) {
         this.id = id;
         this.moderatorId = moderatorId;
         this.action = action;
         this.targetType = targetType;
         this.targetId = targetId;
+        this.details = details;
         this.createdAt = createdAt;
     }
 
@@ -75,6 +92,10 @@ public class ModerationAction {
 
     public UUID getTargetId() {
         return targetId;
+    }
+
+    public String getDetails() {
+        return details;
     }
 
     public Instant getCreatedAt() {
