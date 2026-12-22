@@ -85,7 +85,8 @@ public class OwnerProfileService {
                 citySummary,
                 profile.getLocale(),
                 profile.isOnboardingCompleted(),
-                profile.getUser().getRole()
+                profile.getUser().getRole(),
+                profile.getUser().isEmailVerified()
         );
     }
 }

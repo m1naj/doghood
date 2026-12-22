@@ -1,5 +1,6 @@
 package com.doghood.places;
 
+import com.doghood.testsupport.AuthTestSupport;
 import com.doghood.moderation.domain.ModerationAction;
 import com.doghood.moderation.domain.ModerationActionType;
 import com.doghood.moderation.domain.ModerationTargetType;
@@ -47,7 +48,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "doghood.places.demo-fixtures-enabled=true")
+@SpringBootTest(properties = {
+        "doghood.places.demo-fixtures-enabled=true",
+        "doghood.notifications.scheduling-enabled=false"
+})
 @AutoConfigureMockMvc
 @Testcontainers
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -776,12 +780,7 @@ class PlacesModerationIntegrationTest {
     }
 
     private String register(String email) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("email", email, "password", "Sup3rSecret!"))))
-                .andExpect(status().isCreated())
-                .andReturn();
-        return "Bearer " + readJson(result).get("token").asText();
+        return "Bearer " + AuthTestSupport.registerVerified(mockMvc, objectMapper, jdbcTemplate, email);
     }
 
     private String registerAndOnboard(String email) throws Exception {

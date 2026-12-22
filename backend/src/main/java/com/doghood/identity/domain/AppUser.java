@@ -30,6 +30,9 @@ public class AppUser {
     @Column(nullable = false)
     private boolean enabled;
 
+    @Column(name = "email_verified_at")
+    private Instant emailVerifiedAt;
+
     @Column(nullable = false, length = 16)
     @Enumerated(EnumType.STRING)
     private UserRole role;
@@ -44,6 +47,7 @@ public class AppUser {
         this.createdAt = createdAt;
         this.enabled = true;
         this.role = UserRole.USER;
+        this.emailVerifiedAt = null;
     }
 
     public UUID getId() {
@@ -64,5 +68,19 @@ public class AppUser {
 
     public UserRole getRole() {
         return role;
+    }
+
+    public Instant getEmailVerifiedAt() {
+        return emailVerifiedAt;
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerifiedAt != null;
+    }
+
+    public void verifyEmail(Instant now) {
+        if (emailVerifiedAt == null) {
+            emailVerifiedAt = now;
+        }
     }
 }

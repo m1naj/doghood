@@ -1,10 +1,12 @@
 package com.doghood.health;
 
+import com.doghood.testsupport.AuthTestSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -40,7 +42,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = "doghood.notifications.scheduling-enabled=false")
 @AutoConfigureMockMvc
 @Testcontainers
 class HealthRemindersIntegrationTest {
@@ -75,6 +77,9 @@ class HealthRemindersIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private final HttpClient http = HttpClient.newHttpClient();
 
@@ -641,15 +646,7 @@ class HealthRemindersIntegrationTest {
     }
 
     private String register(String email) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "email", email,
-                                "password", "Sup3rSecret!"
-                        ))))
-                .andExpect(status().isCreated())
-                .andReturn();
-        return readJson(result).get("token").asText();
+        return AuthTestSupport.registerVerified(mockMvc, objectMapper, jdbcTemplate, email);
     }
 
     private void onboard(String bearer) throws Exception {

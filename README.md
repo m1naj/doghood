@@ -8,8 +8,10 @@ with attachments, and reminders), slice 5 (places directory with categories,
 attributes, filters and PostGIS nearby search), slice 6 (Russian city
 directory with profile search and city change, place suggestions, reviews and
 the moderation queue) and slice 7 (lost/found pet reports with approximate
-zones, expiry, status and moderation), and slice 8 (city-local community feed:
-text posts with pre-moderation, own-post statuses and deletion)**. See
+zones, expiry, status and moderation), slice 8 (city-local community feed:
+text posts with pre-moderation, own-post statuses and deletion), and the first
+P0 slice **P0-1 (email confirmation with a transactional email outbox and
+Mailpit locally)**. See
 `Doghood_Full_TZ_Superapp_2026.docx`
 (source of truth) and `Doghood_OpenCode_Master_Prompt_2026.md` (working rules).
 Product decisions that are not made yet are listed in
@@ -55,10 +57,12 @@ notifications; improved lost-pet reports; public card discovery. **P2 growth** �
 community comments/reactions/photos/author profiles/blocking/reports; place
 photos/comments; more cities.
 
-The repository currently implements the technical baseline through slice 8; P0
-items are not yet implemented unless explicitly noted above (for example, email
-confirmation, admin panel, antivirus/EXIF and account deletion/export are still
-open and scheduled first).
+The repository currently implements the technical baseline through slice 8 and
+**P0-1 email confirmation**. The remaining P0 items (moderation
+SLA/reasons/appeals and admin panel, antivirus/EXIF file security, account
+deletion/export, rate limiting/anti-spam and public read access) are not
+implemented yet and are scheduled next in priority order. Production email
+provider/sender domain/DNS configuration remains an operational open question.
 
 ## Prerequisites
 
@@ -85,10 +89,15 @@ cd frontend && npm install && npm run dev
 Health check: `curl http://localhost:8080/api/v1/health`
 OpenAPI JSON: `http://localhost:8080/api/v1/api-docs`
 MinIO console: `http://localhost:9001`
+Mailpit (local email inbox): `http://localhost:8025`
 
-Local defaults connect the backend to PostgreSQL on `localhost:5432` and the
-private MinIO bucket `doghood-private` on `localhost:9000`. Override them with
-the `DOG_STORAGE_*` and `SPRING_DATASOURCE_*` environment variables when needed.
+Local defaults connect the backend to PostgreSQL on `localhost:5432`, the
+private MinIO bucket `doghood-private` on `localhost:9000` and SMTP on
+`localhost:1025` (Mailpit, started by `docker compose up -d`). Verification
+emails are visible in the Mailpit UI at `http://localhost:8025`. Override these
+with the `DOG_STORAGE_*`, `SPRING_DATASOURCE_*` and `SPRING_MAIL_*` environment
+variables when needed; production must configure a real SMTP provider, sender
+domain and DNS (`SPRING_MAIL_*`, `DOG_MAIL_FROM`, `DOG_MAIL_FROM_NAME`).
 `DOG_PLACES_DEMO_FIXTURES` controls the explicitly labelled synthetic demo
 places described below. The backend default is now `false` (production-safe:
 no fabricated places); for local demo data set
@@ -103,8 +112,10 @@ default for how many days an approved lost-pet report stays active.
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
 | GET | `/api/v1/health` | no | Liveness probe |
-| POST | `/api/v1/auth/register` | no | Create account + owner profile |
-| POST | `/api/v1/auth/login` | no | Issue an opaque 12-hour bearer token |
+| POST | `/api/v1/auth/register` | no | Create unverified account + owner profile; queue a verification email (`201 {email, verificationSent}`) |
+| POST | `/api/v1/auth/verify-email` | no | Confirm email with a single-use link token; returns a bearer session (`400 invalid_verification_token`) |
+| POST | `/api/v1/auth/resend-verification` | no | Queue a new verification email; generic `202 {status:"accepted"}`, no email enumeration |
+| POST | `/api/v1/auth/login` | no | Issue an opaque 12-hour bearer token (unverified email → `403 email_not_verified`) |
 | POST | `/api/v1/auth/logout` | yes | Revoke current session |
 | GET | `/api/v1/cities?q=&limit=` | yes | Featured test cities by default; search across all cities of Russia |
 | GET | `/api/v1/me` | yes | Current owner profile (includes role and city/region) |
@@ -161,12 +172,64 @@ Example:
 curl -X POST http://localhost:8080/api/v1/auth/register \
   -H 'Content-Type: application/json' \
   -d '{"email":"owner@example.com","password":"Sup3rSecret!"}'
+# 201 {"email":"owner@example.com","verificationSent":true}
+# Local dev: open http://localhost:8025 (Mailpit), copy the token from the link
+# in the email (or open the link in the browser), then confirm:
+curl -X POST http://localhost:8080/api/v1/auth/verify-email \
+  -H 'Content-Type: application/json' \
+  -d '{"token":"<token from the emailed link>"}'
 ```
 
-Use the returned `token` as `Authorization: Bearer <token>`. In the browser the
-token is kept only in React memory — no localStorage, no cookie. A page reload
-therefore signs the user out; this is an intentional slice-2 limitation until
-the product auth decision is made.
+Verification returns the same `AuthResponse` as login (`token`, `tokenType`,
+`expiresAt`, `profile` with `emailVerified: true`). Use that `token` as
+`Authorization: Bearer <token>`. Logging in before confirmation returns
+`403 {"code":"email_not_verified", ...}` and issues no session. In the browser
+the token is kept only in React memory — no localStorage, no cookie. A page
+reload therefore signs the user out; this is an intentional slice-2 limitation
+until the product auth decision is made.
+
+### Email confirmation (P0-1)
+
+- `POST /api/v1/auth/register` creates an unverified account and queues a
+  verification email in `email_outbox` inside the same transaction; it returns
+  `201 {email, verificationSent:true}` and no session or token. Duplicate email
+  stays `409 email_already_used`. Registration does not depend on SMTP being
+  available at request time.
+- A scheduled dispatcher sends outbox rows every 5 seconds by default
+  (`doghood.notifications.email-dispatch-interval-ms`,
+  `DOG_NOTIFICATIONS_SCHEDULING_ENABLED`) via SMTP (`spring.mail.*`,
+  `DOG_MAIL_FROM`, `DOG_MAIL_FROM_NAME`). Failed sends stay queued with an
+  attempt counter and stop after 5 attempts; the body is cleared after
+  successful delivery. Recipient addresses, tokens and bodies are never logged.
+  `/actuator/health` does not include the mail indicator by default
+  (`DOG_HEALTH_MAIL_ENABLED=false`) so an SMTP outage cannot fail liveness.
+- Verification links point to `DOG_AUTH_VERIFICATION_URL_BASE` (default
+  `http://localhost:3000/verify-email`). Only a SHA-256 hash of the token is
+  stored; raw tokens are 32 random bytes (base64url). Links are single-use and
+  expire after `DOG_AUTH_VERIFICATION_TTL` (default 24 hours). Invalid, used or
+  expired tokens return `400 invalid_verification_token` and leave the account
+  unverified.
+- `POST /api/v1/auth/verify-email {token}` marks the email verified and returns
+  a normal session (`profile.emailVerified=true`). Unverified users cannot log
+  in (`403 email_not_verified`) and sessions of unverified users are not
+  accepted by session lookup.
+- `POST /api/v1/auth/resend-verification {email}` always returns
+  `202 {status:"accepted"}` for a valid email format — unknown, already verified
+  and cooldown-limited addresses get no email and the same response. A new link
+  is only queued for an existing unverified account after the resend cooldown
+  (`DOG_AUTH_RESEND_COOLDOWN`, default 60 seconds from the latest token creation);
+  issuing a new link invalidates earlier unused links.
+- **Frontend:** `/verify-email` shows the pending "check your email" card with
+  resend and generic feedback; `?token=` verifies once automatically and
+  continues to `/onboarding` (or `/profile` if onboarding is complete); an
+  invalid/expired link shows an error with a "request new link" action; opening
+  `/verify-email` without parameters lets the user enter an email to request a
+  new letter. `/login` shows the unverified-email hint with a resend link only
+  for `email_not_verified`, never for wrong credentials.
+- **Not in this slice:** production SMTP provider/sender domain/DNS choice and
+  bounce/complaint handling remain open; password reset, email change, login
+  rate limiting, push notifications and multi-topic notification preferences are
+  not implemented (P0-5/P1).
 
 ### Dog photo and public card
 
@@ -438,45 +501,49 @@ runners provide Docker for the Testcontainers tests.
 backend/    Spring Boot modular monolith (Java 21), Flyway, PostgreSQL/PostGIS
 frontend/   Next.js + TypeScript PWA, design system, app shell and app flows
 docs/       Architecture decisions and open questions
-docker-compose.yml   Local Postgres/PostGIS + MinIO
+docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit
 ```
 
 ## Current state / limits
 
 - Working: dev infrastructure, health endpoint, unified `{code, message}` error
   envelope, Flyway migrations, PostGIS, Spring Security with hashed opaque
-  bearer sessions and operational roles, owner profile with city/locale
-  onboarding and later city change, searchable directory of Russian cities
-  (four featured test cities), owner-only dog profiles CRUD, optional dog
-  profile photo, opt-in public dog card, private health journal with
-  attachments, reminders with recurrence/history, places directory with PostGIS
-  nearby search, filters, detail cards and gated demo fixtures, place
-  suggestions, moderated reviews with averages, the moderation queue with an
-  audit trail, lost/found pet reports with approximate zones, expiry, author
-  close and moderation, and the city-local text community feed with
-  pre-moderation, own-post statuses and author deletion.
-- Frontend flows: mobile-first auth/onboarding with city search, dog CRUD, dog
-  profile tabs for photo/visibility, health journal, reminders, home nearest
-  reminders, places search on `/map`, place detail on `/places/{id}` with
-  reviews, place suggestion form on `/places/suggest`, profile city change,
-  the lost-pet board and creation form on `/lost-pets` and `/lost-pets/new`,
-  the city feed on `/community` with `/community/new` post form, and the
-  moderator queue on `/moderation`. All pages cover loading, empty, error,
-  success and disabled states.
+  bearer sessions and operational roles, email + password accounts requiring
+  email confirmation through a single-use emailed link (transactional
+  `email_outbox`, SMTP, generic rate-limited resend, Mailpit locally; P0-1),
+  owner profile with city/locale onboarding and later city change, searchable
+  directory of Russian cities (four featured test cities), owner-only dog
+  profiles CRUD, optional dog profile photo, opt-in public dog card, private
+  health journal with attachments, reminders with recurrence/history, places
+  directory with PostGIS nearby search, filters, detail cards and gated demo
+  fixtures, place suggestions, moderated reviews with averages, the moderation
+  queue with an audit trail, lost/found pet reports with approximate zones,
+  expiry, author close and moderation, and the city-local text community feed
+  with pre-moderation, own-post statuses and author deletion.
+- Frontend flows: mobile-first auth/onboarding with city search, email
+  confirmation at `/verify-email` (pending screen with resend, token
+  verification, invalid/expired-link recovery and manual resend request), dog
+  CRUD, dog profile tabs for photo/visibility, health journal, reminders, home
+  nearest reminders, places search on `/map`, place detail on `/places/{id}`
+  with reviews, place suggestion form on `/places/suggest`, profile city
+  change, the lost-pet board and creation form on `/lost-pets` and
+  `/lost-pets/new`, the city feed on `/community` with `/community/new` post
+  form, and the moderator queue on `/moderation`. All pages cover loading,
+  empty, error, success and disabled states.
 - Household access is not implemented: dog profiles, health records and
   reminders are visible only to their owner. Another owner receives the same
   `404 dog_not_found` as for a missing dog, which prevents IDOR and pet-id
   enumeration.
-- Not implemented yet (ordered by the agreed priorities): **P0** email
-  confirmation, moderation SLA/reasons/appeals and the separate admin panel,
-  antivirus/EXIF stripping and file security, account deletion/data export,
-  rate limiting/anti-spam and public read access; **P1** OpenStreetMap tiles and
-  geocoder, family access, push+email notifications and preferences,
-  lost-pet extension/photos for found dogs/nearby alerts/reports, public card
-  discovery/anti-scraping; **P2** community comments/reactions/photos/author
-  profiles/reports, place photos/comments. Also not implemented: notification
-  delivery of any kind, generic reports (`POST /api/v1/reports`), billing,
-  role-management UI.
+- Not implemented yet (ordered by the agreed priorities): **P0** moderation
+  SLA/reasons/appeals and the separate admin panel, antivirus/EXIF stripping and
+  file security, account deletion/data export, rate limiting/anti-spam and
+  public read access; **P1** OpenStreetMap tiles and geocoder, family access,
+  push+email notifications and preferences, lost-pet extension/photos for found
+  dogs/nearby alerts/reports, public card discovery/anti-scraping; **P2**
+  community comments/reactions/photos/author profiles/reports, place
+  photos/comments. Also not implemented: notification delivery beyond
+  verification email, generic reports (`POST /api/v1/reports`), billing,
+  role-management UI and a production email provider choice.
 - No real places, clinics, reviews, ratings, opening hours or real-user activity
   are seeded. The city directory is real reference data (see attribution above);
   the five demo places are explicitly `demo=true`, labelled as demo and
@@ -486,7 +553,8 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO
   lost-pet reports and community posts are fictional only in tests/live checks
   and are cleaned up there.
 - Slice-2 technical assumptions (not final product decisions): email/password
-  with BCrypt, opaque 12-hour session stored as SHA-256 hash, only `ru` locale.
+  with BCrypt, opaque 12-hour session stored as SHA-256 hash, only `ru` locale;
+  with P0-1, accounts must confirm their email before a session is issued.
   Slice-4 storage uses an S3-compatible API locally via the legacy MinIO image
   (chosen because official MinIO images were not publicly pullable here); the
   production S3 provider remains open. See

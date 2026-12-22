@@ -61,12 +61,14 @@ const PROFILE_BEFORE = {
   locale: "ru",
   onboardingCompleted: false,
   role: "USER",
+  emailVerified: false,
 };
 
 const PROFILE_AFTER = {
   ...PROFILE_BEFORE,
   city: MOSCOW,
   onboardingCompleted: true,
+  emailVerified: true,
 };
 
 const CORS_HEADERS = {
@@ -127,6 +129,7 @@ test("registration, city search, selected-city validation and onboarding reach a
   page,
 }) => {
   const onboardingBodies: unknown[] = [];
+  const verifiedTokens: unknown[] = [];
 
   await page.route("**/api/v1/auth/register", async (route) => {
     if (await preflight(route)) return;
@@ -135,10 +138,23 @@ test("registration, city search, selected-city validation and onboarding reach a
       return;
     }
     await json(route, 201, {
+      email: "e2e@example.com",
+      verificationSent: true,
+    });
+  });
+  await page.route("**/api/v1/auth/verify-email", async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() !== "POST") {
+      await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+      return;
+    }
+    const body = route.request().postDataJSON() as { token: string };
+    verifiedTokens.push(body);
+    await json(route, 200, {
       token: "e2e-token",
       tokenType: "Bearer",
       expiresAt: "2026-12-23T00:00:00Z",
-      profile: PROFILE_BEFORE,
+      profile: { ...PROFILE_BEFORE, emailVerified: true },
     });
   });
   await mockCities(page);
@@ -162,7 +178,16 @@ test("registration, city search, selected-city validation and onboarding reach a
   await page.getByLabel("Пароль").fill("Sup3rSecret!");
   await page.getByRole("button", { name: "Создать аккаунт" }).click();
 
+  // Registration does not sign the user in until the email link is opened.
+  await expect(page).toHaveURL(/\/verify-email\?email=e2e%40example\.com&sent=1$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Подтверждение email");
+  await expect(page.getByText(/Мы отправили письмо для подтверждения на/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Отправить письмо ещё раз" })).toBeVisible();
+
+  // Opening the emailed link confirms the email and signs the user in.
+  await page.goto("/verify-email?token=verify-token");
   await expect(page).toHaveURL(/\/onboarding$/);
+  expect(verifiedTokens).toEqual([{ token: "verify-token" }]);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Настройка профиля");
   await expect(page.getByText("Тестовые города")).toBeVisible();
   for (const city of FEATURED) {

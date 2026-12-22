@@ -18,6 +18,7 @@ export type OwnerProfile = {
   locale: string;
   onboardingCompleted: boolean;
   role: UserRole;
+  emailVerified: boolean;
 };
 
 export type AuthResponse = {
@@ -25,6 +26,15 @@ export type AuthResponse = {
   tokenType: string;
   expiresAt: string;
   profile: OwnerProfile;
+};
+
+export type RegisterResponse = {
+  email: string;
+  verificationSent: boolean;
+};
+
+export type ResendVerificationResponse = {
+  status: string;
 };
 
 export type DogSex = "MALE" | "FEMALE" | "UNKNOWN";
@@ -442,6 +452,9 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080"
 const PUBLIC_MESSAGES: Record<string, string> = {
   invalid_credentials: "Неверный email или пароль",
   email_already_used: "Этот email уже зарегистрирован",
+  email_not_verified: "Подтвердите email — мы отправили ссылку на вашу почту.",
+  invalid_verification_token:
+    "Ссылка подтверждения недействительна или истекла. Запросите новое письмо.",
   unauthenticated: "Войдите в аккаунт",
   validation_error: "Проверьте данные формы",
   invalid_request: "Некорректный запрос",
@@ -540,9 +553,23 @@ function uploadForm(file: File): FormData {
 
 export const api = {
   register(email: string, password: string) {
-    return request<AuthResponse>("/api/v1/auth/register", {
+    return request<RegisterResponse>("/api/v1/auth/register", {
       method: "POST",
       body: JSON.stringify({ email, password }),
+    });
+  },
+
+  verifyEmail(token: string) {
+    return request<AuthResponse>("/api/v1/auth/verify-email", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    });
+  },
+
+  resendVerification(email: string) {
+    return request<ResendVerificationResponse>("/api/v1/auth/resend-verification", {
+      method: "POST",
+      body: JSON.stringify({ email }),
     });
   },
 

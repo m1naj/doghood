@@ -1,5 +1,6 @@
 package com.doghood.places;
 
+import com.doghood.testsupport.AuthTestSupport;
 import com.doghood.places.domain.Place;
 import com.doghood.places.domain.PlaceCategory;
 import com.doghood.places.domain.PlaceSource;
@@ -11,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -30,7 +32,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "doghood.places.demo-fixtures-enabled=false")
+@SpringBootTest(properties = {
+        "doghood.places.demo-fixtures-enabled=false",
+        "doghood.notifications.scheduling-enabled=false"
+})
 @AutoConfigureMockMvc
 @Testcontainers
 class PlacesDemoDisabledIntegrationTest {
@@ -53,6 +58,9 @@ class PlacesDemoDisabledIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private PlaceRepository placeRepository;
@@ -125,13 +133,6 @@ class PlacesDemoDisabledIntegrationTest {
     }
 
     private String register(String email) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"" + email + "\",\"password\":\"Sup3rSecret!\"}"))
-                .andExpect(status().isCreated())
-                .andReturn();
-        return "Bearer " + objectMapper
-                .readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
-                .get("token").asText();
+        return "Bearer " + AuthTestSupport.registerVerified(mockMvc, objectMapper, jdbcTemplate, email);
     }
 }

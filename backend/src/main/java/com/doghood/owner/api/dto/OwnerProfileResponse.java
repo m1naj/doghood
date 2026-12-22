@@ -10,6 +10,7 @@ public record OwnerProfileResponse(
         CitySummary city,
         String locale,
         boolean onboardingCompleted,
-        UserRole role
+        UserRole role,
+        boolean emailVerified
 ) {
 }

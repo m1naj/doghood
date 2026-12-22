@@ -1,5 +1,6 @@
 package com.doghood.lostpets;
 
+import com.doghood.testsupport.AuthTestSupport;
 import com.doghood.lostpets.repo.LostPetReportRepository;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
@@ -40,7 +41,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = "doghood.notifications.scheduling-enabled=false")
 @AutoConfigureMockMvc
 @Testcontainers
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -628,12 +629,7 @@ class LostPetReportsIntegrationTest {
     }
 
     private String register(String email) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("email", email, "password", "Sup3rSecret!"))))
-                .andExpect(status().isCreated())
-                .andReturn();
-        return "Bearer " + readJson(result).get("token").asText();
+        return "Bearer " + AuthTestSupport.registerVerified(mockMvc, objectMapper, jdbcTemplate, email);
     }
 
     private String registerAndOnboard(String email) throws Exception {

@@ -16,6 +16,13 @@ services:
       timeout: 5s
       retries: 10
 
+  mailpit:
+    image: axllent/mailpit:v1.35
+    container_name: doghood-mailpit
+    ports:
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+
   # MinIO's official images are no longer publicly pullable from Docker Hub/Quay
   # (checked 2026-12-21). This legacy image is local-dev only; choosing the S3
   # provider for pilot/staging is an OPEN QUESTION.

@@ -8,13 +8,20 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ApiError, api, type AuthResponse, type OwnerProfile } from "@/lib/api";
+import {
+  ApiError,
+  api,
+  type AuthResponse,
+  type OwnerProfile,
+  type RegisterResponse,
+} from "@/lib/api";
 
 type AuthContextValue = {
   token: string | null;
   profile: OwnerProfile | null;
   signIn: (email: string, password: string) => Promise<AuthResponse>;
-  signUp: (email: string, password: string) => Promise<AuthResponse>;
+  signUp: (email: string, password: string) => Promise<RegisterResponse>;
+  verifyEmail: (verificationToken: string) => Promise<AuthResponse>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<OwnerProfile>;
   completeOnboarding: (cityId: string, locale: string) => Promise<OwnerProfile>;
@@ -44,7 +51,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [setSession]);
 
   const signUp = useCallback(async (email: string, password: string) => {
-    const response = await api.register(email, password);
+    // Registration does not start a session until email is confirmed.
+    return api.register(email, password);
+  }, []);
+
+  const verifyEmail = useCallback(async (verificationToken: string) => {
+    const response = await api.verifyEmail(verificationToken);
     setSession(response);
     return response;
   }, [setSession]);
@@ -83,11 +95,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     profile,
     signIn,
     signUp,
+    verifyEmail,
     signOut,
     refreshProfile,
     completeOnboarding,
     changeCity,
-  }), [token, profile, signIn, signUp, signOut, refreshProfile, completeOnboarding, changeCity]);
+  }), [token, profile, signIn, signUp, verifyEmail, signOut, refreshProfile, completeOnboarding, changeCity]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

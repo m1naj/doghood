@@ -22,7 +22,11 @@ export default function RegisterPage() {
 
     try {
       const response = await signUp(email, password);
-      router.push(response.profile.onboardingCompleted ? "/profile" : "/onboarding");
+      if (response.verificationSent) {
+        router.push(`/verify-email?email=${encodeURIComponent(response.email)}&sent=1`);
+      } else {
+        router.push("/verify-email");
+      }
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -66,6 +70,9 @@ export default function RegisterPage() {
           <button className="button button--primary" type="submit" disabled={pending}>
             {pending ? "Создаём аккаунт…" : "Создать аккаунт"}
           </button>
+          <p className="form-hint">
+            После регистрации мы отправим письмо для подтверждения email.
+          </p>
         </form>
         <p className="auth-card__footer">
           Уже есть аккаунт? <Link href="/login">Войти</Link>

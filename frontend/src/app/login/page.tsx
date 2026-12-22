@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Screen } from "@/components/Screen";
-import { errorMessage } from "@/lib/api";
+import { ApiError, errorMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth-store";
 
 export default function LoginPage() {
@@ -13,18 +13,23 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPending(true);
     setError(null);
+    setUnverifiedEmail(null);
 
     try {
       const response = await signIn(email, password);
       router.push(response.profile.onboardingCompleted ? "/profile" : "/onboarding");
     } catch (cause) {
       setError(errorMessage(cause));
+      if (cause instanceof ApiError && cause.code === "email_not_verified") {
+        setUnverifiedEmail(email.trim());
+      }
     } finally {
       setPending(false);
     }
@@ -60,6 +65,13 @@ export default function LoginPage() {
           </div>
 
           {error ? <p className="form-error" role="alert">{error}</p> : null}
+          {unverifiedEmail ? (
+            <p className="form-hint">
+              <Link href={`/verify-email?email=${encodeURIComponent(unverifiedEmail)}`}>
+                Отправить письмо для подтверждения ещё раз
+              </Link>
+            </p>
+          ) : null}
 
           <button className="button button--primary" type="submit" disabled={pending}>
             {pending ? "Входим…" : "Войти"}

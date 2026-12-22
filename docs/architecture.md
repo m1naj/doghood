@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for slice 8)
+# Architecture (ADR-0001, accepted for slice 0; updated for P0-1)
 
 ## Shape
 
@@ -41,7 +41,8 @@ Priority order: **P0** email confirmation, moderation/admin panel, file
 security, account deletion/export, rate limiting/anti-spam; **P1** maps, family
 access, push+email notifications, improved lost-pet reports, public card
 discovery; **P2** community comments/reactions/photos/author profiles/blocking/
-reports, place photos/comments, more cities.
+reports, place photos/comments, more cities. P0-1 (email confirmation + email
+outbox infrastructure) is implemented; the remaining items are pending.
 
 ## Boundaries
 
@@ -49,12 +50,32 @@ Implemented:
 
 - `identity` — opaque bearer sessions (SHA-256 token hashes), Spring Security,
   operational user roles (`USER`, `MODERATOR`, `ADMIN`) and the searchable city
-  directory. `V7__russian_cities.sql` seeds the four featured test cities
+  directory. P0-1 (`V11__email_verification.sql`) adds email confirmation:
+  registration creates an unverified account, stores only the SHA-256 hash of a
+  single-use 32-byte token (`email_verification_tokens`, TTL 24 h default),
+  queues the verification email in `email_outbox` inside the same transaction
+  and returns `201 {email, verificationSent:true}` with no session. `POST
+  /api/v1/auth/login` checks the password first and returns `403
+  email_not_verified` until confirmed; session lookup rejects unverified users.
+  `POST /api/v1/auth/verify-email` marks email verified and returns a normal
+  session; `POST /api/v1/auth/resend-verification` always returns `202` for
+  valid email format while only queuing a new link for an unverified account
+  after a 60 s cooldown, invalidating older unused tokens.
+  `V7__russian_cities.sql` seeds the four featured test cities
   (Москва, Санкт-Петербург, Новосибирск, Красноярск) plus all 1116 cities of
   Russia from `hflabs/city` (Wikipedia list, CC BY-SA 4.0), with normalized
   region labels, coordinates and IANA time zones. `City` responses include
   `region`; the city list is searched server-side with escaped `ILIKE`.
+- `notifications.email` — transactional email port (`EmailGateway`)
+  implemented by `SmtpEmailGateway` (Spring Mail, configurable SMTP provider;
+  Mailpit locally) plus `EmailOutboxService`, `EmailOutboxMessage` and a
+  scheduled `EmailOutboxDispatcher` (default every 5 s) that delivers pending
+  rows, retries failures up to 5 attempts and clears the body after a
+  successful send. The mail health indicator is disabled by default so SMTP
+  availability is not part of `/actuator/health`. Only email verification uses
+  this port in P0-1; multi-topic push+email notifications are P1.
 - `owner-profile` — owner profile, city/locale onboarding and later city change.
+  `OwnerProfileResponse` includes `emailVerified` for the owner's own profile.
 - `pets` — owner-only dog CRUD, optional profile photo, opt-in public dog card.
 - `attachments` — private S3-compatible storage, upload signature/size checks,
   signed download URLs, cleanup on replace/delete.
@@ -105,8 +126,10 @@ Implemented:
   yet). Separate groups, comments, reactions, media and messaging are not
   implemented.
 
-Cross-module access goes through ports/services and checks ownership on the
-server:
+- Cross-module access goes through ports/services and checks ownership on the
+  server: `identity` depends on `notifications.email.EmailOutboxService` (and
+  `OwnerProfileService`) to queue verification mail atomically with account
+  creation; the email module has no dependency on `identity`. Other boundaries:
 
 - `pets` owns `Dog` and exposes `DogAccessService` (read-only owned-dog checks
   plus minimal `DogReportPreview` facts for explicitly linked lost-pet reports)
@@ -139,18 +162,19 @@ server:
   photos and health attachments are distinguished by `AttachmentPurpose` so one
   purpose cannot be used in the other flow.
 
-Planned, not yet implemented (in agreed priority order): **P0** email
-confirmation/outbox, moderation SLA/reasons/appeals and admin panel (users,
-moderators, reports, publications, blocks, audit UI), antivirus/EXIF file
-security, account deletion/data export, rate limiting/anti-spam and public read
-scope; **P1** OpenStreetMap tiles + geocoder adapters, `household` family access
-and roles, push+email notifications with topic preferences, lost-pet extension/
-found-dog photos/nearby alerts/reports, public dog card discovery and
-anti-scraping; **P2** community comments/reactions/photos/author profiles/
-blocking/reports, place photos/comments, additional cities. `billing` is later
-only. The domain model will not depend on a map vendor. Future household sharing
-must extend the same server-side access checks instead of adding client-side
-visibility rules.
+Planned, not yet implemented (in agreed priority order): **P0** moderation
+SLA/reasons/appeals and admin panel (users, moderators, reports, publications,
+blocks, audit UI), antivirus/EXIF file security, account deletion/data export,
+rate limiting/anti-spam and public read scope; **P1** OpenStreetMap tiles +
+geocoder adapters, `household` family access and roles, push+email
+notifications with topic preferences (beyond the P0-1 verification mail port),
+lost-pet extension/found-dog photos/nearby alerts/reports, public dog card
+discovery and anti-scraping; **P2** community comments/reactions/photos/author
+profiles/blocking/reports, place photos/comments, additional cities. `billing`
+is later only; a production SMTP provider/sender domain/DNS is still an
+operational open question. The domain model will not depend on a map vendor.
+Future household sharing must extend the same server-side access checks instead
+of adding client-side visibility rules.
 
 ## Technology decisions
 
@@ -163,13 +187,24 @@ visibility rules.
 | Storage | S3-compatible API (AWS SDK v2); MinIO locally | Private objects + short-lived signed URLs |
 | API docs | springdoc OpenAPI at `/api/v1/api-docs` | Contract stays close to code |
 | Local infra | Docker Compose | One command to run dependencies |
+| Transactional email | Spring Mail SMTP + `email_outbox` dispatcher; Mailpit locally | Provider-agnostic SMTP; registration stays atomic and independent from SMTP availability |
 | CI | GitHub Actions | Lint/test/build on every PR |
 | City reference data | `hflabs/city` (Wikipedia city list), CC BY-SA 4.0 | Full Russian city directory with coordinates; attribution recorded in README/migration |
 
 ## Privacy and security defaults
 
 - Tokens and private documents are never logged; storage keys and original
-  filenames are not exposed in API responses.
+  filenames are not exposed in API responses. Email confirmation tokens are
+  32 random bytes (base64url), stored only as SHA-256 hashes, single-use and
+  expiring after 24 h by default; verification links appear only in the email
+  body, which is cleared from the outbox after successful delivery. Resend
+  always returns the same generic `202` (valid email format) with a 60 s
+  cooldown so emails cannot be enumerated; registration returns no session
+  before confirmation and unverified accounts cannot authenticate.
+  Registration never fails because SMTP is unavailable (transactional outbox,
+  max 5 attempts); `/actuator/health` excludes the mail indicator by default so
+  SMTP outages are not liveness failures. Recipient addresses, tokens and mail
+  bodies are never written to logs.
 - Uploaded files are checked by magic bytes, not client MIME type or filename.
   Profile photos are images only; health attachments may also be PDF. Limits are
   10 MB per file.
@@ -216,7 +251,8 @@ visibility rules.
   place details stays disabled unless `NEXT_PUBLIC_ROUTE_URL_TEMPLATE` is set
   with `{lat}`/`{lon}` placeholders; the provider choice is an open question.
 - Antivirus scanning, photo moderation, EXIF stripping, account export and
-  notification delivery are not implemented yet and remain open questions.
+  notification delivery beyond verification email are not implemented yet and
+  remain open questions.
 
 ## Non-goals for MVP
 

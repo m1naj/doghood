@@ -1,11 +1,13 @@
 package com.doghood.identity;
 
+import com.doghood.testsupport.AuthTestSupport;
 import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -25,7 +27,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = "doghood.notifications.scheduling-enabled=false")
 @AutoConfigureMockMvc
 @Testcontainers
 class AuthAndOnboardingIntegrationTest {
@@ -43,6 +45,9 @@ class AuthAndOnboardingIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void registerOnboardAndLogoutWorkWithRealDatabase() throws Exception {
@@ -194,17 +199,7 @@ class AuthAndOnboardingIntegrationTest {
     }
 
     private String register(String email) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("email", email, "password", "Sup3rSecret!"))))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.tokenType").value("Bearer"))
-                .andExpect(jsonPath("$.profile.onboardingCompleted").value(false))
-                .andExpect(jsonPath("$.profile.city").doesNotExist())
-                .andReturn();
-
-        JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
-        return body.get("token").asText();
+        return AuthTestSupport.registerVerified(mockMvc, objectMapper, jdbcTemplate, email);
     }
 
     private String json(Object value) throws Exception {

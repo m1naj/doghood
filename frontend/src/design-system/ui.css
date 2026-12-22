@@ -302,6 +302,35 @@ a {
   font-size: var(--font-size-small);
 }
 
+.verify-card,
+.verify-card form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.verify-status {
+  margin: 0;
+}
+
+.verify-status__text {
+  margin: 0;
+  font-size: var(--font-size-small);
+  line-height: 1.5;
+}
+
+.verify-actions {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.verify-card .auth-card__footer {
+  margin-top: 0;
+}
+
+.verify-error-footer {
+  padding: 0 var(--space-2);
+}
+
 .profile-card {
   max-width: 480px;
 }

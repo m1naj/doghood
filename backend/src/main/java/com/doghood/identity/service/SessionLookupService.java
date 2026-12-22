@@ -1,6 +1,7 @@
 package com.doghood.identity.service;
 
 import com.doghood.common.security.AuthenticatedUser;
+import com.doghood.identity.domain.AppUser;
 import com.doghood.identity.domain.AuthSession;
 import com.doghood.identity.repo.AuthSessionRepository;
 import org.springframework.stereotype.Service;
@@ -29,6 +30,7 @@ public class SessionLookupService {
         return sessions.findByTokenHashAndRevokedAtIsNull(tokens.hash(token))
                 .filter(session -> session.isActive(Instant.now()))
                 .map(AuthSession::getUser)
+                .filter(AppUser::isEmailVerified)
                 .map(user -> new AuthenticatedUser(user.getId(), user.getEmail(), user.getRole()));
     }
 }

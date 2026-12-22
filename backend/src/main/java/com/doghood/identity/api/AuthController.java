@@ -3,6 +3,10 @@ package com.doghood.identity.api;
 import com.doghood.identity.api.dto.AuthResponse;
 import com.doghood.identity.api.dto.LoginRequest;
 import com.doghood.identity.api.dto.RegisterRequest;
+import com.doghood.identity.api.dto.RegisterResponse;
+import com.doghood.identity.api.dto.ResendVerificationRequest;
+import com.doghood.identity.api.dto.ResendVerificationResponse;
+import com.doghood.identity.api.dto.VerifyEmailRequest;
 import com.doghood.identity.service.AuthService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
@@ -25,8 +29,22 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
+    public ResponseEntity<RegisterResponse> register(@Valid @RequestBody RegisterRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(request));
+    }
+
+    @PostMapping("/verify-email")
+    public AuthResponse verifyEmail(@Valid @RequestBody VerifyEmailRequest request) {
+        return authService.verifyEmail(request.token());
+    }
+
+    @PostMapping("/resend-verification")
+    public ResponseEntity<ResendVerificationResponse> resendVerification(
+            @Valid @RequestBody ResendVerificationRequest request
+    ) {
+        authService.resendVerification(request.email());
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(new ResendVerificationResponse("accepted"));
     }
 
     @PostMapping("/login")

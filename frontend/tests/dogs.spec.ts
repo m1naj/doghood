@@ -95,6 +95,10 @@ async function mockDogsCollection(page: Page): Promise<void> {
 
 test("owner creates a dog profile and sees it", async ({ page }) => {
   await mockJson(page, "**/api/v1/auth/register", "POST", 201, {
+    email: "dog-owner-e2e@example.com",
+    verificationSent: true,
+  });
+  await mockJson(page, "**/api/v1/auth/verify-email", "POST", 200, {
     token: "dog-e2e-token",
     tokenType: "Bearer",
     expiresAt: "2026-12-22T00:00:00Z",
@@ -108,6 +112,9 @@ test("owner creates a dog profile and sees it", async ({ page }) => {
   await page.getByLabel("Пароль").fill("Sup3rSecret!");
   await page.getByRole("button", { name: "Создать аккаунт" }).click();
 
+  // Registration only leads to the email confirmation step; the emailed link signs in.
+  await expect(page).toHaveURL(/\/verify-email\?email=dog-owner-e2e%40example\.com&sent=1$/);
+  await page.goto("/verify-email?token=dog-verify-token");
   await expect(page).toHaveURL(/\/profile$/);
   await page.getByRole("link", { name: "Собака" }).click();
 

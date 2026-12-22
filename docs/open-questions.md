@@ -7,9 +7,15 @@ claims a decision is done when it is not.
 
 ## Development priorities (approved 2026-12-22)
 
+Implementation progress: **P0-1 email confirmation is implemented**
+(2026-12-22; see “P0-1 email confirmation defaults” below). P0-2..P0-5, P1 and
+P2 are still pending. Production SMTP provider/sender domain/DNS remains an
+operational open item.
+
 ### P0 — before launch
 
-1. **Registration and email confirmation** (email + password; verification mail).
+1. **Registration and email confirmation** (email + password; verification mail) —
+   **done (P0-1)**; production email provider is still open (see below).
 2. **Moderation workflow and admin panel** (review of all new publications, up to
    24 h SLA, rejection with a reason, appeals; admin users/moderators/reports/posts/
    blocks/audit UI).
@@ -48,14 +54,14 @@ claims a decision is done when it is not.
 | 2 | Use **OpenStreetMap + a compatible geocoder**. Before launch check coverage, cost, licences and attribution. | Not implemented: list-based PostGIS search without tiles/geocoder. Optional external route template env exists; OSM tiles/geocoder integration is P1. |
 | 3 | Keep the **city feed** of publications; do not add walks/meetups for now. | Slice 8 city-local text feed is implemented (pre-moderation, own statuses, delete). Walks/meetups are intentionally not in scope. |
 | 4 | Moderate **all new publications**; review within **up to 24 hours**; rejection **with a reason**; **appeal** possible. | Slices 6–8 have pre-moderation, unified queue and audit for places, reviews, lost pets and community posts. Missing: SLA/deadline tracking, rejection reason, appeal flow, reason display/notifications, admin panel (P0). |
-| 5 | Registration: **email + password, email confirmation**. Phone and social login later. | Email + password (BCrypt) with opaque 12-hour bearer sessions exists. Email confirmation is **not implemented yet** — first P0 slice. |
+| 5 | Registration: **email + password, email confirmation**. Phone and social login later. | **Implemented in P0-1:** email + password (BCrypt) with opaque 12-hour bearer sessions; registration creates an unverified account, queues a verification email in `email_outbox` (SMTP; Mailpit locally), and returns no session. Links are single-use, stored hashed and expire after 24 h; login before confirmation returns `403 email_not_verified`; the verification endpoint returns a normal session; resend is generic `202` with a 60 s cooldown. Production SMTP provider/sender domain/DNS is still open; phone/social login later. |
 | 6 | Russian language at launch. | API supports `ru` only; other locales are rejected. |
 | 7 | **No fabricated places in production**; only real objects. | Demo fixtures are gated by `DOG_PLACES_DEMO_FIXTURES`. The backend application default is now `false` (production-safe); local development opts in with `DOG_PLACES_DEMO_FIXTURES=true`; integration tests that need fixtures set the property explicitly. A verified real-place dataset (Novosibirsk) is still content/ops work. |
 | 8 | Ability to **delete the account and download one's data**. Personal data deleted within 30 days, except what must be retained by law. | Not implemented yet (P0). Current account pages have no export or deletion flow. |
 | 9 | S3-compatible cloud storage with private files and backups. | S3 SDK v2, private objects, 5-minute signed URLs; local dev uses MinIO. Production cloud provider, backup and restore policy are not configured yet. |
 | 10 | Family access: invite family members; roles **owner, family admin, member**; owner manages access. | Owner-only access is implemented. Invitations, roles/scopes and family UI are not implemented (P1). |
 | 11 | Photos: up to 10 MB, format checks, antivirus, EXIF location stripping; medical documents private. | 10 MB limit, magic-byte format checks, private signed URLs and cleanup exist. Antivirus scanning, EXIF stripping and media moderation workflow are missing (P0 file security). |
-| 12 | Notifications: **Push + email**; configurable notifications about reminders, lost pets, moderation and community activity. | No delivery yet: reminders are stored/shown in app; community/lost-pet/moderation are in-app only; no notification preference UI. Push work was paused when P0 became the priority; email confirmation mail infrastructure (P0-1) comes first. Full multi-topic push+email is P1. |
+| 12 | Notifications: **Push + email**; configurable notifications about reminders, lost pets, moderation and community activity. | Email confirmation mail infrastructure (P0-1) is implemented: SMTP gateway + transactional `email_outbox` + scheduled dispatcher, used only for verification emails so far. No other email/push delivery yet: reminders are stored/shown in app; community/lost-pet/moderation are in-app only; no notification preference UI. Full multi-topic push+email is P1. |
 | 13 | Public dog cards only with the owner's voluntary consent; add public card search, reports and protection from mass scraping. | Opt-in public card by id exists (`GET /api/v1/public/dogs/{id}`) and exposes only name/photo/breed/sex/age. No directory/search/report/anti-scraping controls yet (P1). |
 | 14 | Public viewing of allowed materials is allowed; creating publications only after authorization; rate limiting and anti-spam protection. | All current endpoints still require authentication; there is no public read yet. Rate limiting and anti-spam are not implemented (P0-5); public read scope remains to be implemented. |
 | 15 | Place photos and comments: add later; they must pass moderation. | Not implemented. Place reviews (text + rating, moderated) exist; place photos/comments are P2. |
@@ -68,10 +74,12 @@ claims a decision is done when it is not.
 Product direction is decided, but these operational details still need answers
 before or during the relevant slice:
 
-- **Email delivery (for P0-1):** production SMTP/email provider, sender domain
-  and DNS setup; local development will use a configurable SMTP endpoint
-  (e.g. Mailpit). Verification link lifetime and resend cooldown are technical
-  defaults to implement and review.
+- **Email delivery (production):** production SMTP/email provider, sender
+  domain and DNS setup, bounce/complaint handling and retention of delivery
+  metadata. P0-1 implements configurable SMTP (`SPRING_MAIL_*`,
+  `DOG_MAIL_FROM*`) with a transactional `email_outbox`, 24 h verification links
+  and a 60 s resend cooldown; local development uses Mailpit (SMTP 1025, UI
+  8025). Those technical defaults are configurable via env vars.
 - **Moderation and admin panel (P0-2):** who receives ADMIN (separate from
   MODERATOR), how the 24-hour SLA is tracked/escalated, rejection reason
   vocabulary, appeal window and who decides appeals, blocking scope and audit
@@ -202,6 +210,53 @@ replaces them. They do not override the product decisions above.
   the neutral label “Пользователь Doghood” because owner profiles have no
   display name. Decision #18 schedules comments, reactions, photos, author
   profiles, blocking and reports for P2; separate groups/DMs are not needed.
+
+### P0-1 email confirmation defaults
+
+- `V11__email_verification.sql` adds `app_users.email_verified_at`,
+  `email_verification_tokens` (SHA-256 token hash, created/expires/used
+  timestamps, cascade on user delete) and `email_outbox` (recipient, subject,
+  body, attempts, last_attempt_at, sent_at).
+- `POST /api/v1/auth/register` creates the user unverified and returns
+  `201 {email, verificationSent:true}` with no token/session; the owner profile
+  is created as before. Duplicate email stays `409 email_already_used`.
+  `POST /api/v1/auth/login` checks the password first (`401
+  invalid_credentials`), then rejects unverified accounts with `403
+  email_not_verified`; no session is issued. Session lookup also rejects
+  unverified users.
+- Each registration queues one verification email in the same transaction:
+  raw token = 32 random bytes (base64url), only its SHA-256 hex hash is stored,
+  link = `DOG_AUTH_VERIFICATION_URL_BASE?token=<raw>` (default
+  `http://localhost:3000/verify-email`), TTL `DOG_AUTH_VERIFICATION_TTL`
+  (default 24 h). `POST /api/v1/auth/verify-email {token}` marks the token used
+  and the user verified (`emailVerified=true`) and returns a normal
+  `AuthResponse` session; invalid, used or expired tokens return `400
+  invalid_verification_token` (blank/overlong token `400 validation_error`).
+  Confirming marks the token used and the account verified in one transaction.
+- `POST /api/v1/auth/resend-verification {email}` returns the same
+  `202 {status:"accepted"}` for any valid email format (unknown, already
+  verified and within the 60 s cooldown all send nothing). After the cooldown
+  (`DOG_AUTH_RESEND_COOLDOWN`), an existing unverified account gets a fresh
+  token and earlier unused tokens are invalidated on issue.
+- Delivery is asynchronous via the transactional outbox: the dispatcher runs
+  every 5 s (`DOG_EMAIL_DISPATCH_INTERVAL_MS`) after a 3 s initial delay,
+  attempts at most 20 pending rows per run, retries failed sends up to 5
+  attempts and clears `body_text` after a successful send. Recipients, tokens
+  and bodies are never logged. `/actuator/health` excludes the mail indicator
+  by default (`DOG_HEALTH_MAIL_ENABLED=false`) so an SMTP outage does not fail
+  liveness.
+- Frontend: `/register` redirects to `/verify-email?email=...&sent=1`; the
+  pending card has resend with disabled/loading/error/retry and generic success
+  states; `?token=` verifies once on mount (guarded against repeated effects)
+  and continues to `/onboarding` or `/profile`, with loading/error/request-new-
+  link states; `/verify-email` without parameters shows an email form with
+  client-side blank validation and generic feedback; `/login` shows an
+  unverified hint + resend link only for `email_not_verified`. The push offer is
+  not part of P0-1 (P1).
+- Tests: `EmailVerificationIntegrationTest` (registration/verify/invalid/expiry,
+  resend/cooldown/invalidation, outbox retry/cap) and
+  `tests/email-verification.spec.ts` plus updated onboarding/dogs Playwright
+  flows using explicit API mocks.
 
 Per `Doghood_OpenCode_Master_Prompt_2026.md`: if requirements conflict, stop and
 ask; unresolved product details are recorded here as `OPEN QUESTION`.
