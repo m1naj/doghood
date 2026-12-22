@@ -15,6 +15,51 @@ text posts with pre-moderation, own-post statuses and deletion)**. See
 Product decisions that are not made yet are listed in
 [docs/open-questions.md](docs/open-questions.md).
 
+## Product decisions and priorities (recorded 2026-12-22)
+
+The product owner answered questions #1–#18; the full decision log and
+implementation gaps are in [docs/open-questions.md](docs/open-questions.md).
+Key decisions:
+
+- **Launch:** start with **Новосибирск**; Москва, Санкт-Петербург and Красноярск
+  stay test cities; open all of Russia later.
+- **Maps:** OpenStreetMap + a compatible geocoder (check coverage, cost, licence
+  and attribution before launch).
+- **Community:** keep the city feed of publications; walks/meetups are not added
+  for now. Next community stage: comments, reactions, photos, author profiles,
+  blocking and reports (P2); separate groups/DMs are not needed now.
+- **Moderation:** all new publications pass moderation within up to 24 hours;
+  rejection includes a reason and can be appealed.
+- **Registration:** email + password with email confirmation (phone/social
+  later); Russian at launch.
+- **Demo data:** no fabricated places in production — only real objects.
+- **Account:** users can delete their account and download their data; personal
+  data is deleted within 30 days except what law requires to keep.
+- **Files:** photos up to 10 MB, format checks, antivirus, EXIF location
+  stripping; medical documents stay private.
+- **Notifications:** Push + email, configurable for reminders, lost pets,
+  moderation and community activity.
+- **Public cards and access:** public dog cards only by owner consent, with
+  search, reports and anti-scraping protection; public read of allowed content,
+  publishing only after login, rate limiting and anti-spam.
+- **Admin:** separate admin panel for users, moderators, reports, publications,
+  blocks and audit log.
+- **Lost pets:** 30-day publication + 30-day extension, photos for found dogs,
+  nearby notifications, reports and closing after found.
+- **Storage:** S3-compatible cloud storage with private files and backups.
+
+**Priorities:** **P0 before launch** — email confirmation; moderation/admin
+panel; file security (antivirus/EXIF); account deletion/export; rate
+limiting/anti-spam. **P1 full MVP** — maps; family access; push/email
+notifications; improved lost-pet reports; public card discovery. **P2 growth** —
+community comments/reactions/photos/author profiles/blocking/reports; place
+photos/comments; more cities.
+
+The repository currently implements the technical baseline through slice 8; P0
+items are not yet implemented unless explicitly noted above (for example, email
+confirmation, admin panel, antivirus/EXIF and account deletion/export are still
+open and scheduled first).
+
 ## Prerequisites
 
 - Java 21 (Temurin recommended), Docker Desktop with Compose v2, Node.js 24, npm.
@@ -44,8 +89,12 @@ MinIO console: `http://localhost:9001`
 Local defaults connect the backend to PostgreSQL on `localhost:5432` and the
 private MinIO bucket `doghood-private` on `localhost:9000`. Override them with
 the `DOG_STORAGE_*` and `SPRING_DATASOURCE_*` environment variables when needed.
-`DOG_PLACES_DEMO_FIXTURES` (default `true` locally, set `false` outside local
-development) controls the explicitly labelled demo places described below.
+`DOG_PLACES_DEMO_FIXTURES` controls the explicitly labelled synthetic demo
+places described below. The backend default is now `false` (production-safe:
+no fabricated places); for local demo data set
+`DOG_PLACES_DEMO_FIXTURES=true` when starting the backend (on Windows:
+`$env:DOG_PLACES_DEMO_FIXTURES="true"; ./mvnw spring-boot:run`). The local
+`.env.example` uses `true` for Compose; keep it `false` in production.
 `DOG_LOST_PETS_EXPIRY_DAYS` (default `30`, range 1..365) is the technical
 default for how many days an approved lost-pet report stays active.
 
@@ -418,18 +467,22 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO
   reminders are visible only to their owner. Another owner receives the same
   `404 dog_not_found` as for a missing dog, which prevents IDOR and pet-id
   enumeration.
-- Not implemented yet: antivirus/scanning or moderation for uploaded photos and
-  documents, EXIF stripping, account deletion/export, notification delivery and
-  preferences (including local lost-pet notifications), household sharing, place
-  photos/comments, lost-pet photos for found/no-profile dogs, editing/renewing
-  lost-pet reports, community post media/comments/groups/reactions, generic
-  reports (`POST /api/v1/reports`) and blocking/abuse rate limits, author
-  display names/avatars, billing and role-management UI.
+- Not implemented yet (ordered by the agreed priorities): **P0** email
+  confirmation, moderation SLA/reasons/appeals and the separate admin panel,
+  antivirus/EXIF stripping and file security, account deletion/data export,
+  rate limiting/anti-spam and public read access; **P1** OpenStreetMap tiles and
+  geocoder, family access, push+email notifications and preferences,
+  lost-pet extension/photos for found dogs/nearby alerts/reports, public card
+  discovery/anti-scraping; **P2** community comments/reactions/photos/author
+  profiles/reports, place photos/comments. Also not implemented: notification
+  delivery of any kind, generic reports (`POST /api/v1/reports`), billing,
+  role-management UI.
 - No real places, clinics, reviews, ratings, opening hours or real-user activity
   are seeded. The city directory is real reference data (see attribution above);
   the five demo places are explicitly `demo=true`, labelled as demo and
   unverified in the Москва test city, and are disabled/hidden when
-  `DOG_PLACES_DEMO_FIXTURES=false`. User-created suggestions, reviews,
+  `DOG_PLACES_DEMO_FIXTURES=false` (the backend default is `false`; local demo
+  checks set `DOG_PLACES_DEMO_FIXTURES=true`). User-created suggestions, reviews,
   lost-pet reports and community posts are fictional only in tests/live checks
   and are cleaned up there.
 - Slice-2 technical assumptions (not final product decisions): email/password

@@ -1,145 +1,207 @@
-# Open questions
+# Product decisions, priorities and open questions
 
-Product decisions still required from the team. Do not silently invent answers.
+Last updated: 2026-12-22. The product owner answered questions #1–#18 and set
+the development priorities below. These decisions are binding for upcoming
+slices; implementation gaps are listed explicitly so the repository never
+claims a decision is done when it is not.
 
-| # | Question | Blocks | Current implementation status |
-| --- | --- | --- | --- |
-| 1 | First pilot city / district | Places seed, locale, nearby tests | Updated by product decision (Dec 2026): the four **test cities** are Москва, Санкт-Петербург, Новосибирск and Красноярск, and the profile picker searches all 1116 cities of Russia from the `hflabs/city` reference list. Test cities are real cities (not `demo=true`). A suggestion is bound to the owner's profile city and becomes public after approval. **Still open:** the final pilot city/district for launch, manual verification of a real place base, and whether the launch stays city-limited. |
-| 2 | Map/geocoding provider (coverage, license, price, attribution) | Map adapters, tile/attribution UI | Still open. Slice 5/6 ship list-based PostGIS nearby search without map tiles, geocoding or a vendor tie-in; city center coordinates come from the city directory and are only a fallback search anchor. The external route action is disabled unless `NEXT_PUBLIC_ROUTE_URL_TEMPLATE` is configured with `{lat}`/`{lon}`; no provider is chosen in code. |
-| 3 | Single MVP social flow: walks/meetups **or** local groups/feed | Community module schema/API | **Decided (Dec 2026): local groups/feed.** Slice 8 MVP is one city-local text feed with pre-moderation, author deletion and moderation queue integration (`V9__community_posts.sql`, `/community`, `/community/new`). Separate groups/join flows, comments, reactions, media, private messages and author display names remain future work (#18); walks/meetups are not part of this MVP. |
-| 4 | Moderation rules: actual verification checklist, SLA, appeal, rate limits, audit retention, who becomes a moderator/admin | Moderation queue and roles | Slices 6–8 technical baseline: unified queue over pending place suggestions, reviews, lost-pet reports and community posts, approve/reject decisions, `moderation_actions` audit rows (ids/action codes only), roles `USER`/`MODERATOR`/`ADMIN` stored in `app_users.role` and checked server-side; roles are assigned operationally via DB (no API/UI). Approval of a suggestion currently publishes it as `MODERATOR_VERIFIED` with `lastVerifiedAt=now` — a technical default. **Still open:** what a moderator must actually verify before approving places, lost-pet reports or community posts, SLA, appeals, rate limits, audit retention/export, role assignment process and admin panel. |
-| 5 | Auth method and contact verification (email/phone/OAuth) | Production auth | Slice 2 technical assumption only: email + password (BCrypt) with an opaque 12-hour bearer token. No phone, OAuth or contact verification. |
-| 6 | UI locales for pilot (RU only or RU + local language) | Copy/i18n | Slice 2 ships `ru` only; other locales are rejected by the API. |
-| 7 | Demo fixtures policy and labelling in pilot builds | Test data/UX | The city directory is real reference data (four featured test cities + all cities of Russia from `hflabs/city`, CC BY-SA 4.0; no `demo=true` cities). Five synthetic demo places remain in the Москва test city, gated by `DOG_PLACES_DEMO_FIXTURES` (default `true` locally; set `false` outside local development), labelled “Демо-место · не проверено”, never verified, not reviewable, hidden when the flag is off. Playwright uses explicit API mocks. **Still open:** final policy for any demo fixtures in pilot/production builds (including whether they may live in a real city). |
-| 8 | Retention and account deletion/export policy | Privacy implementation | Not implemented at account level. Slice 4 deletes a dog's stored photo/attachment objects when the photo, health entry or dog is deleted; full account deletion/export is still open. |
-| 9 | S3-compatible storage provider for pilot/staging (local dev uses unmaintained `bitnamilegacy/minio` because official MinIO images are not publicly pullable here) | Attachment storage in deployment | Slice 4 uses the S3-compatible AWS SDK v2 against MinIO locally (`DOG_STORAGE_*` overrides). No production provider chosen. |
-| 10 | Household access rules: invite model, roles, permission scopes, revocation and audit | Sharing dog profiles and health records | Slice 3/4 are owner-only. No household invitations are implemented yet. |
-| 11 | Dog photo and private document policy: upload limits, MIME checks, antivirus, moderation, EXIF stripping, retention | Pet profile media and health attachments | Slice 4 implements the technical baseline: JPEG/PNG/WebP ≤10 MB for profile photos (PDF rejected for photos), JPEG/PNG/WebP/PDF ≤10 MB for health attachments, server-side signature detection, private objects, 5-minute signed URLs, owner-only access and cleanup on replace/delete. **Still open:** antivirus/scanning, moderation of photos, EXIF/location stripping, retention windows and legal policy. |
-| 12 | Notification delivery channels (email/push) and preference controls | Reminder delivery; lost-pet and community notifications | Slice 4 stores reminders, shows them on the home screen and records completion history only. Slice 7 lost-pet reports and slice 8 community feed are in-app only; no email/push notifications about new reports, posts or decisions are sent. No email/push delivery or preference UI yet; deferred to slice 9. |
-| 13 | Public dog card discovery and abuse controls | How other users find public cards; search/rate limits/reporting | Slice 4 provides an opt-in public card at `GET /api/v1/public/dogs/{id}` (frontend `/dogs/{id}`) exposing only name, photo, breed, sex and age in months. There is no public directory, search, reporting or rate limiting yet; those depend on later slices. |
-| 14 | Anonymous access and rate limiting for places/reviews/moderation/lost-pet/community endpoints | Public SEO/website visitors, abuse protection | Slices 5–8 require a bearer token for categories, search, detail, suggestions, reviews, lost-pet reports, community posts and moderation. Anonymous public read access and per-user/IP rate limiting are not implemented; logged-in-only access and no rate limit are technical defaults, not final decisions. |
-| 15 | Place photos and comments/replies | Place media, review threads | Product direction (Dec 2026): users may later add photos/comments to places and reviews. Not implemented: slice 6 supports text + rating reviews only (one per user per place, moderated). Media moderation/antivirus, comment threading, rate limits and deletion rules are open. |
-| 16 | Role management and admin panel | Assigning `MODERATOR`/`ADMIN`, user/media moderation tooling | Slice 6 stores roles in `app_users.role` and enforces them server-side, but roles can only be assigned operationally (SQL). No API/UI for granting/revoking roles or an admin panel; assignment process and admin capabilities remain open. |
-| 17 | Lost-pet report policy: expiry duration and renewal, photos for found/no-profile dogs, editing, found-pet handover, local notifications, abuse/reporting | Lost-pet module evolution | Slice 7 technical baseline: reports expire 30 days after publication (env `DOG_LOST_PETS_EXPIRY_DAYS`, 1..365); no renewal/reopen or edit; optional photo comes only from an explicitly linked own dog's profile (LOST reports); FOUND/no-profile reports have no photo upload; no in-app chat or contact exchange (users describe how to reach them via the app/profile); no emails/push or local alerts; author can close active reports. **Still open:** final expiry/renewal rules, photo policy for found dogs, verification/handover process, notification channels, abuse handling and moderation SLA (#4, #12, #14). |
-| 18 | Community groups, comments, reactions, media, author profiles and abuse controls | Community module evolution after the chosen local-feed MVP | Slice 8 ships only the city-local text feed with pre-moderation, own-post statuses and author deletion; no separate group entities/joining, comments, reactions, media uploads, private messages, editing, notifications, reports, blocking or community rate limits. Owner profiles have no display name/avatar, so posts show the neutral label “Пользователь Doghood”; author id/email are never exposed. **Still open:** whether/when to add groups, comments, reactions, photos, author names, reporting/blocking/moderation tooling and rate limits (#4, #14). |
+## Development priorities (approved 2026-12-22)
 
-### Slice 2 assumptions that are not product decisions
+### P0 — before launch
+
+1. **Registration and email confirmation** (email + password; verification mail).
+2. **Moderation workflow and admin panel** (review of all new publications, up to
+   24 h SLA, rejection with a reason, appeals; admin users/moderators/reports/posts/
+   blocks/audit UI).
+3. **File security** (antivirus scanning, EXIF location stripping, moderation
+   scanning of photos/documents).
+4. **Account deletion and data export** (personal data deleted within 30 days,
+   except what must be kept by law).
+5. **Rate limiting and anti-spam / abuse protection**.
+
+### P1 — full MVP
+
+- Maps (OpenStreetMap + compatible geocoder; check coverage, cost, licences and
+  attribution before launch).
+- Family access (invitations; roles owner, family admin, member; owner manages
+  access).
+- Push notifications and email notifications, configurable per topic (reminders,
+  lost pets, moderation, community activity).
+- Improved lost-pet reports (30-day expiry + 30-day extension, photos for found
+  dogs, nearby notifications, reports, closing after the dog is found).
+- Public dog card discovery (opt-in cards, search, reports, protection from
+  mass scraping).
+
+### P2 — growth
+
+- Community next stage: comments, reactions, photos, author profiles, blocking,
+  reports (separate groups and private messages are not needed now).
+- Place photos and comments (moderated).
+- Expanded community and additional cities (launch in Novosibirsk first; the
+  other test cities stay test; open all of Russia later).
+
+## Decisions and current implementation status
+
+| # | Decision | Current implementation status / what remains |
+| --- | --- | --- |
+| 1 | Launch starts with **Новосибирск**. Москва, Санкт-Петербург and Красноярск stay test cities. Later open all of Russia. | Directory has all 1116 cities of Russia; the four featured test cities are Москва, Санкт-Петербург, Новосибирск, Красноярск. No launch-city flag, launch-only feed filtering or curated real-place base yet. |
+| 2 | Use **OpenStreetMap + a compatible geocoder**. Before launch check coverage, cost, licences and attribution. | Not implemented: list-based PostGIS search without tiles/geocoder. Optional external route template env exists; OSM tiles/geocoder integration is P1. |
+| 3 | Keep the **city feed** of publications; do not add walks/meetups for now. | Slice 8 city-local text feed is implemented (pre-moderation, own statuses, delete). Walks/meetups are intentionally not in scope. |
+| 4 | Moderate **all new publications**; review within **up to 24 hours**; rejection **with a reason**; **appeal** possible. | Slices 6–8 have pre-moderation, unified queue and audit for places, reviews, lost pets and community posts. Missing: SLA/deadline tracking, rejection reason, appeal flow, reason display/notifications, admin panel (P0). |
+| 5 | Registration: **email + password, email confirmation**. Phone and social login later. | Email + password (BCrypt) with opaque 12-hour bearer sessions exists. Email confirmation is **not implemented yet** — first P0 slice. |
+| 6 | Russian language at launch. | API supports `ru` only; other locales are rejected. |
+| 7 | **No fabricated places in production**; only real objects. | Demo fixtures are gated by `DOG_PLACES_DEMO_FIXTURES`. The backend application default is now `false` (production-safe); local development opts in with `DOG_PLACES_DEMO_FIXTURES=true`; integration tests that need fixtures set the property explicitly. A verified real-place dataset (Novosibirsk) is still content/ops work. |
+| 8 | Ability to **delete the account and download one's data**. Personal data deleted within 30 days, except what must be retained by law. | Not implemented yet (P0). Current account pages have no export or deletion flow. |
+| 9 | S3-compatible cloud storage with private files and backups. | S3 SDK v2, private objects, 5-minute signed URLs; local dev uses MinIO. Production cloud provider, backup and restore policy are not configured yet. |
+| 10 | Family access: invite family members; roles **owner, family admin, member**; owner manages access. | Owner-only access is implemented. Invitations, roles/scopes and family UI are not implemented (P1). |
+| 11 | Photos: up to 10 MB, format checks, antivirus, EXIF location stripping; medical documents private. | 10 MB limit, magic-byte format checks, private signed URLs and cleanup exist. Antivirus scanning, EXIF stripping and media moderation workflow are missing (P0 file security). |
+| 12 | Notifications: **Push + email**; configurable notifications about reminders, lost pets, moderation and community activity. | No delivery yet: reminders are stored/shown in app; community/lost-pet/moderation are in-app only; no notification preference UI. Push work was paused when P0 became the priority; email confirmation mail infrastructure (P0-1) comes first. Full multi-topic push+email is P1. |
+| 13 | Public dog cards only with the owner's voluntary consent; add public card search, reports and protection from mass scraping. | Opt-in public card by id exists (`GET /api/v1/public/dogs/{id}`) and exposes only name/photo/breed/sex/age. No directory/search/report/anti-scraping controls yet (P1). |
+| 14 | Public viewing of allowed materials is allowed; creating publications only after authorization; rate limiting and anti-spam protection. | All current endpoints still require authentication; there is no public read yet. Rate limiting and anti-spam are not implemented (P0-5); public read scope remains to be implemented. |
+| 15 | Place photos and comments: add later; they must pass moderation. | Not implemented. Place reviews (text + rating, moderated) exist; place photos/comments are P2. |
+| 16 | Separate **admin panel** for administrators: users, moderators, reports, publications, blocks and action journal. | Only the moderator queue `/moderation` and server-side role check exist; roles are assigned via SQL. Admin panel, user/moderation role management, report handling, blocking and audit UI are missing (P0). |
+| 17 | Lost-pet reports: 30-day publication, possible **+30-day extension**; allow photos for found dogs; nearby notifications, reports, closing after found. | 30-day expiry after approval, moderation, city feed, author close and linked own-dog photo preview exist. Missing: +30-day extension flow, photo upload for found/no-profile dogs, nearby alerts, reports (P1). |
+| 18 | Community next stage: comments, reactions, photos, author profiles, blocking, reports. Separate groups and private messages are not needed now. | Slice 8 city text feed only; the listed features are not implemented (P2). |
+
+## Remaining open sub-questions (OPEN QUESTION)
+
+Product direction is decided, but these operational details still need answers
+before or during the relevant slice:
+
+- **Email delivery (for P0-1):** production SMTP/email provider, sender domain
+  and DNS setup; local development will use a configurable SMTP endpoint
+  (e.g. Mailpit). Verification link lifetime and resend cooldown are technical
+  defaults to implement and review.
+- **Moderation and admin panel (P0-2):** who receives ADMIN (separate from
+  MODERATOR), how the 24-hour SLA is tracked/escalated, rejection reason
+  vocabulary, appeal window and who decides appeals, blocking scope and audit
+  log retention/export.
+- **File security (P0-3):** antivirus engine and quarantine flow, EXIF metadata
+  stripping details, scanning policy for health documents.
+- **Account deletion/export (P0-4):** immediate deletion vs 30-day grace period,
+  exact legal retention list, export format and delivered fields.
+- **Rate limiting/anti-spam (P0-5):** thresholds per action/user/IP, response
+  codes/headers, CAPTCHA vs throttling, report/block tooling.
+- **Maps (P1):** OSM tile provider/usage policy and attribution details,
+  compatible geocoder choice, route deep-link template.
+- **Notifications (P1):** production push VAPID contact/subject and email
+  provider; default per-topic preferences (reminders, lost pets, moderation,
+  community) and consent/opt-out wording.
+- **Family access (P1):** invite mechanism, permission granularity and
+  revocation rules.
+- **Lost pets (P1):** whether extension is free/unlimited, found-dog photo
+  upload policy, nearby alert radius/frequency.
+- **Public cards and community (P1/P2):** public card search/anti-scraping
+  controls, reporting rules for cards/posts/comments, author profile fields.
+
+## Technical defaults that are not product decisions
+
+The defaults below describe the current implementation until a P0/P1 slice
+replaces them. They do not override the product decisions above.
+
+### Slice 2 assumptions
 
 - Sessions are opaque random tokens; only their SHA-256 hashes are stored.
 - The browser keeps the token in React memory only (no `localStorage`, cookie or
   analytics). Reloading the page signs the user out.
 - Logout revokes only the current session; there is no "log out everywhere" yet.
 - The city list is four featured test cities by default with search across all
-  cities of Russia; see slice 6 defaults below and open question #1.
+  cities of Russia; launch city Новосибирск is decided, implementation changes
+  are pending.
 
-### Slice 4 technical defaults that are not product decisions
+### Slice 4 defaults
 
 - A profile photo is private by default (`publicProfile=false`); only the owner
-  can upload it and enable/disable the public card. A hidden card and a missing
-  dog both return `404 dog_not_found`. See `OPEN QUESTION #11`/#13 before
-  treating the exposed field set as final.
+  can upload it and enable/disable the public card. Hidden and missing cards both
+  return `404 dog_not_found`. Decisions #11/#13 add file security and discovery
+  later; the current exposed field set remains provisional.
 - Health records require a completed owner profile only for reminders (for the
   city time zone); health journal entries themselves are owner-only and private.
 - Recurring reminder completion advances in the city time zone captured at
   creation, preserves local wall-clock time across DST and clamps month ends.
   The product may later choose a different missed-occurrence policy.
 
-### Slice 5 technical defaults that are not product decisions
+### Slice 5 defaults
 
 - Nearby search defaults to a 5000 m radius; allowed ranges and paging limits
-  are validation guards (radius 100–50000 m, limit 1–50, offset 0–10000), not
-  product promises. Attribute filters use AND semantics over a controlled
-  vocabulary; a missing attribute means unknown, never "no".
+  are validation guards (radius 100–50000 m, limit 1–50, offset 0–10000).
+  Attribute filters use AND semantics over a controlled vocabulary; a missing
+  attribute means unknown, never "no".
 - Search returns only `USER_SUBMITTED`, `BUSINESS_CLAIMED` and
   `MODERATOR_VERIFIED`. Only `MODERATOR_VERIFIED` with a non-null
   `lastVerifiedAt` is displayed as verified; demo rows are excluded from that
   claim by a database constraint.
 - All place endpoints require bearer auth for now. Exact browser geolocation is
-  opt-in per click and never stored server-side; the Москва test-city center is
-  only a fallback anchor. Neither choice settles open questions #1, #2 or #14.
+  opt-in per click and never stored server-side; the city center is only a
+  fallback anchor. Decisions #1/#2/#14 set direction; implementation updates are
+  scheduled in later slices.
 
-### Slice 6 technical defaults that are not product decisions
+### Slice 6 defaults
 
 - City directory source: `hflabs/city` (<https://github.com/hflabs/city>,
   accessed 2026-12-22), based on the Wikipedia list of cities of Russia,
   licensed CC BY-SA 4.0. Region labels, coordinates and IANA time zones are
-  normalized; 1116 cities are stored (empty city names were resolved from the
-  dataset's area/address fields and one subordinate settlement row was
-  excluded). The four featured
-  test cities are Москва, Санкт-Петербург, Новосибирск and Красноярск in that
-  order; all other cities are reachable via search. This does not decide the
-  final pilot city/district (#1) and is not a navigation/geocoding dataset.
+  normalized; 1116 cities are stored (empty city names resolved from the
+  dataset's area/address fields; one subordinate settlement row excluded). The
+  four featured test cities are Москва, Санкт-Петербург, Новосибирск and
+  Красноярск; decision #1 selects Новосибирск as the launch city.
 - `GET /api/v1/cities` defaults to featured cities only; `q` max 80 chars and
-  `limit` 1..50 are validation guards, not product promises. `PATCH
-  /api/v1/me/city` changes only the city (locale and onboarding state stay).
+  `limit` 1..50 are validation guards. `PATCH /api/v1/me/city` changes only the
+  city.
 - Place suggestions require a completed owner profile city and are bound to the
-  city current at submission. Approving publishes as `MODERATOR_VERIFIED` with
-  `lastVerifiedAt=now`; rejecting keeps the card hidden. Actual verification
-  rules remain open (#4).
+  city current at submission. Approving publishes `MODERATOR_VERIFIED` with
+  `lastVerifiedAt=now`; rejecting keeps the card hidden. Decision #4 adds 24h
+  SLA, rejection reasons and appeals in P0.
 - Reviews require a published non-demo place, one per user per place, rating
   1..5 and trimmed text 10..2000 chars. New reviews are `NEEDS_REVIEW` until a
   moderator publishes or rejects them; averages use only published reviews and
-  are rounded to one decimal. Missing pagination parameters default to limit 10;
-  ranges are validation guards.
+  are rounded to one decimal. Missing pagination defaults to limit 10.
 - Roles `USER`/`MODERATOR`/`ADMIN` are stored in the database; registration
   always creates `USER`; moderation endpoints require `MODERATOR` or `ADMIN`.
-  Role assignment is operational only until role management is designed (#16).
-- No rate limits, generic reports (`POST /api/v1/reports`), place photos or
-  comments are implemented in slice 6 (#14, #15).
+  Role management is operational only until the P0 admin panel is built.
+- Generic reports (`POST /api/v1/reports`), rate limits and place photos/comments
+  are not implemented in slice 6.
 
-### Slice 7 technical defaults that are not product decisions
+### Slice 7 defaults
 
 - All lost-pet endpoints require a bearer token. Reports are bound to the
-  author's profile city at creation (`400 profile_city_required` without a
-  completed city profile). The feed shows only active, non-expired reports of
-  the caller's city; public detail is readable by any signed-in user with the id
-  while the report is `ACTIVE`, `CLOSED` or effectively `EXPIRED`, and hidden
-  (`404 lost_pet_report_not_found`) for `NEEDS_REVIEW`/`REJECTED`.
-- `approxLat`/`approxLon` are optional and must be sent as a pair. The browser
-  rounds geolocation-derived values and the server rounds any supplied values to
-  two decimals (roughly 1 km); a database constraint rejects finer coordinates.
-  No address, live location or exact coordinates are stored. Text
-  `approximateArea` (2..200 chars) is always required.
+  author's profile city (`400 profile_city_required` without a completed city
+  profile). The feed shows only active, non-expired reports of the caller's
+  city; public detail is readable by any signed-in user while `ACTIVE`, `CLOSED`
+  or effectively `EXPIRED`, and hidden (`404 lost_pet_report_not_found`) for
+  `NEEDS_REVIEW`/`REJECTED`.
+- `approxLat`/`approxLon` are optional and sent as a pair. The browser rounds
+  geolocation-derived values and the server rounds any supplied values to two
+  decimals (roughly 1 km); a database constraint rejects finer coordinates.
+  No exact location is stored.
 - `dogId` is optional only for `LOST` reports and must reference the author's
   own dog (`404 dog_not_found` otherwise); `FOUND` with `dogId` is rejected
-  (`400 validation_error`). When linked, `petName` is copied from the dog and
-  the response shows only name, breed, sex and a 5-minute signed photo URL;
-  toggling the dog's `publicProfile` is not required and not changed. Deleting
-  the dog keeps the report with `petName` and `dog=null`.
+  (`400 validation_error`). Linked dogs show only name, breed, sex and a
+  5-minute signed photo URL; deleting the dog keeps `petName` with `dog=null`.
 - Lifecycle: created `NEEDS_REVIEW` → moderator `ACTIVE` (`publishedAt=now`,
-  `expiresAt=now + 30 days` by default, configurable 1..365) or `REJECTED`;
-  author `CLOSED` while active/non-expired; an `ACTIVE` report past `expiresAt`
-  is read as effective `EXPIRED`, excluded from the feed and cannot be closed
-  (`409 report_not_active`). Repeat moderator decisions return `409
-  moderation_conflict`; audits are `LOST_PET_APPROVED`/`LOST_PET_REJECTED`.
-  Limits (`limit` 1..50, `offset` 0..10000, trimmed lengths) are validation
-  guards, not product promises.
-- Out of scope for slice 7: report photos for found/no-profile dogs, editing or
-  renewal, comments/chat, notifications, reports/abuse rate limits, and an
-  admin UI. See open questions #4, #12, #14, #17.
+  `expiresAt=now + 30 days`, configurable 1..365 via
+  `DOG_LOST_PETS_EXPIRY_DAYS`) or `REJECTED`; author `CLOSED` while active;
+  effective `EXPIRED` after expiry. Decision #17 adds +30-day extension, found-dog
+  photos, nearby notifications and reports in P1.
 
-### Slice 8 technical defaults that are not product decisions
+### Slice 8 defaults
 
-- Chosen flow (#3): local groups/feed, implemented as a single city-local text
-  feed where the profile city acts as the local community. All community
-  endpoints require a bearer token; feed/create require a completed profile city
-  (`400 profile_city_required`), while `GET .../mine` returns the caller's posts
-  regardless of city. Timelines: posts are created `NEEDS_REVIEW` →
-  moderator `PUBLISHED` (`publishedAt=moderatedAt=now`) or `REJECTED`; repeated
-  decisions return `409 moderation_conflict`; audits are
+- Chosen flow #3: local groups/feed, implemented as one city-local text feed.
+  All community endpoints require a bearer token; feed/create require a completed
+  profile city; `GET .../mine` works without a city. Posts are created
+  `NEEDS_REVIEW` → moderator `PUBLISHED` (`publishedAt=moderatedAt=now`) or
+  `REJECTED`; repeated decisions return `409 moderation_conflict`; audits are
   `COMMUNITY_POST_PUBLISHED`/`COMMUNITY_POST_REJECTED`. Post bodies are plain
   text, trimmed 10–2000 chars; no editing.
 - Feed returns only `PUBLISHED` posts of the caller's city, newest publication
   first; `limit` defaults to 20 (1..50) and `offset` 0..10000 (invalid →
   `400 invalid_filter`). Author-only delete works in any status; missing and
   foreign posts return the same `404 post_not_found`; deleting removes the post
-  from the feed and the moderation queue. Deleted post decisions return
-  `404 post_not_found`.
+  from the feed and moderation queue.
 - Author identity is not exposed in responses or the moderation queue; UI uses
   the neutral label “Пользователь Doghood” because owner profiles have no
-  display name. No groups, join flows, comments, reactions, media, private
-  messages or notifications are included; reports, blocking and rate limits are
-  also not implemented (#4, #12, #14, #18).
+  display name. Decision #18 schedules comments, reactions, photos, author
+  profiles, blocking and reports for P2; separate groups/DMs are not needed.
 
 Per `Doghood_OpenCode_Master_Prompt_2026.md`: if requirements conflict, stop and
-ask; unknown product decisions are recorded here as `OPEN QUESTION`.
+ask; unresolved product details are recorded here as `OPEN QUESTION`.

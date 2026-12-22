@@ -5,6 +5,44 @@
 Modular monolith: one Spring Boot application, one PostgreSQL+PostGIS database,
 one S3-compatible bucket, one Next.js PWA. No microservices in MVP.
 
+## Agreed product direction (Dec 2026)
+
+The product owner resolved questions #1–#18 and set priorities; the binding
+decision log is in [open-questions.md](open-questions.md). Architecture impact:
+
+- **Launch:** Новосибирск first; Москва, Санкт-Петербург and Красноярск stay test
+  cities; open all of Russia later.
+- **Maps (P1):** OpenStreetMap tiles + compatible geocoder behind adapters, with
+  attribution and a pre-launch coverage/cost/licence check; no vendor tied to the
+  place domain model.
+- **Moderation/admin (P0):** every new publication is pre-moderated with up to a
+  24 h SLA, rejection reason and appeal flow; a separate admin panel manages
+  users, moderators, reports, publications, blocks and the audit journal.
+- **Auth & accounts (P0):** email + password with email confirmation; account
+  deletion and data export; personal data deleted within 30 days except legally
+  required retention.
+- **Files (P0):** 10 MB limit, format checks, antivirus scanning, EXIF location
+  stripping, private medical documents; private content media moderation.
+- **Abuse protection (P0):** rate limiting and anti-spam; public read of allowed
+  materials, publishing only after authentication.
+- **Notifications (P1):** Push + email with configurable topics (reminders, lost
+  pets, moderation, community activity). Email-verification mail infrastructure
+  is the first P0 prerequisite.
+- **Lost pets (P1 evolution):** current 30-day expiry/close baseline; add
+  +30-day extension, photos for found dogs, nearby notifications, reports and
+  closing after found.
+- **Community (P2 evolution):** city text feed stays; next stage adds comments,
+  reactions, photos, author profiles, blocking and reports; separate groups and
+  private messages are not needed now.
+- **Storage:** S3-compatible cloud storage with private files and backups
+  (provider/backup policy still to configure).
+
+Priority order: **P0** email confirmation, moderation/admin panel, file
+security, account deletion/export, rate limiting/anti-spam; **P1** maps, family
+access, push+email notifications, improved lost-pet reports, public card
+discovery; **P2** community comments/reactions/photos/author profiles/blocking/
+reports, place photos/comments, more cities.
+
 ## Boundaries
 
 Implemented:
@@ -30,8 +68,10 @@ Implemented:
   dependency. Suggestions are created in the owner's profile city as
   `NEEDS_REVIEW` cards with a `PENDING` suggestion record. Five explicitly demo
   places are seeded idempotently only into the Москва test city when
-  `doghood.places.demo-fixtures-enabled` (env `DOG_PLACES_DEMO_FIXTURES`) is true;
-  when false they are not seeded and any existing demo rows stay hidden from
+  `doghood.places.demo-fixtures-enabled` (env `DOG_PLACES_DEMO_FIXTURES`) is true.
+  The backend default is `false` (decision #7: no fabricated places in
+  production); local development opts in with `DOG_PLACES_DEMO_FIXTURES=true`.
+  When false they are not seeded and any existing demo rows stay hidden from
   public search/detail.
 - `reviews` — `PlaceReview` (rating 1–5, text 10–2000, one per user per place)
   with `NEEDS_REVIEW`/`PUBLISHED`/`REJECTED` moderation states, public read of
@@ -99,14 +139,18 @@ server:
   photos and health attachments are distinguished by `AttachmentPurpose` so one
   purpose cannot be used in the other flow.
 
-Planned, not yet implemented: `household` sharing, place photos/comments,
-lost-pet report photos for found/no-profile dogs and notifications about new
-reports, community groups/comments/reactions/media/author display names,
-generic reports (`POST /api/v1/reports`) and abuse rate limits,
-role-management/admin UI, `walk-events`, `services`, `notifications`.
-`billing` is later only. The domain model will not depend on a map vendor.
-Future household sharing must extend the same server-side access checks instead
-of adding client-side visibility rules.
+Planned, not yet implemented (in agreed priority order): **P0** email
+confirmation/outbox, moderation SLA/reasons/appeals and admin panel (users,
+moderators, reports, publications, blocks, audit UI), antivirus/EXIF file
+security, account deletion/data export, rate limiting/anti-spam and public read
+scope; **P1** OpenStreetMap tiles + geocoder adapters, `household` family access
+and roles, push+email notifications with topic preferences, lost-pet extension/
+found-dog photos/nearby alerts/reports, public dog card discovery and
+anti-scraping; **P2** community comments/reactions/photos/author profiles/
+blocking/reports, place photos/comments, additional cities. `billing` is later
+only. The domain model will not depend on a map vendor. Future household sharing
+must extend the same server-side access checks instead of adding client-side
+visibility rules.
 
 ## Technology decisions
 
