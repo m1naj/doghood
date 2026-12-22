@@ -1,0 +1,396 @@
+package com.doghood.lostpets.service;
+
+import com.doghood.common.security.AuthenticatedUser;
+import com.doghood.identity.domain.City;
+import com.doghood.identity.repo.CityRepository;
+import com.doghood.lostpets.api.dto.LostPetDogPreview;
+import com.doghood.lostpets.api.dto.LostPetReportPageResponse;
+import com.doghood.lostpets.api.dto.LostPetReportRequest;
+import com.doghood.lostpets.api.dto.LostPetReportResponse;
+import com.doghood.lostpets.api.exception.InvalidLostPetFilterException;
+import com.doghood.lostpets.api.exception.LostPetReportConflictException;
+import com.doghood.lostpets.api.exception.LostPetReportContextException;
+import com.doghood.lostpets.api.exception.LostPetReportNotActiveException;
+import com.doghood.lostpets.api.exception.LostPetReportNotFoundException;
+import com.doghood.lostpets.api.exception.LostPetReportValidationException;
+import com.doghood.lostpets.domain.LostPetReport;
+import com.doghood.lostpets.domain.LostPetReportStatus;
+import com.doghood.lostpets.domain.LostPetReportType;
+import com.doghood.lostpets.repo.LostPetReportRepository;
+import com.doghood.owner.domain.OwnerProfile;
+import com.doghood.owner.repo.OwnerProfileRepository;
+import com.doghood.pets.api.dto.DogPhotoResponse;
+import com.doghood.pets.service.DogAccessService;
+import com.doghood.pets.service.DogAccessService.DogReportPreview;
+import com.doghood.pets.service.DogAccessService.OwnedDog;
+import com.doghood.pets.service.DogPhotoGateway;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+@Service
+public class LostPetReportService {
+
+    public static final int DEFAULT_LIMIT = 20;
+    public static final int MAX_LIMIT = 50;
+    private static final int MAX_OFFSET = 10_000;
+
+    private final LostPetReportRepository reports;
+    private final OwnerProfileRepository profiles;
+    private final CityRepository cities;
+    private final DogAccessService dogs;
+    private final DogPhotoGateway photos;
+    private final long expiryDays;
+
+    public LostPetReportService(
+            LostPetReportRepository reports,
+            OwnerProfileRepository profiles,
+            CityRepository cities,
+            DogAccessService dogs,
+            DogPhotoGateway photos,
+            @Value("${doghood.lost-pets.expiry-days:30}") long expiryDays
+    ) {
+        if (expiryDays < 1 || expiryDays > 365) {
+            throw new IllegalArgumentException("doghood.lost-pets.expiry-days must be between 1 and 365");
+        }
+        this.reports = reports;
+        this.profiles = profiles;
+        this.cities = cities;
+        this.dogs = dogs;
+        this.photos = photos;
+        this.expiryDays = expiryDays;
+    }
+
+    @Transactional
+    public LostPetReportResponse create(AuthenticatedUser author, LostPetReportRequest request) {
+        City city = requireCity(author.userId());
+        LostPetReportType type = parseType(request.reportType());
+        String description = requiredText(request.description(), 10, 2000);
+        String area = requiredText(request.approximateArea(), 2, 200);
+
+        UUID dogId = request.dogId();
+        if (type == LostPetReportType.FOUND && dogId != null) {
+            throw new LostPetReportValidationException();
+        }
+
+        String petName;
+        if (dogId != null) {
+            OwnedDog dog = dogs.requireOwnedDog(author, dogId);
+            petName = dog.name();
+        } else {
+            petName = trimToNull(request.petName());
+            if (petName != null && petName.length() > 80) {
+                throw new LostPetReportValidationException();
+            }
+        }
+
+        Double approxLat = request.approxLat();
+        Double approxLon = request.approxLon();
+        if ((approxLat == null) != (approxLon == null)) {
+            throw new LostPetReportValidationException();
+        }
+        if (approxLat != null) {
+            if (!Double.isFinite(approxLat) || !Double.isFinite(approxLon)
+                    || approxLat < -90.0 || approxLat > 90.0
+                    || approxLon < -180.0 || approxLon > 180.0) {
+                throw new LostPetReportValidationException();
+            }
+            approxLat = roundCoarse(approxLat);
+            approxLon = roundCoarse(approxLon);
+        }
+
+        Instant now = Instant.now();
+        LostPetReport report = new LostPetReport(
+                UUID.randomUUID(),
+                author.userId(),
+                city.getId(),
+                dogId,
+                type,
+                petName,
+                description,
+                area,
+                approxLat,
+                approxLon,
+                now
+        );
+        reports.save(report);
+        return toResponses(List.of(report), now).get(0);
+    }
+
+    /**
+     * Active, non-expired reports for the viewer's profile city, newest first.
+     */
+    @Transactional(readOnly = true)
+    public LostPetReportPageResponse feed(
+            AuthenticatedUser viewer,
+            String typeRaw,
+            String limitRaw,
+            String offsetRaw
+    ) {
+        City city = requireCity(viewer.userId());
+        LostPetReportType type = parseTypeFilter(typeRaw);
+        int limit = parseLimit(limitRaw);
+        int offset = parseOffset(offsetRaw);
+        Instant now = Instant.now();
+
+        Pageable window = PageRequest.of(
+                0,
+                offset + limit,
+                Sort.by(Sort.Order.desc("publishedAt"), Sort.Order.desc("id"))
+        );
+        List<LostPetReport> rows;
+        long total;
+        if (type == null) {
+            rows = reports.findByCityIdAndStatusAndExpiresAtAfter(
+                    city.getId(), LostPetReportStatus.ACTIVE, now, window);
+            total = reports.countByCityIdAndStatusAndExpiresAtAfter(
+                    city.getId(), LostPetReportStatus.ACTIVE, now);
+        } else {
+            rows = reports.findByCityIdAndStatusAndReportTypeAndExpiresAtAfter(
+                    city.getId(), LostPetReportStatus.ACTIVE, type, now, window);
+            total = reports.countByCityIdAndStatusAndReportTypeAndExpiresAtAfter(
+                    city.getId(), LostPetReportStatus.ACTIVE, type, now);
+        }
+
+        List<LostPetReport> page = rows.stream().skip(offset).limit(limit).toList();
+        return new LostPetReportPageResponse(toResponses(page, now), total, limit, offset);
+    }
+
+    @Transactional(readOnly = true)
+    public List<LostPetReportResponse> listMine(AuthenticatedUser author) {
+        Instant now = Instant.now();
+        return toResponses(reports.findAllByAuthorIdOrderByCreatedAtDescIdDesc(author.userId()), now);
+    }
+
+    /**
+     * Public detail for published reports (including expired and closed ones).
+     * Pending and rejected reports look identical to missing ones (404).
+     */
+    @Transactional(readOnly = true)
+    public LostPetReportResponse get(AuthenticatedUser viewer, UUID reportId) {
+        LostPetReport report = reports.findById(reportId)
+                .filter(LostPetReport::isPubliclyReadable)
+                .orElseThrow(LostPetReportNotFoundException::new);
+        return toResponses(List.of(report), Instant.now()).get(0);
+    }
+
+    @Transactional
+    public LostPetReportResponse close(AuthenticatedUser author, UUID reportId) {
+        LostPetReport report = reports.findForUpdate(reportId)
+                .filter(candidate -> candidate.getAuthorId().equals(author.userId()))
+                .orElseThrow(LostPetReportNotFoundException::new);
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        if (!report.isActiveAt(now)) {
+            throw new LostPetReportNotActiveException();
+        }
+        report.close(now);
+        return toResponses(List.of(report), now).get(0);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<UUID, LostPetModerationItem> getModerationItems(Collection<UUID> reportIds) {
+        if (reportIds.isEmpty()) {
+            return Map.of();
+        }
+        List<LostPetReport> found = reports.findAllById(reportIds);
+        if (found.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, String> cityNames = cityNames(
+                found.stream().map(LostPetReport::getCityId).distinct().toList());
+        Map<UUID, LostPetModerationItem> result = new HashMap<>();
+        for (LostPetReport report : found) {
+            result.put(report.getId(), new LostPetModerationItem(
+                    report.getId(),
+                    report.getReportType(),
+                    report.getStatus(),
+                    report.getPetName(),
+                    report.getDescription(),
+                    report.getApproximateArea(),
+                    report.getApproxLat(),
+                    report.getApproxLon(),
+                    cityNames.getOrDefault(report.getCityId(), "Город не указан"),
+                    report.getCreatedAt()
+            ));
+        }
+        return result;
+    }
+
+    @Transactional
+    public Instant approve(UUID reportId, UUID moderatorId) {
+        LostPetReport report = requirePendingForModeration(reportId);
+        Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        report.publish(moderatorId, at, at.plus(expiryDays, ChronoUnit.DAYS));
+        return at;
+    }
+
+    @Transactional
+    public Instant reject(UUID reportId, UUID moderatorId) {
+        LostPetReport report = requirePendingForModeration(reportId);
+        Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        report.reject(moderatorId, at);
+        return at;
+    }
+
+    private LostPetReport requirePendingForModeration(UUID reportId) {
+        LostPetReport report = reports.findForUpdate(reportId)
+                .orElseThrow(LostPetReportNotFoundException::new);
+        if (report.getStatus() != LostPetReportStatus.NEEDS_REVIEW) {
+            throw new LostPetReportConflictException();
+        }
+        return report;
+    }
+
+    private City requireCity(UUID userId) {
+        return profiles.findByUserId(userId)
+                .filter(OwnerProfile::isOnboardingCompleted)
+                .map(OwnerProfile::getCity)
+                .orElseThrow(LostPetReportContextException::new);
+    }
+
+    private List<LostPetReportResponse> toResponses(List<LostPetReport> rows, Instant now) {
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, String> cityNames = cityNames(
+                rows.stream().map(LostPetReport::getCityId).distinct().toList());
+        Set<UUID> dogIds = rows.stream()
+                .map(LostPetReport::getDogId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<UUID, DogReportPreview> dogsById = dogs.findReportPreviews(dogIds);
+
+        List<LostPetReportResponse> result = new ArrayList<>(rows.size());
+        for (LostPetReport report : rows) {
+            LostPetDogPreview dogPreview = null;
+            if (report.getDogId() != null) {
+                DogReportPreview preview = dogsById.get(report.getDogId());
+                if (preview != null) {
+                    DogPhotoResponse photo = preview.photoAttachmentId() == null
+                            ? null
+                            : photos.findReportPhoto(preview.id(), preview.photoAttachmentId());
+                    dogPreview = new LostPetDogPreview(
+                            preview.name(), preview.breed(), preview.sex(), photo);
+                }
+            }
+            result.add(new LostPetReportResponse(
+                    report.getId(),
+                    report.getReportType(),
+                    report.effectiveStatus(now),
+                    report.getPetName(),
+                    report.getDescription(),
+                    report.getApproximateArea(),
+                    report.getApproxLat(),
+                    report.getApproxLon(),
+                    report.getCityId(),
+                    cityNames.getOrDefault(report.getCityId(), "Город не указан"),
+                    dogPreview,
+                    report.getCreatedAt(),
+                    report.getUpdatedAt(),
+                    report.getPublishedAt(),
+                    report.getExpiresAt(),
+                    report.getClosedAt(),
+                    report.getModeratedAt()
+            ));
+        }
+        return result;
+    }
+
+    private Map<UUID, String> cityNames(Collection<UUID> cityIds) {
+        Map<UUID, String> result = new HashMap<>();
+        for (City city : cities.findAllById(cityIds)) {
+            result.put(city.getId(), city.getName());
+        }
+        return result;
+    }
+
+    private static LostPetReportType parseType(String raw) {
+        if (raw == null) {
+            throw new LostPetReportValidationException();
+        }
+        try {
+            return LostPetReportType.valueOf(raw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            throw new LostPetReportValidationException();
+        }
+    }
+
+    private static LostPetReportType parseTypeFilter(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return LostPetReportType.valueOf(raw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            throw new InvalidLostPetFilterException();
+        }
+    }
+
+    private static int parseLimit(String raw) {
+        if (raw == null) {
+            return DEFAULT_LIMIT;
+        }
+        try {
+            int value = Integer.parseInt(raw.trim());
+            if (value < 1 || value > MAX_LIMIT) {
+                throw new InvalidLostPetFilterException();
+            }
+            return value;
+        } catch (NumberFormatException exception) {
+            throw new InvalidLostPetFilterException();
+        }
+    }
+
+    private static int parseOffset(String raw) {
+        if (raw == null) {
+            return 0;
+        }
+        try {
+            int value = Integer.parseInt(raw.trim());
+            if (value < 0 || value > MAX_OFFSET) {
+                throw new InvalidLostPetFilterException();
+            }
+            return value;
+        } catch (NumberFormatException exception) {
+            throw new InvalidLostPetFilterException();
+        }
+    }
+
+    private static String requiredText(String raw, int min, int max) {
+        String value = raw == null ? "" : raw.trim();
+        if (value.length() < min || value.length() > max) {
+            throw new LostPetReportValidationException();
+        }
+        return value;
+    }
+
+    private static String trimToNull(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String value = raw.trim();
+        return value.isEmpty() ? null : value;
+    }
+
+    /** Rounds to two decimal places (roughly a 1 km grid); never stores exact coordinates. */
+    private static double roundCoarse(double value) {
+        double rounded = Math.round(value * 100.0) / 100.0;
+        return rounded == 0.0 ? 0.0 : rounded;
+    }
+}

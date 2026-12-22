@@ -1,7 +1,10 @@
 package com.doghood.moderation.service;
 
+import com.doghood.lostpets.service.LostPetModerationItem;
+import com.doghood.lostpets.service.LostPetReportService;
 import com.doghood.moderation.api.dto.ModerationDecisionResponse;
 import com.doghood.moderation.api.dto.ModerationItemResponse;
+import com.doghood.moderation.api.dto.ModerationLostPetView;
 import com.doghood.moderation.api.dto.ModerationPlaceView;
 import com.doghood.moderation.api.dto.ModerationQueueResponse;
 import com.doghood.moderation.api.dto.ModerationReviewView;
@@ -38,6 +41,7 @@ public class ModerationService {
     private final ModerationActionRepository actions;
     private final PlaceSuggestionService placeSuggestions;
     private final ReviewService reviews;
+    private final LostPetReportService lostPetReports;
     private final PlaceService places;
 
     public ModerationService(
@@ -45,12 +49,14 @@ public class ModerationService {
             ModerationActionRepository actions,
             PlaceSuggestionService placeSuggestions,
             ReviewService reviews,
+            LostPetReportService lostPetReports,
             PlaceService places
     ) {
         this.queue = queue;
         this.actions = actions;
         this.placeSuggestions = placeSuggestions;
         this.reviews = reviews;
+        this.lostPetReports = lostPetReports;
         this.places = places;
     }
 
@@ -74,12 +80,18 @@ public class ModerationService {
                 .filter(ref -> ref.type() == ModerationTargetType.PLACE_REVIEW)
                 .map(QueueRef::id)
                 .toList();
+        List<UUID> lostPetIds = refs.stream()
+                .filter(ref -> ref.type() == ModerationTargetType.LOST_PET_REPORT)
+                .map(QueueRef::id)
+                .toList();
 
         Map<UUID, PlaceSuggestionModerationItem> suggestionDetails =
                 placeSuggestions.getModerationItems(suggestionIds);
         Map<UUID, ReviewModerationItem> reviewDetails = reviews.getModerationItems(reviewIds);
         Map<UUID, String> placeNames = places.getPlaceNames(
                 reviewDetails.values().stream().map(ReviewModerationItem::placeId).distinct().toList());
+        Map<UUID, LostPetModerationItem> lostPetDetails =
+                lostPetReports.getModerationItems(lostPetIds);
 
         List<ModerationItemResponse> items = new ArrayList<>();
         for (QueueRef ref : refs) {
@@ -106,9 +118,10 @@ public class ModerationService {
                         suggestion.suggestionId(),
                         suggestion.createdAt(),
                         placeView,
+                        null,
                         null
                 ));
-            } else {
+            } else if (ref.type() == ModerationTargetType.PLACE_REVIEW) {
                 ReviewModerationItem review = reviewDetails.get(ref.id());
                 if (review == null) {
                     continue;
@@ -126,7 +139,31 @@ public class ModerationService {
                         review.id(),
                         review.createdAt(),
                         null,
-                        reviewView
+                        reviewView,
+                        null
+                ));
+            } else {
+                LostPetModerationItem report = lostPetDetails.get(ref.id());
+                if (report == null) {
+                    continue;
+                }
+                ModerationLostPetView lostPetView = new ModerationLostPetView(
+                        report.id(),
+                        report.reportType(),
+                        report.petName(),
+                        report.description(),
+                        report.approximateArea(),
+                        report.approxLat(),
+                        report.approxLon(),
+                        report.cityName()
+                );
+                items.add(new ModerationItemResponse(
+                        ModerationTargetType.LOST_PET_REPORT,
+                        report.id(),
+                        report.createdAt(),
+                        null,
+                        null,
+                        lostPetView
                 ));
             }
         }
@@ -167,6 +204,24 @@ public class ModerationService {
                 ModerationTargetType.PLACE_REVIEW, reviewId, at);
         return new ModerationDecisionResponse(
                 ModerationTargetType.PLACE_REVIEW, reviewId, "REJECTED", at);
+    }
+
+    @Transactional
+    public ModerationDecisionResponse approveLostPetReport(UUID reportId, UUID moderatorId) {
+        Instant at = lostPetReports.approve(reportId, moderatorId);
+        record(moderatorId, ModerationActionType.LOST_PET_APPROVED,
+                ModerationTargetType.LOST_PET_REPORT, reportId, at);
+        return new ModerationDecisionResponse(
+                ModerationTargetType.LOST_PET_REPORT, reportId, "ACTIVE", at);
+    }
+
+    @Transactional
+    public ModerationDecisionResponse rejectLostPetReport(UUID reportId, UUID moderatorId) {
+        Instant at = lostPetReports.reject(reportId, moderatorId);
+        record(moderatorId, ModerationActionType.LOST_PET_REJECTED,
+                ModerationTargetType.LOST_PET_REPORT, reportId, at);
+        return new ModerationDecisionResponse(
+                ModerationTargetType.LOST_PET_REPORT, reportId, "REJECTED", at);
     }
 
     private void record(

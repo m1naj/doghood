@@ -707,3 +707,90 @@ test("moderator queue recovers from a load error and sends the selected type fil
   await expect(page.getByText("Очередь пуста")).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
+
+test("moderator approves a lost-pet report and filters the queue by its type", async ({
+  page,
+}) => {
+  const lostPetItem = {
+    type: "LOST_PET_REPORT",
+    id: "moderation-lost-pet-mock-1",
+    createdAt: "2026-12-22T11:30:00Z",
+    place: null,
+    review: null,
+    lostPet: {
+      reportId: "moderation-lost-pet-mock-1",
+      reportType: "LOST",
+      petName: "Бим",
+      description: "Потерялся у метро, очень ласковый, в красном ошейнике.",
+      approximateArea: "Район Сокол, у парка",
+      approxLat: 55.12,
+      approxLon: 37.65,
+      cityName: "Москва",
+    },
+  };
+  const queueRequests: URL[] = [];
+  const decisions: string[] = [];
+  let approved = false;
+
+  await mockLogin(page, MODERATOR_PROFILE);
+  await page.route(/\/api\/v1\/moderation\/queue(\?.*)?$/, async (route) => {
+    if (await preflight(route)) return;
+    const url = new URL(route.request().url());
+    queueRequests.push(url);
+    const type = url.searchParams.get("type");
+    if (approved || (type !== null && type !== "LOST_PET_REPORT")) {
+      await json(route, 200, { items: [], total: 0, limit: 10, offset: 0 });
+      return;
+    }
+    await json(route, 200, { items: [lostPetItem], total: 1, limit: 10, offset: 0 });
+  });
+  await page.route(
+    new RegExp(`/api/v1/moderation/lost-pet-reports/${lostPetItem.id}/approve$`),
+    async (route) => {
+      if (await preflight(route)) return;
+      decisions.push(`${route.request().method()} ${route.request().url()}`);
+      approved = true;
+      await json(route, 200, {
+        type: "LOST_PET_REPORT",
+        id: lostPetItem.id,
+        status: "ACTIVE",
+        decidedAt: "2026-12-22T14:00:00Z",
+      });
+    },
+  );
+
+  await signIn(page, MODERATOR_PROFILE.email);
+  await page.getByRole("link", { name: "Открыть очередь модерации" }).click();
+  await expect(page).toHaveURL(/\/moderation$/);
+
+  const card = page.locator("article.moderation-card").filter({
+    hasText: lostPetItem.lostPet.description,
+  });
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("Объявление о потеряшке");
+  await expect(card).toContainText("Бим");
+  await expect(card).toContainText("Пропала собака · Москва");
+  await expect(card).toContainText("Приблизительная зона: Район Сокол, у парка");
+  await expect(card).toContainText("Координаты (округлены до ~1 км): 55.12, 37.65");
+  await expect(card).toContainText(lostPetItem.lostPet.description);
+
+  await card.getByRole("button", { name: "Опубликовать объявление" }).click();
+  await expect(
+    page.getByText("Объявление о потеряшке опубликовано в ленте города."),
+  ).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByText("Очередь пуста")).toBeVisible();
+  expect(decisions).toHaveLength(1);
+  expect(decisions[0]).toBe(
+    `POST http://localhost:8080/api/v1/moderation/lost-pet-reports/${lostPetItem.id}/approve`,
+  );
+
+  await page.getByLabel("Тип заявки").selectOption("LOST_PET_REPORT");
+  await expect
+    .poll(() => queueRequests.some((url) => url.searchParams.get("type") === "LOST_PET_REPORT"))
+    .toBe(true);
+  const last = queueRequests[queueRequests.length - 1];
+  expect(last.searchParams.get("type")).toBe("LOST_PET_REPORT");
+  expect(last.searchParams.get("limit")).toBe("10");
+  await expect(page.getByText("Очередь пуста")).toBeVisible();
+});

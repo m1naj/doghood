@@ -229,6 +229,16 @@ public class AttachmentService implements DogPhotoGateway {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public DogPhotoResponse findReportPhoto(UUID dogId, UUID photoAttachmentId) {
+        return attachments.findByIdAndDogIdAndPurpose(
+                        photoAttachmentId, dogId, AttachmentPurpose.PROFILE_PHOTO
+                )
+                .map(this::toPhotoResponse)
+                .orElse(null);
+    }
+
+    @Override
     @Transactional
     public void release(UUID photoAttachmentId) {
         deleteUnlinked(photoAttachmentId);

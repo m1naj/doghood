@@ -10,6 +10,10 @@ import {
   type ModerationItemType,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-store";
+import {
+  formatApproxCoordinates,
+  lostPetTypeLabel,
+} from "@/lib/lost-pet-format";
 import { formatPlaceDate, formatRatingOutOfFive } from "@/lib/place-format";
 
 type QueueStatus = "idle" | "loading" | "ready" | "error";
@@ -146,12 +150,18 @@ export default function ModerationPage() {
           decision === "approve"
             ? "Предложение места одобрено и опубликовано как проверенное модератором."
             : "Предложение места отклонено и не опубликовано.";
-      } else {
+      } else if (item.type === "PLACE_REVIEW") {
         await api.decideReview(authToken, item.id, decision);
         message =
           decision === "approve"
             ? "Отзыв опубликован и виден пользователям."
             : "Отзыв отклонён и не показывается другим пользователям.";
+      } else {
+        await api.decideLostPetReport(authToken, item.id, decision);
+        message =
+          decision === "approve"
+            ? "Объявление о потеряшке опубликовано в ленте города."
+            : "Объявление о потеряшке отклонено и не опубликовано.";
       }
 
       const remainingItems = items.filter((candidate) => itemKey(candidate) !== key);
@@ -206,11 +216,13 @@ export default function ModerationPage() {
               <option value="ALL">Все заявки</option>
               <option value="PLACE_SUGGESTION">Предложения мест</option>
               <option value="PLACE_REVIEW">Отзывы</option>
+              <option value="LOST_PET_REPORT">Объявления о потеряшках</option>
             </select>
           </div>
           <p className="form-hint">
             Заявки показываются от старых к новым. Каждое решение фиксируется в журнале
-            модерации. Перед одобрением места проверьте название, адрес и координаты.
+            модерации. Перед одобрением места проверьте название, адрес и координаты, а
+            перед публикацией объявления о потеряшке — описание и приблизительную зону.
           </p>
         </div>
 
@@ -264,6 +276,11 @@ export default function ModerationPage() {
                 const pendingReject = activePending === `${key}:reject`;
                 const decisionError = decisionErrors[key];
                 const isSuggestion = item.type === "PLACE_SUGGESTION";
+                const isReview = item.type === "PLACE_REVIEW";
+                const isLostPet = item.type === "LOST_PET_REPORT";
+                const lostPetCoords = isLostPet && item.lostPet
+                  ? formatApproxCoordinates(item.lostPet.approxLat, item.lostPet.approxLon)
+                  : null;
                 return (
                   <article
                     key={key}
@@ -271,12 +288,18 @@ export default function ModerationPage() {
                     aria-label={
                       isSuggestion
                         ? `Предложение места: ${item.place?.name ?? ""}`
-                        : `Отзыв о месте: ${item.review?.placeName ?? ""}`
+                        : isReview
+                          ? `Отзыв о месте: ${item.review?.placeName ?? ""}`
+                          : `Объявление о потеряшке: ${item.lostPet?.petName ?? "без клички"}`
                     }
                   >
                     <div className="moderation-card__header">
                       <span className="badge badge--muted">
-                        {isSuggestion ? "Предложение места" : "Отзыв"}
+                        {isSuggestion
+                          ? "Предложение места"
+                          : isReview
+                            ? "Отзыв"
+                            : "Объявление о потеряшке"}
                       </span>
                       <span className="moderation-card__date">
                         {formatPlaceDate(item.createdAt)}
@@ -321,7 +344,7 @@ export default function ModerationPage() {
                       </>
                     ) : null}
 
-                    {!isSuggestion && item.review ? (
+                    {isReview && item.review ? (
                       <>
                         <h3 className="moderation-card__title">{item.review.placeName}</h3>
                         <p className="moderation-card__meta">
@@ -331,6 +354,31 @@ export default function ModerationPage() {
                         <p className="form-hint">
                           После публикации отзыв и оценка попадут в открытый список и средний
                           рейтинг места. До решения отзыв видит только его автор.
+                        </p>
+                      </>
+                    ) : null}
+
+                    {isLostPet && item.lostPet ? (
+                      <>
+                        <h3 className="moderation-card__title">
+                          {item.lostPet.petName ?? "Кличка не указана"}
+                        </h3>
+                        <p className="moderation-card__meta">
+                          {lostPetTypeLabel(item.lostPet.reportType)} · {item.lostPet.cityName}
+                        </p>
+                        <p className="moderation-card__meta">
+                          Приблизительная зона: {item.lostPet.approximateArea}
+                        </p>
+                        <p className="moderation-card__meta">
+                          {lostPetCoords
+                            ? `Координаты (округлены до ~1 км): ${lostPetCoords}`
+                            : "Координаты не указаны"}
+                        </p>
+                        <p className="moderation-card__text">{item.lostPet.description}</p>
+                        <p className="form-hint">
+                          Одобрение опубликует объявление в ленте города на срок действия
+                          (по умолчанию 30 дней). Отклонение скроет его. Контакты автора в
+                          очередь не передаются.
                         </p>
                       </>
                     ) : null}
@@ -352,7 +400,9 @@ export default function ModerationPage() {
                           ? "Сохраняем…"
                           : isSuggestion
                             ? "Одобрить и проверить"
-                            : "Опубликовать"}
+                            : isLostPet
+                              ? "Опубликовать объявление"
+                              : "Опубликовать"}
                       </button>
                       <button
                         type="button"

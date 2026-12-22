@@ -31,5 +31,13 @@ public interface DogPhotoGateway {
      */
     DogPhotoResponse findPublicDogPhoto(UUID dogId, UUID photoAttachmentId);
 
+    /**
+     * Called only when a lost-pet report (public or the owner's own response)
+     * links the dog; the attachment must still belong to that dog and be a
+     * profile photo. This lets the owner share the photo in the report without
+     * enabling the dog's public card.
+     */
+    DogPhotoResponse findReportPhoto(UUID dogId, UUID photoAttachmentId);
+
     void release(UUID photoAttachmentId);
 }

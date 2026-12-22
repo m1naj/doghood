@@ -1,0 +1,222 @@
+package com.doghood.lostpets.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+import java.time.Instant;
+import java.util.UUID;
+
+@Entity
+@Table(name = "lost_pet_reports")
+public class LostPetReport {
+
+    @Id
+    private UUID id;
+
+    @Column(name = "author_id", nullable = false, updatable = false)
+    private UUID authorId;
+
+    @Column(name = "city_id", nullable = false, updatable = false)
+    private UUID cityId;
+
+    @Column(name = "dog_id")
+    private UUID dogId;
+
+    @Column(name = "report_type", nullable = false, length = 16, updatable = false)
+    @Enumerated(EnumType.STRING)
+    private LostPetReportType reportType;
+
+    @Column(name = "pet_name", length = 80)
+    private String petName;
+
+    @Column(nullable = false, length = 2000)
+    private String description;
+
+    @Column(name = "approximate_area", nullable = false, length = 200)
+    private String approximateArea;
+
+    @Column(name = "approx_lat")
+    private Double approxLat;
+
+    @Column(name = "approx_lon")
+    private Double approxLon;
+
+    @Column(nullable = false, length = 16)
+    @Enumerated(EnumType.STRING)
+    private LostPetReportStatus status;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
+    @Column(name = "published_at")
+    private Instant publishedAt;
+
+    @Column(name = "expires_at")
+    private Instant expiresAt;
+
+    @Column(name = "closed_at")
+    private Instant closedAt;
+
+    @Column(name = "moderated_by")
+    private UUID moderatedBy;
+
+    @Column(name = "moderated_at")
+    private Instant moderatedAt;
+
+    protected LostPetReport() {
+    }
+
+    public LostPetReport(
+            UUID id,
+            UUID authorId,
+            UUID cityId,
+            UUID dogId,
+            LostPetReportType reportType,
+            String petName,
+            String description,
+            String approximateArea,
+            Double approxLat,
+            Double approxLon,
+            Instant now
+    ) {
+        this.id = id;
+        this.authorId = authorId;
+        this.cityId = cityId;
+        this.dogId = dogId;
+        this.reportType = reportType;
+        this.petName = petName;
+        this.description = description;
+        this.approximateArea = approximateArea;
+        this.approxLat = approxLat;
+        this.approxLon = approxLon;
+        this.status = LostPetReportStatus.NEEDS_REVIEW;
+        this.createdAt = now;
+        this.updatedAt = now;
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public UUID getAuthorId() {
+        return authorId;
+    }
+
+    public UUID getCityId() {
+        return cityId;
+    }
+
+    public UUID getDogId() {
+        return dogId;
+    }
+
+    public LostPetReportType getReportType() {
+        return reportType;
+    }
+
+    public String getPetName() {
+        return petName;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public String getApproximateArea() {
+        return approximateArea;
+    }
+
+    public Double getApproxLat() {
+        return approxLat;
+    }
+
+    public Double getApproxLon() {
+        return approxLon;
+    }
+
+    public LostPetReportStatus getStatus() {
+        return status;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public Instant getPublishedAt() {
+        return publishedAt;
+    }
+
+    public Instant getExpiresAt() {
+        return expiresAt;
+    }
+
+    public Instant getClosedAt() {
+        return closedAt;
+    }
+
+    public Instant getModeratedAt() {
+        return moderatedAt;
+    }
+
+    public void publish(UUID moderatorId, Instant at, Instant expiry) {
+        if (status != LostPetReportStatus.NEEDS_REVIEW || moderatorId == null || at == null) {
+            throw new IllegalStateException("Only reports awaiting moderation can be published");
+        }
+        if (expiry == null || !expiry.isAfter(at)) {
+            throw new IllegalArgumentException("Report expiry must be after publication");
+        }
+        this.status = LostPetReportStatus.ACTIVE;
+        this.moderatedBy = moderatorId;
+        this.moderatedAt = at;
+        this.publishedAt = at;
+        this.expiresAt = expiry;
+        this.updatedAt = at;
+    }
+
+    public void reject(UUID moderatorId, Instant at) {
+        if (status != LostPetReportStatus.NEEDS_REVIEW || moderatorId == null || at == null) {
+            throw new IllegalStateException("Only reports awaiting moderation can be rejected");
+        }
+        this.status = LostPetReportStatus.REJECTED;
+        this.moderatedBy = moderatorId;
+        this.moderatedAt = at;
+        this.updatedAt = at;
+    }
+
+    public void close(Instant at) {
+        if (status != LostPetReportStatus.ACTIVE || closedAt != null || at == null) {
+            throw new IllegalStateException("Only active reports can be closed");
+        }
+        this.status = LostPetReportStatus.CLOSED;
+        this.closedAt = at;
+        this.updatedAt = at;
+    }
+
+    public boolean isActiveAt(Instant now) {
+        return status == LostPetReportStatus.ACTIVE
+                && expiresAt != null
+                && expiresAt.isAfter(now);
+    }
+
+    public boolean isPubliclyReadable() {
+        return status == LostPetReportStatus.ACTIVE || status == LostPetReportStatus.CLOSED;
+    }
+
+    public LostPetReportStatus effectiveStatus(Instant now) {
+        if (status == LostPetReportStatus.ACTIVE && expiresAt != null && !expiresAt.isAfter(now)) {
+            return LostPetReportStatus.EXPIRED;
+        }
+        return status;
+    }
+}

@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for slice 6)
+# Architecture (ADR-0001, accepted for slice 0; updated for slice 7)
 
 ## Shape
 
@@ -38,18 +38,31 @@ Implemented:
   published reviews with average rating, and the author's own review endpoint.
   It checks place visibility through `PlaceService.getReviewTarget` instead of
   reading place repositories. Demo places cannot be reviewed.
-- `moderation` — unified oldest-first queue over pending suggestions and reviews
-  (native SQL union with stable paging), approve/reject decisions that call the
-  owning services in one transaction, and an append-only `moderation_actions`
-  audit table (moderator id, action code, target type/id, timestamp). Queue and
-  decision endpoints are restricted to `MODERATOR`/`ADMIN` in Spring Security;
-  there is no self-elevation or role-management API yet.
+- `moderation` — unified oldest-first queue over pending suggestions, reviews and
+  lost-pet reports (native SQL union with stable paging), approve/reject
+  decisions that call the owning services in one transaction, and an
+  append-only `moderation_actions` audit table (moderator id, action code,
+  target type/id, timestamp). Queue and decision endpoints are restricted to
+  `MODERATOR`/`ADMIN` in Spring Security; there is no self-elevation or
+  role-management API yet.
+- `lostpets` — `LostPetReport` (`LOST`/`FOUND`, approximate area, optional coarse
+  coordinates rounded to two decimals, optional linked own dog, statuses
+  `NEEDS_REVIEW`/`ACTIVE`/`CLOSED`/`REJECTED` plus read-time `EXPIRED`;
+  `V8__lost_pet_reports.sql`). Reports belong to the author's profile city and
+  are created hidden; moderation publishes them as `ACTIVE` with
+  `publishedAt`/`expiresAt` (default 30 days, configurable 1..365 via
+  `doghood.lost-pets.expiry-days`). The feed lists only active, non-expired
+  reports of the caller's city; authors can close active reports. Responses
+  never expose the author identity or exact coordinates. Delete of a linked dog
+  sets `dog_id` to null while keeping the stored `petName` snapshot.
 
 Cross-module access goes through ports/services and checks ownership on the
 server:
 
-- `pets` owns `Dog` and exposes `DogAccessService` (read-only owned-dog checks)
-  and `DogPhotoGateway` (implemented by `attachments.AttachmentService`).
+- `pets` owns `Dog` and exposes `DogAccessService` (read-only owned-dog checks
+  plus minimal `DogReportPreview` facts for explicitly linked lost-pet reports)
+  and `DogPhotoGateway` (implemented by `attachments.AttachmentService`, which
+  issues a signed report photo only after the report/link authorization).
 - `attachments` owns `Attachment` metadata/storage and listens to
   `DogDeletingEvent` to delete stored objects after a dog is removed.
 - `health` and `reminders` depend on `DogAccessService`; they do not reach into
@@ -58,9 +71,13 @@ server:
   and its search SQL; it reads cities for the demo seeder and the owner profile
   repository for the suggestion's city (same pattern as reminders).
 - `reviews` depends on `PlaceService.getReviewTarget`; `moderation` depends on
-  `PlaceSuggestionService`, `ReviewService` and `PlaceService.getPlaceNames` and
-  owns the audit repository. The moderation queue response contains no submitter
-  or author identity.
+  `PlaceSuggestionService`, `ReviewService`, `LostPetReportService` and
+  `PlaceService.getPlaceNames` and owns the audit repository. The moderation
+  queue response contains no submitter or author identity.
+- `lostpets` depends on `OwnerProfileRepository` (author's city), `CityRepository`
+  (city names), `DogAccessService` (ownership check and report previews) and
+  `DogPhotoGateway` (5-minute signed photo for the explicitly linked dog); it
+  does not read dog or attachment repositories directly.
 - `identity` city rows carry optional `center_lat`/`center_lon`; the Москва test
   city center is a search fallback anchor, not a pilot-city decision. Owners can
   change city later via `PATCH /api/v1/me/city`; existing reminders keep the time
@@ -70,8 +87,9 @@ server:
   purpose cannot be used in the other flow.
 
 Planned, not yet implemented: `household` sharing, place photos/comments,
-generic reports (`POST /api/v1/reports`), role-management/admin UI, `community`,
-`walk-events`, `lost-pets`, `services`, `notifications`. `billing` is later only.
+lost-pet report photos for found/no-profile dogs and notifications about new
+reports, generic reports (`POST /api/v1/reports`), role-management/admin UI,
+`community`, `walk-events`, `services`, `notifications`. `billing` is later only.
 The domain model will not depend on a map vendor. Future household sharing must
 extend the same server-side access checks instead of adding client-side
 visibility rules.
@@ -117,6 +135,17 @@ visibility rules.
   `MODERATOR_VERIFIED` with a real verification timestamp; that approval
   semantics is a technical default (open question #4), not a settled
   verification policy.
+- Lost-pet reports never store exact coordinates: optional approximate
+  coordinates are rounded to two decimals in the browser (if geolocation is
+  used, only after an explicit click) and again on the server; a database check
+  rejects finer precision. The feed is limited to the caller's profile city and
+  expired/closed/pending reports never appear in the active feed. Author
+  identity and emails are not exposed in responses or the moderation queue.
+  Linking an owned dog in a report shows only its name, breed, sex and signed
+  photo URL (5-minute TTL) and does not enable the dog's public card; notes,
+  birth date, health records and owner contacts stay private. Lost-pet reports
+  are created hidden and require moderator approval; email/push "local
+  notifications" about new reports are not implemented (open questions #12/#17).
 - No map tiles or geocoding provider is embedded. The external route action on
   place details stays disabled unless `NEXT_PUBLIC_ROUTE_URL_TEMPLATE` is set
   with `{lat}`/`{lon}` placeholders; the provider choice is an open question.

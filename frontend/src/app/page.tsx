@@ -136,6 +136,21 @@ export default function HomePage() {
           Открыть поиск мест
         </Link>
       </section>
+
+      <section className="home-lost-pets-entry card" aria-labelledby="home-lost-pets-title">
+        <div>
+          <h2 className="section-title" id="home-lost-pets-title">
+            Потеряшки
+          </h2>
+          <p className="form-hint">
+            Объявления о пропавших и найденных собаках вашего города. Приблизительная зона
+            вместо точного адреса, публикация после проверки модератором.
+          </p>
+        </div>
+        <Link className="button button--secondary" href="/lost-pets">
+          Открыть объявления
+        </Link>
+      </section>
     </Screen>
   );
 }

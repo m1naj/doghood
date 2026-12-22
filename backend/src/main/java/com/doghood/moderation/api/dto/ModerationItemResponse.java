@@ -10,6 +10,7 @@ public record ModerationItemResponse(
         UUID id,
         Instant createdAt,
         ModerationPlaceView place,
-        ModerationReviewView review
+        ModerationReviewView review,
+        ModerationLostPetView lostPet
 ) {
 }

@@ -1587,3 +1587,290 @@ a {
     width: 100%;
   }
 }
+
+/* Slice 7: lost-pet reports */
+
+.community-hub,
+.lost-pet-page {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.community-entry,
+.home-lost-pets-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.community-entry .form-hint,
+.home-lost-pets-entry .form-hint {
+  margin-top: var(--space-1);
+}
+
+.community-entry .button,
+.home-lost-pets-entry .button {
+  flex-shrink: 0;
+  text-decoration: none;
+}
+
+.home-lost-pets-entry {
+  margin-top: var(--space-4);
+}
+
+.lost-pet-feed {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.lost-pet-feed__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.lost-pet-feed__header .form-hint {
+  margin-top: var(--space-1);
+}
+
+.lost-pet-feed__filter {
+  width: min(100%, 280px);
+}
+
+.lost-pet-summary {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.lost-pet-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.lost-pet-card {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+  min-width: 0;
+}
+
+.lost-pet-card__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.lost-pet-card__date {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+  white-space: nowrap;
+}
+
+.lost-pet-card__title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.lost-pet-card__meta {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  overflow-wrap: anywhere;
+}
+
+.lost-pet-card__description {
+  margin: 0;
+  font-size: var(--font-size-body);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.lost-pet-card__facts {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.badge--lost {
+  background: rgba(163, 50, 50, 0.1);
+  color: var(--color-danger);
+}
+
+.badge--found {
+  background: rgba(22, 107, 91, 0.12);
+  color: var(--color-primary);
+}
+
+.lost-pet-dog {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.lost-pet-dog__photo {
+  flex-shrink: 0;
+  width: 72px;
+  height: 72px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  background: var(--color-bg);
+}
+
+.lost-pet-dog__photo--empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+  text-align: center;
+}
+
+.lost-pet-dog__body {
+  min-width: 0;
+}
+
+.lost-pet-dog__name {
+  margin: 0 0 2px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.lost-pet-dog__body .form-hint {
+  margin-top: var(--space-1);
+}
+
+.lost-pet-facts {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+}
+
+.lost-pet-facts__row {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.lost-pet-facts__row:last-child {
+  border-bottom: none;
+}
+
+.lost-pet-facts dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+}
+
+.lost-pet-facts dd {
+  margin: 0;
+  font-size: var(--font-size-small);
+  overflow-wrap: anywhere;
+}
+
+.lost-pet-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.lost-pet-mine-hint {
+  margin-bottom: var(--space-3);
+}
+
+.lost-pet-type-fieldset,
+.lost-pet-coords {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+}
+
+.lost-pet-type-fieldset legend,
+.lost-pet-coords legend {
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-small);
+  font-weight: 650;
+}
+
+.radio-group {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.radio-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.radio-field input {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--color-primary);
+}
+
+.radio-field span {
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.lost-pet-success {
+  display: grid;
+  gap: var(--space-3);
+}
+
+@media (min-width: 520px) {
+  .radio-group {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .community-entry,
+  .home-lost-pets-entry {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .community-entry .button,
+  .home-lost-pets-entry .button,
+  .lost-pet-card__actions .button {
+    width: 100%;
+  }
+
+  .lost-pet-feed__filter {
+    width: 100%;
+  }
+
+  .lost-pet-card__actions {
+    flex-direction: column;
+  }
+
+  .lost-pet-type-fieldset,
+  .lost-pet-coords {
+    padding: var(--space-3);
+  }
+}

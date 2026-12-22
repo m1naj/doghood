@@ -5,9 +5,11 @@ repository currently contains **slice 0 (foundation/app shell), slice 2 (auth,
 owner profile, city/locale), slice 3 (dog profiles and owner-only permissions),
 slice 4 (dog profile photos + opt-in public dog card, private health journal
 with attachments, and reminders), slice 5 (places directory with categories,
-attributes, filters and PostGIS nearby search) and slice 6 (Russian city
+attributes, filters and PostGIS nearby search), slice 6 (Russian city
 directory with profile search and city change, place suggestions, reviews and
-the moderation queue)**. See `Doghood_Full_TZ_Superapp_2026.docx`
+the moderation queue) and slice 7 (lost/found pet reports with approximate
+zones, expiry, status and moderation)**. See
+`Doghood_Full_TZ_Superapp_2026.docx`
 (source of truth) and `Doghood_OpenCode_Master_Prompt_2026.md` (working rules).
 Product decisions that are not made yet are listed in
 [docs/open-questions.md](docs/open-questions.md).
@@ -43,6 +45,8 @@ private MinIO bucket `doghood-private` on `localhost:9000`. Override them with
 the `DOG_STORAGE_*` and `SPRING_DATASOURCE_*` environment variables when needed.
 `DOG_PLACES_DEMO_FIXTURES` (default `true` locally, set `false` outside local
 development) controls the explicitly labelled demo places described below.
+`DOG_LOST_PETS_EXPIRY_DAYS` (default `30`, range 1..365) is the technical
+default for how many days an approved lost-pet report stays active.
 
 ## Implemented API
 
@@ -82,11 +86,18 @@ development) controls the explicitly labelled demo places described below.
 | POST | `/api/v1/places/{id}/reviews` | yes | Submit a review for a published non-demo place (goes to moderation) |
 | GET | `/api/v1/places/{id}/reviews?limit=&offset=` | yes | Public list of published reviews with average rating |
 | GET | `/api/v1/places/{id}/reviews/me` | yes | Current owner's own review (any moderation status) or `404 review_not_found` |
-| GET | `/api/v1/moderation/queue?type=&limit=&offset=` | moderator/admin | Pending place suggestions and reviews, oldest first |
+| GET | `/api/v1/moderation/queue?type=&limit=&offset=` | moderator/admin | Pending place suggestions, reviews and lost-pet reports, oldest first |
 | POST | `/api/v1/moderation/place-suggestions/{id}/approve` | moderator/admin | Publish the suggested card as `MODERATOR_VERIFIED` with the current date |
 | POST | `/api/v1/moderation/place-suggestions/{id}/reject` | moderator/admin | Reject the suggestion; the card stays hidden |
 | POST | `/api/v1/moderation/reviews/{id}/approve` | moderator/admin | Publish a pending review |
 | POST | `/api/v1/moderation/reviews/{id}/reject` | moderator/admin | Reject a pending review |
+| POST | `/api/v1/lost-pet-reports` | yes | Create a LOST/FOUND report with approximate zone (goes to moderation) |
+| GET | `/api/v1/lost-pet-reports?type=&limit=&offset=` | yes | Active, non-expired reports in the caller's profile city |
+| GET | `/api/v1/lost-pet-reports/mine` | yes | Caller's own reports with statuses (incl. `EXPIRED`/`CLOSED`) |
+| GET | `/api/v1/lost-pet-reports/{id}` | yes | Public report detail while active, closed or expired; hidden ones return 404 |
+| POST | `/api/v1/lost-pet-reports/{id}/close` | yes | Author closes an active report (resolved/owner found) |
+| POST | `/api/v1/moderation/lost-pet-reports/{id}/approve` | moderator/admin | Publish the report as `ACTIVE` with `publishedAt`/`expiresAt` |
+| POST | `/api/v1/moderation/lost-pet-reports/{id}/reject` | moderator/admin | Reject the report; it stays hidden |
 
 Example:
 
@@ -229,10 +240,11 @@ the product auth decision is made.
   `ADMIN`; new registrations always get `USER`. Roles are assigned operationally
   (local/dev: SQL update) — there is no self-elevation or role-management API
   yet. `/api/v1/moderation/**` requires `MODERATOR` or `ADMIN` on the server
-  (401 anonymous, 403 for regular users). The queue merges pending suggestions
-  and reviews oldest first, supports `type=PLACE_SUGGESTION|PLACE_REVIEW`,
-  `limit` (1..50, default 20) and `offset` (0..10000); invalid values return
-  `400 invalid_filter`. Responses contain no author/submitter identity or email.
+  (401 anonymous, 403 for regular users). The queue merges pending suggestions,
+  reviews and lost-pet reports oldest first, supports
+  `type=PLACE_SUGGESTION|PLACE_REVIEW|LOST_PET_REPORT`, `limit` (1..50, default
+  20) and `offset` (0..10000); invalid values return `400 invalid_filter`.
+  Responses contain no author/submitter identity or email.
 - Approving a suggestion marks the suggestion `APPROVED` and the place
   `MODERATOR_VERIFIED` with `lastVerifiedAt=now`; rejecting marks both `REJECTED`
   and the card stays hidden. Repeating a decision returns `409
@@ -258,6 +270,60 @@ the product auth decision is made.
   actions with error feedback, empty/loading/error states) and `/profile`
   (searchable city change, moderator entry point). Place photos and comments are
   not implemented; they are recorded as future work in open questions.
+
+### Lost-pet reports
+
+- **Creation:** `POST /api/v1/lost-pet-reports` requires a completed owner
+  profile with a city (`400 profile_city_required`) and creates a report in that
+  city with status `NEEDS_REVIEW` (hidden from the feed/detail until approved).
+  `reportType` is `LOST` or `FOUND`; `description` is 10–2000 chars and
+  `approximateArea` is 2–200 chars (both trimmed). `dogId` is optional and only
+  allowed for `LOST`: the dog must belong to the author, otherwise the same
+  `404 dog_not_found` is returned as for a missing dog; `FOUND` with `dogId`
+  returns `400 validation_error`. When a dog is linked, the stored `petName` is
+  taken from that dog; otherwise `petName` is optional (≤80 chars).
+- **Approximate zone only:** `approxLat`/`approxLon` are optional but must be
+  supplied together and in range. The server rounds both to two decimals
+  (roughly a 1 km grid) before saving; exact coordinates are never stored (a
+  database check rejects finer precision). The UI rounds geolocation-derived
+  coordinates in the browser before sending them. No exact live location is
+  requested automatically; geolocation is opt-in per click.
+- **Linked dog preview:** a public report linked to the author's dog exposes
+  only `name`, `breed`, `sex` and the dog's profile photo through a 5-minute
+  signed URL (plus `petName` snapshot). Linking the dog in a report is an
+  explicit action and does not enable the dog's public card (`publicProfile`).
+  Notes, exact birth date, owner identity, health data and microchip data are
+  never exposed. If the dog is later deleted, the report stays with the stored
+  `petName` and `dog: null`.
+- **Lifecycle:** moderator approval sets `ACTIVE` with `publishedAt=now` and
+  `expiresAt=publishedAt + doghood.lost-pets.expiry-days` (default 30 days, env
+  `DOG_LOST_PETS_EXPIRY_DAYS`, allowed 1..365); rejection sets `REJECTED`. Both
+  are recorded in `moderation_actions` as `LOST_PET_APPROVED`/
+  `LOST_PET_REJECTED`; repeated decisions return `409 moderation_conflict`. The
+  author can close an active, non-expired report with
+  `POST /api/v1/lost-pet-reports/{id}/close` (→ `CLOSED`, `closedAt` set; foreign
+  or missing reports return the same `404 lost_pet_report_not_found`; other
+  states return `409 report_not_active`).
+- **Reads:** `GET /api/v1/lost-pet-reports` returns only `ACTIVE`, non-expired
+  reports from the caller's profile city, newest published first, with optional
+  `type=LOST|FOUND`, `limit` (default 20, 1..50) and `offset` (0..10000); invalid
+  values return `400 invalid_filter`. `GET .../mine` returns the caller's own
+  reports with any status. `GET .../{id}` returns `ACTIVE`/`CLOSED` reports and
+  expired ones as effective `EXPIRED`; `NEEDS_REVIEW`/`REJECTED`/missing all
+  return `404 lost_pet_report_not_found`. Responses never include the author id
+  or email.
+- **Frontend:** `/lost-pets` shows the local active feed (type filter, load more,
+  empty/loading/error states), the owner's reports with honest statuses and a
+  close action for active ones; `/lost-pets/new` has the LOST/FOUND form, own-dog
+  select for LOST, opt-in geolocation or manual approximate coordinates with
+  validation and a moderation-pending success state. `/community` is now a hub
+  linking to the board, and the home screen has a lost-pets entry. `/moderation`
+  includes lost-pet cards, `LOST_PET_REPORT` filter and approve/reject actions.
+- **Not in this slice:** email/push "local notifications" about new reports,
+  report photos for `FOUND` or no-profile dogs (only a linked own dog's photo is
+  shown), comments/chat, editing or renewing reports, generic reports/abuse
+  tooling and rate limiting. Expiry duration/renewal and notification policy
+  remain open questions (#12, #14, #17).
 
 ## Checks
 
@@ -291,29 +357,33 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO
   profile photo, opt-in public dog card, private health journal with
   attachments, reminders with recurrence/history, places directory with PostGIS
   nearby search, filters, detail cards and gated demo fixtures, place
-  suggestions, moderated reviews with averages, and the moderation queue with
-  an audit trail.
+  suggestions, moderated reviews with averages, the moderation queue with an
+  audit trail, and lost/found pet reports with approximate zones, expiry,
+  author close and moderation.
 - Frontend flows: mobile-first auth/onboarding with city search, dog CRUD, dog
   profile tabs for photo/visibility, health journal, reminders, home nearest
   reminders, places search on `/map`, place detail on `/places/{id}` with
-  reviews, place suggestion form on `/places/suggest`, profile city change, and
-  the moderator queue on `/moderation`. All pages cover loading, empty, error,
-  success and disabled states.
+  reviews, place suggestion form on `/places/suggest`, profile city change,
+  the lost-pet board and creation form on `/lost-pets` and `/lost-pets/new`,
+  and the moderator queue on `/moderation`. All pages cover loading, empty,
+  error, success and disabled states.
 - Household access is not implemented: dog profiles, health records and
   reminders are visible only to their owner. Another owner receives the same
   `404 dog_not_found` as for a missing dog, which prevents IDOR and pet-id
   enumeration.
 - Not implemented yet: antivirus/scanning or moderation for uploaded photos and
   documents, EXIF stripping, account deletion/export, notification delivery and
-  preferences, household sharing, place photos/comments, generic reports
-  (`POST /api/v1/reports`), lost pets, social flow, billing, rate limiting and
-  role-management UI.
+  preferences (including local lost-pet notifications), household sharing, place
+  photos/comments, lost-pet photos for found/no-profile dogs, editing/renewing
+  lost-pet reports, generic reports (`POST /api/v1/reports`), social flow,
+  billing, rate limiting and role-management UI.
 - No real places, clinics, reviews, ratings, opening hours or real-user activity
   are seeded. The city directory is real reference data (see attribution above);
   the five demo places are explicitly `demo=true`, labelled as demo and
   unverified in the Москва test city, and are disabled/hidden when
-  `DOG_PLACES_DEMO_FIXTURES=false`. User-created suggestions and reviews are
-  fictional only in tests/live checks and are cleaned up there.
+  `DOG_PLACES_DEMO_FIXTURES=false`. User-created suggestions, reviews and
+  lost-pet reports are fictional only in tests/live checks and are cleaned up
+  there.
 - Slice-2 technical assumptions (not final product decisions): email/password
   with BCrypt, opaque 12-hour session stored as SHA-256 hash, only `ru` locale.
   Slice-4 storage uses an S3-compatible API locally via the legacy MinIO image
@@ -321,5 +391,5 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO
   production S3 provider remains open. See
   [docs/open-questions.md](docs/open-questions.md) for all open product
   decisions, including pilot city/district, photo/document policy, retention,
-  notification channels, moderation policy, anonymous access/rate limiting and
-  map provider.
+  notification channels, moderation policy, lost-pet expiry/notification rules,
+  anonymous access/rate limiting and map provider.

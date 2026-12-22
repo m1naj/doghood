@@ -64,4 +64,20 @@ public class ModerationController {
     ) {
         return moderation.rejectReview(id, moderator.userId());
     }
+
+    @PostMapping("/lost-pet-reports/{id}/approve")
+    public ModerationDecisionResponse approveLostPetReport(
+            @AuthenticationPrincipal AuthenticatedUser moderator,
+            @PathVariable UUID id
+    ) {
+        return moderation.approveLostPetReport(id, moderator.userId());
+    }
+
+    @PostMapping("/lost-pet-reports/{id}/reject")
+    public ModerationDecisionResponse rejectLostPetReport(
+            @AuthenticationPrincipal AuthenticatedUser moderator,
+            @PathVariable UUID id
+    ) {
+        return moderation.rejectLostPetReport(id, moderator.userId());
+    }
 }

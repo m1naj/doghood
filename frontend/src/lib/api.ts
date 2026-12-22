@@ -277,7 +277,71 @@ export type PlaceReviewInput = {
   text: string;
 };
 
-export type ModerationItemType = "PLACE_SUGGESTION" | "PLACE_REVIEW";
+export type ModerationItemType = "PLACE_SUGGESTION" | "PLACE_REVIEW" | "LOST_PET_REPORT";
+
+export type LostPetReportType = "LOST" | "FOUND";
+
+export type LostPetReportStatus =
+  | "NEEDS_REVIEW"
+  | "ACTIVE"
+  | "CLOSED"
+  | "REJECTED"
+  | "EXPIRED";
+
+export type LostPetDogPreview = {
+  name: string;
+  breed: string | null;
+  sex: DogSex;
+  photo: Attachment | null;
+};
+
+export type LostPetReport = {
+  id: string;
+  reportType: LostPetReportType;
+  status: LostPetReportStatus;
+  petName: string | null;
+  description: string;
+  approximateArea: string;
+  approxLat: number | null;
+  approxLon: number | null;
+  cityId: string;
+  cityName: string;
+  dog: LostPetDogPreview | null;
+  createdAt: string;
+  updatedAt: string;
+  publishedAt: string | null;
+  expiresAt: string | null;
+  closedAt: string | null;
+  moderatedAt: string | null;
+};
+
+export type LostPetReportPage = {
+  items: LostPetReport[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type LostPetReportInput = {
+  reportType: LostPetReportType;
+  dogId?: string;
+  petName?: string;
+  description: string;
+  approximateArea: string;
+  approxLat?: number;
+  approxLon?: number;
+};
+
+export type ModerationLostPet = {
+  reportId: string;
+  reportType: LostPetReportType;
+  petName: string | null;
+  description: string;
+  approximateArea: string;
+  approxLat: number | null;
+  approxLon: number | null;
+  cityName: string;
+};
 
 export type ModerationPlace = {
   placeId: string;
@@ -308,6 +372,7 @@ export type ModerationItem = {
   createdAt: string;
   place: ModerationPlace | null;
   review: ModerationReview | null;
+  lostPet: ModerationLostPet | null;
 };
 
 export type ModerationQueue = {
@@ -365,6 +430,8 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   review_already_exists: "Вы уже отправляли отзыв об этом месте",
   review_not_allowed: "Демо-места нельзя оценивать",
   moderation_conflict: "Решение уже принято. Обновите список.",
+  lost_pet_report_not_found: "Объявление не найдено",
+  report_not_active: "Объявление уже закрыто или срок действия истёк",
   timezone_unavailable:
     "Сначала укажите город в профиле — от него зависит часовой пояс напоминаний",
   unsupported_media_type: "Неподдерживаемый формат запроса",
@@ -723,6 +790,65 @@ export const api = {
   decideReview(token: string, reviewId: string, decision: "approve" | "reject") {
     return request<ModerationDecision>(
       `/api/v1/moderation/reviews/${reviewId}/${decision}`,
+      { method: "POST" },
+      token,
+    );
+  },
+
+  decideLostPetReport(
+    token: string,
+    reportId: string,
+    decision: "approve" | "reject",
+  ) {
+    return request<ModerationDecision>(
+      `/api/v1/moderation/lost-pet-reports/${reportId}/${decision}`,
+      { method: "POST" },
+      token,
+    );
+  },
+
+  createLostPetReport(token: string, input: LostPetReportInput) {
+    return request<LostPetReport>(
+      "/api/v1/lost-pet-reports",
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+      token,
+    );
+  },
+
+  getLostPetReports(
+    token: string,
+    params?: { type?: LostPetReportType; limit?: number; offset?: number },
+  ) {
+    const query = new URLSearchParams();
+    if (params?.type) query.set("type", params.type);
+    if (params?.limit !== undefined) query.set("limit", String(params.limit));
+    if (params?.offset !== undefined) query.set("offset", String(params.offset));
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request<LostPetReportPage>(
+      `/api/v1/lost-pet-reports${suffix}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  getMyLostPetReports(token: string) {
+    return request<LostPetReport[]>("/api/v1/lost-pet-reports/mine", { method: "GET" }, token);
+  },
+
+  getLostPetReport(token: string, reportId: string) {
+    return request<LostPetReport>(
+      `/api/v1/lost-pet-reports/${reportId}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  closeLostPetReport(token: string, reportId: string) {
+    return request<LostPetReport>(
+      `/api/v1/lost-pet-reports/${reportId}/close`,
       { method: "POST" },
       token,
     );
