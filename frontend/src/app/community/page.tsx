@@ -1,32 +1,410 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
+import { api, errorMessage, type CommunityPost } from "@/lib/api";
+import { useAuth } from "@/lib/auth-store";
+import {
+  COMMUNITY_AUTHOR_LABEL,
+  communityPostStatusBadgeClass,
+  communityPostStatusLabel,
+} from "@/lib/community-format";
+import { formatPlaceDate } from "@/lib/place-format";
+
+type LoadStatus = "idle" | "loading" | "ready" | "error";
+
+const PAGE_SIZE = 10;
 
 export default function CommunityPage() {
+  const { token, profile } = useAuth();
+  const needsOnboarding = Boolean(token && profile && (!profile.onboardingCompleted || !profile.city));
+  const canLoad = Boolean(token && !needsOnboarding && profile?.city);
+  const cityName = profile?.city?.name ?? "города";
+
+  const [feedItems, setFeedItems] = useState<CommunityPost[]>([]);
+  const [feedTotal, setFeedTotal] = useState(0);
+  const [feedFetched, setFeedFetched] = useState(0);
+  const [feedStatus, setFeedStatus] = useState<LoadStatus>(canLoad ? "loading" : "idle");
+  const [feedError, setFeedError] = useState<string | null>(null);
+  const [feedReloadKey, setFeedReloadKey] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+
+  const [mine, setMine] = useState<CommunityPost[]>([]);
+  const [mineStatus, setMineStatus] = useState<LoadStatus>(canLoad ? "loading" : "idle");
+  const [mineError, setMineError] = useState<string | null>(null);
+  const [mineReloadKey, setMineReloadKey] = useState(0);
+
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!token || !canLoad) return;
+
+    let cancelled = false;
+    api
+      .getCommunityPosts(token, { limit: PAGE_SIZE, offset: 0 })
+      .then((response) => {
+        if (cancelled) return;
+        setFeedItems(response.items);
+        setFeedTotal(response.total);
+        setFeedFetched(response.items.length);
+        setFeedStatus("ready");
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        setFeedError(errorMessage(cause));
+        setFeedStatus("error");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token, canLoad, feedReloadKey]);
+
+  useEffect(() => {
+    if (!token || !canLoad) return;
+
+    let cancelled = false;
+    api
+      .getMyCommunityPosts(token)
+      .then((items) => {
+        if (cancelled) return;
+        setMine(items);
+        setMineStatus("ready");
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        setMineError(errorMessage(cause));
+        setMineStatus("error");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token, canLoad, mineReloadKey]);
+
+  if (!token) {
+    return (
+      <Screen title="Сообщество" subtitle="Лента вашего города">
+        <StatePanel
+          kind="empty"
+          title="Нужно войти в аккаунт"
+          description="Лента сообщества доступна авторизованным пользователям Doghood."
+          action={{ href: "/login", label: "Войти" }}
+        />
+      </Screen>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <Screen title="Сообщество" subtitle="Лента вашего города">
+        <StatePanel kind="loading" title="Загружаем профиль" description="Подождите немного." />
+      </Screen>
+    );
+  }
+
+  if (needsOnboarding || !profile.city) {
+    return (
+      <Screen title="Сообщество" subtitle="Лента вашего города">
+        <StatePanel
+          kind="disabled"
+          title="Сначала выберите город"
+          description="Лента сообщества локальная: публикации показываются жителям города из вашего профиля."
+          action={{ href: "/onboarding", label: "Настроить профиль" }}
+        />
+      </Screen>
+    );
+  }
+
+  const authToken = token;
+
+  function retryFeed(): void {
+    setFeedStatus("loading");
+    setFeedError(null);
+    setLoadMoreError(null);
+    setFeedReloadKey((key) => key + 1);
+  }
+
+  function retryMine(): void {
+    setMineStatus("loading");
+    setMineError(null);
+    setMineReloadKey((key) => key + 1);
+  }
+
+  async function handleLoadMore(): Promise<void> {
+    setLoadingMore(true);
+    setLoadMoreError(null);
+    try {
+      const response = await api.getCommunityPosts(authToken, {
+        limit: PAGE_SIZE,
+        offset: feedFetched,
+      });
+      setFeedItems((previous) => [...previous, ...response.items]);
+      setFeedTotal(response.total);
+      setFeedFetched((previous) => previous + response.items.length);
+    } catch (cause) {
+      setLoadMoreError(errorMessage(cause));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  async function handleDelete(postId: string): Promise<void> {
+    setDeletingId(postId);
+    setNotice(null);
+    setActionErrors((previous) => {
+      const next = { ...previous };
+      delete next[postId];
+      return next;
+    });
+    try {
+      await api.deleteCommunityPost(authToken, postId);
+      setMine((previous) => previous.filter((item) => item.id !== postId));
+      setNotice("Публикация удалена.");
+
+      const wasInFeed = feedItems.some((item) => item.id === postId);
+      if (wasInFeed) {
+        const remaining = feedItems.filter((item) => item.id !== postId);
+        const nextTotal = Math.max(0, feedTotal - 1);
+        setFeedItems(remaining);
+        setFeedTotal(nextTotal);
+        if (remaining.length === 0 && nextTotal > 0) {
+          setFeedStatus("loading");
+          setFeedReloadKey((key) => key + 1);
+        }
+      }
+    } catch (cause) {
+      setActionErrors((previous) => ({ ...previous, [postId]: errorMessage(cause) }));
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   return (
-    <Screen title="Сообщество" subtitle="Локальные объявления и будущие события">
-      <div className="community-hub">
+    <Screen title="Сообщество" subtitle="Лента вашего города">
+      <div className="community-page">
+        <div className="place-toolbar">
+          <p className="form-hint">
+            Текстовые публикации жителей города <strong>{cityName}</strong> о жизни с собакой.
+            Пост появляется в ленте только после проверки модератором. Это не мессенджер:
+            личные сообщения, комментарии, реакции и вложения пока не входят в MVP.
+          </p>
+          <Link className="button button--primary" href="/community/new">
+            Написать пост
+          </Link>
+        </div>
+
         <section className="card community-entry" aria-labelledby="community-lost-pets-title">
           <div>
             <h2 className="section-title" id="community-lost-pets-title">
               Потеряшки
             </h2>
             <p className="form-hint">
-              Пропала или нашлась собака? Подайте объявление с приблизительной зоной — после
-              проверки модератором его увидят пользователи вашего города. Точное
-              местоположение не публикуется.
+              Пропала или нашлась собака? Объявления с приблизительной зоной живут на
+              отдельной доске вашего города.
             </p>
           </div>
-          <Link className="button button--primary" href="/lost-pets">
+          <Link className="button button--secondary" href="/lost-pets">
             Открыть доску объявлений
           </Link>
         </section>
 
-        <StatePanel
-          kind="empty"
-          title="Пока ничего нет"
-          description="Локальные прогулки, встречи или группы появятся здесь после выбора одного сценария сообщества. Выдуманных публикаций и активности нет."
-        />
+        {notice ? (
+          <p className="success-banner" role="status">
+            {notice}
+          </p>
+        ) : null}
+
+        <section className="card community-feed" aria-labelledby="community-feed-title">
+          <div>
+            <h2 className="section-title" id="community-feed-title">
+              Лента города {cityName}
+            </h2>
+            <p className="form-hint">
+              Опубликованные публикации жителей. В профиле пока нет отображаемого имени,
+              поэтому автор показан нейтральной подписью «{COMMUNITY_AUTHOR_LABEL}».
+            </p>
+          </div>
+
+          {feedStatus === "idle" || feedStatus === "loading" ? (
+            <StatePanel kind="loading" title="Загружаем ленту" description="Подождите немного." />
+          ) : null}
+
+          {feedStatus === "error" ? (
+            <>
+              <StatePanel
+                kind="error"
+                title="Не удалось загрузить ленту"
+                description={feedError ?? "Попробуйте ещё раз."}
+              />
+              <div className="section-actions">
+                <button type="button" className="button button--secondary" onClick={retryFeed}>
+                  Повторить
+                </button>
+              </div>
+            </>
+          ) : null}
+
+          {feedStatus === "ready" && feedItems.length === 0 ? (
+            <StatePanel
+              kind="empty"
+              title="В ленте пока нет публикаций"
+              description="Станьте первым: напишите пост о жизни с собакой в вашем городе — после проверки модератором он появится здесь."
+              action={{ href: "/community/new", label: "Написать первый пост" }}
+            />
+          ) : null}
+
+          {feedStatus === "ready" && feedItems.length > 0 ? (
+            <>
+              <p className="community-summary" role="status">
+                Опубликовано постов: {feedTotal}. Показано: {feedItems.length}.
+              </p>
+              <div className="post-list">
+                {feedItems.map((post) => (
+                  <article
+                    key={post.id}
+                    className="post-card card"
+                    aria-label={`Публикация в ленте города ${post.cityName}`}
+                  >
+                    <div className="post-card__header">
+                      <span className="badge badge--muted">{COMMUNITY_AUTHOR_LABEL}</span>
+                      <span className="post-card__date">
+                        {formatPlaceDate(post.publishedAt ?? post.createdAt)}
+                      </span>
+                    </div>
+                    <p className="post-card__body">{post.body}</p>
+                  </article>
+                ))}
+              </div>
+              {feedItems.length < feedTotal ? (
+                <div className="post-more">
+                  {loadMoreError ? (
+                    <p className="form-error" role="alert">
+                      {loadMoreError}
+                    </p>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="button button--secondary"
+                    onClick={handleLoadMore}
+                    disabled={loadingMore}
+                  >
+                    {loadingMore ? "Загружаем…" : "Показать ещё"}
+                  </button>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+        </section>
+
+        <section aria-labelledby="community-mine-title">
+          <div className="section-header">
+            <h2 className="section-title" id="community-mine-title">
+              Мои публикации
+            </h2>
+          </div>
+          <p className="form-hint community-mine-hint">
+            До одобрения модератором публикация видна только вам. Удалить можно любую свою
+            публикацию.
+          </p>
+
+          {mineStatus === "idle" || mineStatus === "loading" ? (
+            <StatePanel
+              kind="loading"
+              title="Загружаем ваши публикации"
+              description="Подождите немного."
+            />
+          ) : null}
+
+          {mineStatus === "error" ? (
+            <>
+              <StatePanel
+                kind="error"
+                title="Не удалось загрузить ваши публикации"
+                description={mineError ?? "Попробуйте ещё раз."}
+              />
+              <div className="section-actions">
+                <button type="button" className="button button--secondary" onClick={retryMine}>
+                  Повторить
+                </button>
+              </div>
+            </>
+          ) : null}
+
+          {mineStatus === "ready" && mine.length === 0 ? (
+            <StatePanel
+              kind="empty"
+              title="Вы ещё не писали в ленту"
+              description="Поделитесь новостями о жизни с собакой в вашем городе — публикация появится здесь после отправки на модерацию."
+              action={{ href: "/community/new", label: "Создать пост" }}
+            />
+          ) : null}
+
+          {mineStatus === "ready" && mine.length > 0 ? (
+            <div className="post-list">
+              {mine.map((post) => {
+                const actionError = actionErrors[post.id];
+                const deleting = deletingId === post.id;
+                return (
+                  <article
+                    key={post.id}
+                    className="post-card card post-card--mine"
+                    aria-label="Моя публикация в сообществе"
+                  >
+                    <div className="post-card__header">
+                      <span className={communityPostStatusBadgeClass(post.status)}>
+                        {communityPostStatusLabel(post.status)}
+                      </span>
+                      <span className="post-card__date">
+                        Отправлено {formatPlaceDate(post.createdAt)}
+                      </span>
+                    </div>
+                    <p className="post-card__body">{post.body}</p>
+
+                    {post.status === "NEEDS_REVIEW" ? (
+                      <p className="form-hint">
+                        Видно только вам, пока модератор не проверит публикацию.
+                      </p>
+                    ) : null}
+                    {post.status === "PUBLISHED" ? (
+                      <p className="form-hint">
+                        Опубликовано в ленте города {post.cityName}
+                        {post.publishedAt ? `, ${formatPlaceDate(post.publishedAt)}` : ""}.
+                      </p>
+                    ) : null}
+                    {post.status === "REJECTED" ? (
+                      <p className="form-hint">
+                        Публикация отклонена и не показывается другим пользователям.
+                      </p>
+                    ) : null}
+
+                    {actionError ? (
+                      <p className="form-error" role="alert">
+                        {actionError}
+                      </p>
+                    ) : null}
+
+                    <div className="post-card__actions">
+                      <button
+                        type="button"
+                        className="button button--secondary"
+                        onClick={() => handleDelete(post.id)}
+                        disabled={deletingId !== null}
+                      >
+                        {deleting ? "Удаляем…" : "Удалить публикацию"}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : null}
+        </section>
       </div>
     </Screen>
   );

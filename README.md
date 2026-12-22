@@ -8,7 +8,8 @@ with attachments, and reminders), slice 5 (places directory with categories,
 attributes, filters and PostGIS nearby search), slice 6 (Russian city
 directory with profile search and city change, place suggestions, reviews and
 the moderation queue) and slice 7 (lost/found pet reports with approximate
-zones, expiry, status and moderation)**. See
+zones, expiry, status and moderation), and slice 8 (city-local community feed:
+text posts with pre-moderation, own-post statuses and deletion)**. See
 `Doghood_Full_TZ_Superapp_2026.docx`
 (source of truth) and `Doghood_OpenCode_Master_Prompt_2026.md` (working rules).
 Product decisions that are not made yet are listed in
@@ -86,7 +87,7 @@ default for how many days an approved lost-pet report stays active.
 | POST | `/api/v1/places/{id}/reviews` | yes | Submit a review for a published non-demo place (goes to moderation) |
 | GET | `/api/v1/places/{id}/reviews?limit=&offset=` | yes | Public list of published reviews with average rating |
 | GET | `/api/v1/places/{id}/reviews/me` | yes | Current owner's own review (any moderation status) or `404 review_not_found` |
-| GET | `/api/v1/moderation/queue?type=&limit=&offset=` | moderator/admin | Pending place suggestions, reviews and lost-pet reports, oldest first |
+| GET | `/api/v1/moderation/queue?type=&limit=&offset=` | moderator/admin | Pending place suggestions, reviews, lost-pet reports and community posts, oldest first |
 | POST | `/api/v1/moderation/place-suggestions/{id}/approve` | moderator/admin | Publish the suggested card as `MODERATOR_VERIFIED` with the current date |
 | POST | `/api/v1/moderation/place-suggestions/{id}/reject` | moderator/admin | Reject the suggestion; the card stays hidden |
 | POST | `/api/v1/moderation/reviews/{id}/approve` | moderator/admin | Publish a pending review |
@@ -98,6 +99,12 @@ default for how many days an approved lost-pet report stays active.
 | POST | `/api/v1/lost-pet-reports/{id}/close` | yes | Author closes an active report (resolved/owner found) |
 | POST | `/api/v1/moderation/lost-pet-reports/{id}/approve` | moderator/admin | Publish the report as `ACTIVE` with `publishedAt`/`expiresAt` |
 | POST | `/api/v1/moderation/lost-pet-reports/{id}/reject` | moderator/admin | Reject the report; it stays hidden |
+| POST | `/api/v1/community/posts` | yes | Create a text post in the owner's city feed (goes to moderation) |
+| GET | `/api/v1/community/posts?limit=&offset=` | yes | Published posts of the caller's profile city, newest publication first |
+| GET | `/api/v1/community/posts/mine` | yes | Caller's own posts with statuses (`NEEDS_REVIEW`/`PUBLISHED`/`REJECTED`) |
+| DELETE | `/api/v1/community/posts/{id}` | yes | Author deletes own post (any status); others get the same 404 |
+| POST | `/api/v1/moderation/community-posts/{id}/approve` | moderator/admin | Publish a pending community post |
+| POST | `/api/v1/moderation/community-posts/{id}/reject` | moderator/admin | Reject a pending community post |
 
 Example:
 
@@ -241,10 +248,10 @@ the product auth decision is made.
   (local/dev: SQL update) — there is no self-elevation or role-management API
   yet. `/api/v1/moderation/**` requires `MODERATOR` or `ADMIN` on the server
   (401 anonymous, 403 for regular users). The queue merges pending suggestions,
-  reviews and lost-pet reports oldest first, supports
-  `type=PLACE_SUGGESTION|PLACE_REVIEW|LOST_PET_REPORT`, `limit` (1..50, default
-  20) and `offset` (0..10000); invalid values return `400 invalid_filter`.
-  Responses contain no author/submitter identity or email.
+  reviews, lost-pet reports and community posts oldest first, supports
+  `type=PLACE_SUGGESTION|PLACE_REVIEW|LOST_PET_REPORT|COMMUNITY_POST`, `limit`
+  (1..50, default 20) and `offset` (0..10000); invalid values return
+  `400 invalid_filter`. Responses contain no author/submitter identity or email.
 - Approving a suggestion marks the suggestion `APPROVED` and the place
   `MODERATOR_VERIFIED` with `lastVerifiedAt=now`; rejecting marks both `REJECTED`
   and the card stays hidden. Repeating a decision returns `409
@@ -325,6 +332,44 @@ the product auth decision is made.
   tooling and rate limiting. Expiry duration/renewal and notification policy
   remain open questions (#12, #14, #17).
 
+### Community feed (chosen MVP social scenario)
+
+- **Chosen scenario (#3):** local groups/feed. Slice 8 implements it as one
+  city-local text feed (the profile city acts as the local community); separate
+  group entities/joining, comments, reactions, media attachments, messaging and
+  author display names are not part of this MVP slice.
+- `POST /api/v1/community/posts` requires a completed profile city
+  (`400 profile_city_required`), trims `body` and validates 10–2000 characters
+  (`400 validation_error`), and stores the post with status `NEEDS_REVIEW` in the
+  author's city. Pending posts are hidden from the feed but visible in the
+  author's own list. Responses never include the author id or email.
+- `GET /api/v1/community/posts?limit=&offset=` returns only `PUBLISHED` posts of
+  the caller's profile city, newest publication first (`publishedAt DESC, id
+  DESC`); `limit` defaults to 20 (1..50), `offset` is 0..10000, invalid paging
+  returns `400 invalid_filter`. `GET .../mine` returns the caller's own posts
+  with any status and no pagination. There is no single-post endpoint and no
+  editing.
+- `DELETE /api/v1/community/posts/{id}` is author-only and works for any status;
+  a missing post, another author's post and an already deleted post all return
+  the same `404 post_not_found`. Deletion also removes the post from the active
+  feed and from the moderation queue (a moderator decision afterwards returns
+  `404 post_not_found`).
+- **Moderation:** the shared queue accepts `type=COMMUNITY_POST`; items expose
+  `communityPost {postId, body, cityName}` and no author identity. Approval sets
+  `PUBLISHED` with `publishedAt=moderatedAt=now`; rejection sets `REJECTED`.
+  Repeating a decision returns `409 moderation_conflict`. Actions are appended to
+  `moderation_actions` as `COMMUNITY_POST_PUBLISHED`/`COMMUNITY_POST_REJECTED`.
+- **Frontend:** `/community` is now the city feed with load-more, loading/error/
+  empty states, “Мои публикации” with statuses and delete, plus the “Потеряшки”
+  entry; `/community/new` is the text-post form with validation, server-error
+  retry and a moderation-pending success state. `/moderation` includes community
+  posts in the type filter and a post card with approve/reject actions.
+- **Not in this slice:** separate groups/join flows, comments, reactions,
+  media/uploads, private messages, post editing, author display names/avatars,
+  reports, blocking, abuse rate limits and notifications (#4, #12, #14, #18).
+  Until display names exist, posts use the neutral label “Пользователь Doghood”
+  and never reveal email addresses.
+
 ## Checks
 
 ```bash
@@ -358,15 +403,17 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO
   attachments, reminders with recurrence/history, places directory with PostGIS
   nearby search, filters, detail cards and gated demo fixtures, place
   suggestions, moderated reviews with averages, the moderation queue with an
-  audit trail, and lost/found pet reports with approximate zones, expiry,
-  author close and moderation.
+  audit trail, lost/found pet reports with approximate zones, expiry, author
+  close and moderation, and the city-local text community feed with
+  pre-moderation, own-post statuses and author deletion.
 - Frontend flows: mobile-first auth/onboarding with city search, dog CRUD, dog
   profile tabs for photo/visibility, health journal, reminders, home nearest
   reminders, places search on `/map`, place detail on `/places/{id}` with
   reviews, place suggestion form on `/places/suggest`, profile city change,
   the lost-pet board and creation form on `/lost-pets` and `/lost-pets/new`,
-  and the moderator queue on `/moderation`. All pages cover loading, empty,
-  error, success and disabled states.
+  the city feed on `/community` with `/community/new` post form, and the
+  moderator queue on `/moderation`. All pages cover loading, empty, error,
+  success and disabled states.
 - Household access is not implemented: dog profiles, health records and
   reminders are visible only to their owner. Another owner receives the same
   `404 dog_not_found` as for a missing dog, which prevents IDOR and pet-id
@@ -375,15 +422,16 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO
   documents, EXIF stripping, account deletion/export, notification delivery and
   preferences (including local lost-pet notifications), household sharing, place
   photos/comments, lost-pet photos for found/no-profile dogs, editing/renewing
-  lost-pet reports, generic reports (`POST /api/v1/reports`), social flow,
-  billing, rate limiting and role-management UI.
+  lost-pet reports, community post media/comments/groups/reactions, generic
+  reports (`POST /api/v1/reports`) and blocking/abuse rate limits, author
+  display names/avatars, billing and role-management UI.
 - No real places, clinics, reviews, ratings, opening hours or real-user activity
   are seeded. The city directory is real reference data (see attribution above);
   the five demo places are explicitly `demo=true`, labelled as demo and
   unverified in the Москва test city, and are disabled/hidden when
-  `DOG_PLACES_DEMO_FIXTURES=false`. User-created suggestions, reviews and
-  lost-pet reports are fictional only in tests/live checks and are cleaned up
-  there.
+  `DOG_PLACES_DEMO_FIXTURES=false`. User-created suggestions, reviews,
+  lost-pet reports and community posts are fictional only in tests/live checks
+  and are cleaned up there.
 - Slice-2 technical assumptions (not final product decisions): email/password
   with BCrypt, opaque 12-hour session stored as SHA-256 hash, only `ru` locale.
   Slice-4 storage uses an S3-compatible API locally via the legacy MinIO image
@@ -392,4 +440,4 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO
   [docs/open-questions.md](docs/open-questions.md) for all open product
   decisions, including pilot city/district, photo/document policy, retention,
   notification channels, moderation policy, lost-pet expiry/notification rules,
-  anonymous access/rate limiting and map provider.
+  community abuse controls, anonymous access/rate limiting and map provider.

@@ -1,7 +1,10 @@
 package com.doghood.moderation.service;
 
+import com.doghood.community.service.CommunityPostModerationItem;
+import com.doghood.community.service.CommunityPostService;
 import com.doghood.lostpets.service.LostPetModerationItem;
 import com.doghood.lostpets.service.LostPetReportService;
+import com.doghood.moderation.api.dto.ModerationCommunityPostView;
 import com.doghood.moderation.api.dto.ModerationDecisionResponse;
 import com.doghood.moderation.api.dto.ModerationItemResponse;
 import com.doghood.moderation.api.dto.ModerationLostPetView;
@@ -42,6 +45,7 @@ public class ModerationService {
     private final PlaceSuggestionService placeSuggestions;
     private final ReviewService reviews;
     private final LostPetReportService lostPetReports;
+    private final CommunityPostService communityPosts;
     private final PlaceService places;
 
     public ModerationService(
@@ -50,6 +54,7 @@ public class ModerationService {
             PlaceSuggestionService placeSuggestions,
             ReviewService reviews,
             LostPetReportService lostPetReports,
+            CommunityPostService communityPosts,
             PlaceService places
     ) {
         this.queue = queue;
@@ -57,6 +62,7 @@ public class ModerationService {
         this.placeSuggestions = placeSuggestions;
         this.reviews = reviews;
         this.lostPetReports = lostPetReports;
+        this.communityPosts = communityPosts;
         this.places = places;
     }
 
@@ -84,6 +90,10 @@ public class ModerationService {
                 .filter(ref -> ref.type() == ModerationTargetType.LOST_PET_REPORT)
                 .map(QueueRef::id)
                 .toList();
+        List<UUID> communityPostIds = refs.stream()
+                .filter(ref -> ref.type() == ModerationTargetType.COMMUNITY_POST)
+                .map(QueueRef::id)
+                .toList();
 
         Map<UUID, PlaceSuggestionModerationItem> suggestionDetails =
                 placeSuggestions.getModerationItems(suggestionIds);
@@ -92,79 +102,108 @@ public class ModerationService {
                 reviewDetails.values().stream().map(ReviewModerationItem::placeId).distinct().toList());
         Map<UUID, LostPetModerationItem> lostPetDetails =
                 lostPetReports.getModerationItems(lostPetIds);
+        Map<UUID, CommunityPostModerationItem> communityPostDetails =
+                communityPosts.getModerationItems(communityPostIds);
 
         List<ModerationItemResponse> items = new ArrayList<>();
         for (QueueRef ref : refs) {
-            if (ref.type() == ModerationTargetType.PLACE_SUGGESTION) {
-                PlaceSuggestionModerationItem suggestion = suggestionDetails.get(ref.id());
-                if (suggestion == null) {
-                    continue;
+            switch (ref.type()) {
+                case PLACE_SUGGESTION -> {
+                    PlaceSuggestionModerationItem suggestion = suggestionDetails.get(ref.id());
+                    if (suggestion == null) {
+                        continue;
+                    }
+                    ModerationPlaceView placeView = new ModerationPlaceView(
+                            suggestion.placeId(),
+                            suggestion.category(),
+                            suggestion.name(),
+                            suggestion.address(),
+                            suggestion.lat(),
+                            suggestion.lon(),
+                            suggestion.description(),
+                            suggestion.visitingRules(),
+                            suggestion.phone(),
+                            suggestion.website(),
+                            suggestion.openingHours()
+                    );
+                    items.add(new ModerationItemResponse(
+                            ModerationTargetType.PLACE_SUGGESTION,
+                            suggestion.suggestionId(),
+                            suggestion.createdAt(),
+                            placeView,
+                            null,
+                            null,
+                            null
+                    ));
                 }
-                ModerationPlaceView placeView = new ModerationPlaceView(
-                        suggestion.placeId(),
-                        suggestion.category(),
-                        suggestion.name(),
-                        suggestion.address(),
-                        suggestion.lat(),
-                        suggestion.lon(),
-                        suggestion.description(),
-                        suggestion.visitingRules(),
-                        suggestion.phone(),
-                        suggestion.website(),
-                        suggestion.openingHours()
-                );
-                items.add(new ModerationItemResponse(
-                        ModerationTargetType.PLACE_SUGGESTION,
-                        suggestion.suggestionId(),
-                        suggestion.createdAt(),
-                        placeView,
-                        null,
-                        null
-                ));
-            } else if (ref.type() == ModerationTargetType.PLACE_REVIEW) {
-                ReviewModerationItem review = reviewDetails.get(ref.id());
-                if (review == null) {
-                    continue;
+                case PLACE_REVIEW -> {
+                    ReviewModerationItem review = reviewDetails.get(ref.id());
+                    if (review == null) {
+                        continue;
+                    }
+                    ModerationReviewView reviewView = new ModerationReviewView(
+                            review.id(),
+                            review.placeId(),
+                            placeNames.getOrDefault(review.placeId(), "Место"),
+                            review.rating(),
+                            review.text(),
+                            review.createdAt()
+                    );
+                    items.add(new ModerationItemResponse(
+                            ModerationTargetType.PLACE_REVIEW,
+                            review.id(),
+                            review.createdAt(),
+                            null,
+                            reviewView,
+                            null,
+                            null
+                    ));
                 }
-                ModerationReviewView reviewView = new ModerationReviewView(
-                        review.id(),
-                        review.placeId(),
-                        placeNames.getOrDefault(review.placeId(), "Место"),
-                        review.rating(),
-                        review.text(),
-                        review.createdAt()
-                );
-                items.add(new ModerationItemResponse(
-                        ModerationTargetType.PLACE_REVIEW,
-                        review.id(),
-                        review.createdAt(),
-                        null,
-                        reviewView,
-                        null
-                ));
-            } else {
-                LostPetModerationItem report = lostPetDetails.get(ref.id());
-                if (report == null) {
-                    continue;
+                case LOST_PET_REPORT -> {
+                    LostPetModerationItem report = lostPetDetails.get(ref.id());
+                    if (report == null) {
+                        continue;
+                    }
+                    ModerationLostPetView lostPetView = new ModerationLostPetView(
+                            report.id(),
+                            report.reportType(),
+                            report.petName(),
+                            report.description(),
+                            report.approximateArea(),
+                            report.approxLat(),
+                            report.approxLon(),
+                            report.cityName()
+                    );
+                    items.add(new ModerationItemResponse(
+                            ModerationTargetType.LOST_PET_REPORT,
+                            report.id(),
+                            report.createdAt(),
+                            null,
+                            null,
+                            lostPetView,
+                            null
+                    ));
                 }
-                ModerationLostPetView lostPetView = new ModerationLostPetView(
-                        report.id(),
-                        report.reportType(),
-                        report.petName(),
-                        report.description(),
-                        report.approximateArea(),
-                        report.approxLat(),
-                        report.approxLon(),
-                        report.cityName()
-                );
-                items.add(new ModerationItemResponse(
-                        ModerationTargetType.LOST_PET_REPORT,
-                        report.id(),
-                        report.createdAt(),
-                        null,
-                        null,
-                        lostPetView
-                ));
+                case COMMUNITY_POST -> {
+                    CommunityPostModerationItem post = communityPostDetails.get(ref.id());
+                    if (post == null) {
+                        continue;
+                    }
+                    ModerationCommunityPostView postView = new ModerationCommunityPostView(
+                            post.id(),
+                            post.body(),
+                            post.cityName()
+                    );
+                    items.add(new ModerationItemResponse(
+                            ModerationTargetType.COMMUNITY_POST,
+                            post.id(),
+                            post.createdAt(),
+                            null,
+                            null,
+                            null,
+                            postView
+                    ));
+                }
             }
         }
         return new ModerationQueueResponse(items, total, limit, offset);
@@ -222,6 +261,24 @@ public class ModerationService {
                 ModerationTargetType.LOST_PET_REPORT, reportId, at);
         return new ModerationDecisionResponse(
                 ModerationTargetType.LOST_PET_REPORT, reportId, "REJECTED", at);
+    }
+
+    @Transactional
+    public ModerationDecisionResponse approveCommunityPost(UUID postId, UUID moderatorId) {
+        Instant at = communityPosts.publish(postId, moderatorId);
+        record(moderatorId, ModerationActionType.COMMUNITY_POST_PUBLISHED,
+                ModerationTargetType.COMMUNITY_POST, postId, at);
+        return new ModerationDecisionResponse(
+                ModerationTargetType.COMMUNITY_POST, postId, "PUBLISHED", at);
+    }
+
+    @Transactional
+    public ModerationDecisionResponse rejectCommunityPost(UUID postId, UUID moderatorId) {
+        Instant at = communityPosts.reject(postId, moderatorId);
+        record(moderatorId, ModerationActionType.COMMUNITY_POST_REJECTED,
+                ModerationTargetType.COMMUNITY_POST, postId, at);
+        return new ModerationDecisionResponse(
+                ModerationTargetType.COMMUNITY_POST, postId, "REJECTED", at);
     }
 
     private void record(

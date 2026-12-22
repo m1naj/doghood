@@ -11,6 +11,7 @@ public record ModerationItemResponse(
         Instant createdAt,
         ModerationPlaceView place,
         ModerationReviewView review,
-        ModerationLostPetView lostPet
+        ModerationLostPetView lostPet,
+        ModerationCommunityPostView communityPost
 ) {
 }

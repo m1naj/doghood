@@ -277,7 +277,42 @@ export type PlaceReviewInput = {
   text: string;
 };
 
-export type ModerationItemType = "PLACE_SUGGESTION" | "PLACE_REVIEW" | "LOST_PET_REPORT";
+export type ModerationItemType =
+  | "PLACE_SUGGESTION"
+  | "PLACE_REVIEW"
+  | "LOST_PET_REPORT"
+  | "COMMUNITY_POST";
+
+export type CommunityPostStatus = "NEEDS_REVIEW" | "PUBLISHED" | "REJECTED";
+
+export type CommunityPost = {
+  id: string;
+  body: string;
+  cityId: string;
+  cityName: string;
+  status: CommunityPostStatus;
+  createdAt: string;
+  updatedAt: string;
+  publishedAt: string | null;
+  moderatedAt: string | null;
+};
+
+export type CommunityPostPage = {
+  items: CommunityPost[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type CommunityPostInput = {
+  body: string;
+};
+
+export type ModerationCommunityPost = {
+  postId: string;
+  body: string;
+  cityName: string;
+};
 
 export type LostPetReportType = "LOST" | "FOUND";
 
@@ -373,6 +408,7 @@ export type ModerationItem = {
   place: ModerationPlace | null;
   review: ModerationReview | null;
   lostPet: ModerationLostPet | null;
+  communityPost: ModerationCommunityPost | null;
 };
 
 export type ModerationQueue = {
@@ -432,6 +468,7 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   moderation_conflict: "Решение уже принято. Обновите список.",
   lost_pet_report_not_found: "Объявление не найдено",
   report_not_active: "Объявление уже закрыто или срок действия истёк",
+  post_not_found: "Публикация не найдена",
   timezone_unavailable:
     "Сначала укажите город в профиле — от него зависит часовой пояс напоминаний",
   unsupported_media_type: "Неподдерживаемый формат запроса",
@@ -852,5 +889,48 @@ export const api = {
       { method: "POST" },
       token,
     );
+  },
+
+  decideCommunityPost(
+    token: string,
+    postId: string,
+    decision: "approve" | "reject",
+  ) {
+    return request<ModerationDecision>(
+      `/api/v1/moderation/community-posts/${postId}/${decision}`,
+      { method: "POST" },
+      token,
+    );
+  },
+
+  createCommunityPost(token: string, input: CommunityPostInput) {
+    return request<CommunityPost>(
+      "/api/v1/community/posts",
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+      token,
+    );
+  },
+
+  getCommunityPosts(token: string, params?: { limit?: number; offset?: number }) {
+    const query = new URLSearchParams();
+    if (params?.limit !== undefined) query.set("limit", String(params.limit));
+    if (params?.offset !== undefined) query.set("offset", String(params.offset));
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request<CommunityPostPage>(
+      `/api/v1/community/posts${suffix}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  getMyCommunityPosts(token: string) {
+    return request<CommunityPost[]>("/api/v1/community/posts/mine", { method: "GET" }, token);
+  },
+
+  deleteCommunityPost(token: string, postId: string) {
+    return request<void>(`/api/v1/community/posts/${postId}`, { method: "DELETE" }, token);
   },
 };

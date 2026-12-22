@@ -1,0 +1,243 @@
+package com.doghood.community.service;
+
+import com.doghood.common.security.AuthenticatedUser;
+import com.doghood.community.api.dto.CommunityPostPageResponse;
+import com.doghood.community.api.dto.CommunityPostRequest;
+import com.doghood.community.api.dto.CommunityPostResponse;
+import com.doghood.community.api.exception.CommunityPostConflictException;
+import com.doghood.community.api.exception.CommunityPostContextException;
+import com.doghood.community.api.exception.CommunityPostNotFoundException;
+import com.doghood.community.api.exception.CommunityPostValidationException;
+import com.doghood.community.api.exception.InvalidCommunityFilterException;
+import com.doghood.community.domain.CommunityPost;
+import com.doghood.community.domain.CommunityPostStatus;
+import com.doghood.community.repo.CommunityPostRepository;
+import com.doghood.identity.domain.City;
+import com.doghood.identity.repo.CityRepository;
+import com.doghood.owner.domain.OwnerProfile;
+import com.doghood.owner.repo.OwnerProfileRepository;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@Service
+public class CommunityPostService {
+
+    public static final int DEFAULT_LIMIT = 20;
+    public static final int MAX_LIMIT = 50;
+    private static final int MAX_OFFSET = 10_000;
+
+    private final CommunityPostRepository posts;
+    private final OwnerProfileRepository profiles;
+    private final CityRepository cities;
+
+    public CommunityPostService(
+            CommunityPostRepository posts,
+            OwnerProfileRepository profiles,
+            CityRepository cities
+    ) {
+        this.posts = posts;
+        this.profiles = profiles;
+        this.cities = cities;
+    }
+
+    @Transactional
+    public CommunityPostResponse create(AuthenticatedUser author, CommunityPostRequest request) {
+        City city = requireCity(author.userId());
+        String body = normalizedBody(request.body());
+        Instant now = Instant.now();
+        CommunityPost post = new CommunityPost(
+                UUID.randomUUID(),
+                author.userId(),
+                city.getId(),
+                body,
+                now
+        );
+        posts.save(post);
+        return toResponses(List.of(post), Map.of(city.getId(), city.getName())).get(0);
+    }
+
+    /**
+     * Published posts of the viewer's profile city, newest publication first.
+     */
+    @Transactional(readOnly = true)
+    public CommunityPostPageResponse feed(
+            AuthenticatedUser viewer,
+            String limitRaw,
+            String offsetRaw
+    ) {
+        City city = requireCity(viewer.userId());
+        int limit = parseLimit(limitRaw);
+        int offset = parseOffset(offsetRaw);
+
+        Pageable window = PageRequest.of(
+                0,
+                offset + limit,
+                Sort.by(Sort.Order.desc("publishedAt"), Sort.Order.desc("id"))
+        );
+        List<CommunityPost> rows = posts.findByCityIdAndStatus(
+                city.getId(), CommunityPostStatus.PUBLISHED, window);
+        long total = posts.countByCityIdAndStatus(city.getId(), CommunityPostStatus.PUBLISHED);
+        List<CommunityPost> page = rows.stream().skip(offset).limit(limit).toList();
+        return new CommunityPostPageResponse(
+                toResponses(page, Map.of(city.getId(), city.getName())),
+                total,
+                limit,
+                offset
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<CommunityPostResponse> listMine(AuthenticatedUser author) {
+        List<CommunityPost> mine = posts.findAllByAuthorIdOrderByCreatedAtDescIdDesc(author.userId());
+        if (mine.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> cityIds = mine.stream().map(CommunityPost::getCityId).distinct().toList();
+        Map<UUID, String> cityNames = new HashMap<>();
+        for (City city : cities.findAllById(cityIds)) {
+            cityNames.put(city.getId(), city.getName());
+        }
+        return toResponses(mine, cityNames);
+    }
+
+    /**
+     * Deleting is author-only. A missing post and someone else's post are
+     * indistinguishable (404).
+     */
+    @Transactional
+    public void delete(AuthenticatedUser author, UUID postId) {
+        CommunityPost post = posts.findById(postId)
+                .filter(candidate -> candidate.getAuthorId().equals(author.userId()))
+                .orElseThrow(CommunityPostNotFoundException::new);
+        posts.delete(post);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<UUID, CommunityPostModerationItem> getModerationItems(Collection<UUID> postIds) {
+        if (postIds.isEmpty()) {
+            return Map.of();
+        }
+        List<CommunityPost> found = posts.findAllById(postIds);
+        if (found.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> cityIds = found.stream().map(CommunityPost::getCityId).distinct().toList();
+        Map<UUID, String> cityNames = new HashMap<>();
+        for (City city : cities.findAllById(cityIds)) {
+            cityNames.put(city.getId(), city.getName());
+        }
+        Map<UUID, CommunityPostModerationItem> result = new HashMap<>();
+        for (CommunityPost post : found) {
+            result.put(post.getId(), new CommunityPostModerationItem(
+                    post.getId(),
+                    post.getBody(),
+                    cityNames.getOrDefault(post.getCityId(), "Город не указан"),
+                    post.getCreatedAt()
+            ));
+        }
+        return result;
+    }
+
+    @Transactional
+    public Instant publish(UUID postId, UUID moderatorId) {
+        CommunityPost post = requirePendingForModeration(postId);
+        Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        post.publish(moderatorId, at);
+        return at;
+    }
+
+    @Transactional
+    public Instant reject(UUID postId, UUID moderatorId) {
+        CommunityPost post = requirePendingForModeration(postId);
+        Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        post.reject(moderatorId, at);
+        return at;
+    }
+
+    private CommunityPost requirePendingForModeration(UUID postId) {
+        CommunityPost post = posts.findForUpdate(postId)
+                .orElseThrow(CommunityPostNotFoundException::new);
+        if (post.getStatus() != CommunityPostStatus.NEEDS_REVIEW) {
+            throw new CommunityPostConflictException();
+        }
+        return post;
+    }
+
+    private City requireCity(UUID userId) {
+        return profiles.findByUserId(userId)
+                .filter(OwnerProfile::isOnboardingCompleted)
+                .map(OwnerProfile::getCity)
+                .orElseThrow(CommunityPostContextException::new);
+    }
+
+    private static List<CommunityPostResponse> toResponses(
+            List<CommunityPost> rows,
+            Map<UUID, String> cityNames
+    ) {
+        List<CommunityPostResponse> result = new ArrayList<>(rows.size());
+        for (CommunityPost post : rows) {
+            result.add(new CommunityPostResponse(
+                    post.getId(),
+                    post.getBody(),
+                    post.getCityId(),
+                    cityNames.getOrDefault(post.getCityId(), "Город не указан"),
+                    post.getStatus(),
+                    post.getCreatedAt(),
+                    post.getUpdatedAt(),
+                    post.getPublishedAt(),
+                    post.getModeratedAt()
+            ));
+        }
+        return result;
+    }
+
+    private static String normalizedBody(String raw) {
+        String body = raw == null ? "" : raw.trim();
+        if (body.length() < 10 || body.length() > 2000) {
+            throw new CommunityPostValidationException();
+        }
+        return body;
+    }
+
+    private static int parseLimit(String raw) {
+        if (raw == null) {
+            return DEFAULT_LIMIT;
+        }
+        try {
+            int value = Integer.parseInt(raw.trim());
+            if (value < 1 || value > MAX_LIMIT) {
+                throw new InvalidCommunityFilterException();
+            }
+            return value;
+        } catch (NumberFormatException exception) {
+            throw new InvalidCommunityFilterException();
+        }
+    }
+
+    private static int parseOffset(String raw) {
+        if (raw == null) {
+            return 0;
+        }
+        try {
+            int value = Integer.parseInt(raw.trim());
+            if (value < 0 || value > MAX_OFFSET) {
+                throw new InvalidCommunityFilterException();
+            }
+            return value;
+        } catch (NumberFormatException exception) {
+            throw new InvalidCommunityFilterException();
+        }
+    }
+}

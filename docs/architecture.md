@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for slice 7)
+# Architecture (ADR-0001, accepted for slice 0; updated for slice 8)
 
 ## Shape
 
@@ -38,10 +38,10 @@ Implemented:
   published reviews with average rating, and the author's own review endpoint.
   It checks place visibility through `PlaceService.getReviewTarget` instead of
   reading place repositories. Demo places cannot be reviewed.
-- `moderation` — unified oldest-first queue over pending suggestions, reviews and
-  lost-pet reports (native SQL union with stable paging), approve/reject
-  decisions that call the owning services in one transaction, and an
-  append-only `moderation_actions` audit table (moderator id, action code,
+- `moderation` — unified oldest-first queue over pending suggestions, reviews,
+  lost-pet reports and community posts (native SQL union with stable paging),
+  approve/reject decisions that call the owning services in one transaction, and
+  an append-only `moderation_actions` audit table (moderator id, action code,
   target type/id, timestamp). Queue and decision endpoints are restricted to
   `MODERATOR`/`ADMIN` in Spring Security; there is no self-elevation or
   role-management API yet.
@@ -55,6 +55,15 @@ Implemented:
   reports of the caller's city; authors can close active reports. Responses
   never expose the author identity or exact coordinates. Delete of a linked dog
   sets `dog_id` to null while keeping the stored `petName` snapshot.
+- `community` — chosen MVP social scenario (#3): one city-local text feed
+  (`CommunityPost`, `V9__community_posts.sql`). Posts are trimmed 10–2000 chars,
+  bound to the author's profile city, created `NEEDS_REVIEW` and pre-moderated
+  (`PUBLISHED`/`REJECTED`); the feed returns only published posts of the
+  caller's city, newest publication first. Authors can delete their own posts
+  in any status (missing/foreign posts return the same 404). Responses contain
+  no author id, email or display name (owner profiles have no display name
+  yet). Separate groups, comments, reactions, media and messaging are not
+  implemented.
 
 Cross-module access goes through ports/services and checks ownership on the
 server:
@@ -71,13 +80,17 @@ server:
   and its search SQL; it reads cities for the demo seeder and the owner profile
   repository for the suggestion's city (same pattern as reminders).
 - `reviews` depends on `PlaceService.getReviewTarget`; `moderation` depends on
-  `PlaceSuggestionService`, `ReviewService`, `LostPetReportService` and
-  `PlaceService.getPlaceNames` and owns the audit repository. The moderation
-  queue response contains no submitter or author identity.
+  `PlaceSuggestionService`, `ReviewService`, `LostPetReportService`,
+  `CommunityPostService` and `PlaceService.getPlaceNames` and owns the audit
+  repository. The moderation queue response contains no submitter or author
+  identity.
 - `lostpets` depends on `OwnerProfileRepository` (author's city), `CityRepository`
   (city names), `DogAccessService` (ownership check and report previews) and
   `DogPhotoGateway` (5-minute signed photo for the explicitly linked dog); it
   does not read dog or attachment repositories directly.
+- `community` depends on `OwnerProfileRepository` (author's city) and
+  `CityRepository` (city names); it owns posts and their moderation state and
+  has no direct dependency on places, pets or attachments.
 - `identity` city rows carry optional `center_lat`/`center_lon`; the Москва test
   city center is a search fallback anchor, not a pilot-city decision. Owners can
   change city later via `PATCH /api/v1/me/city`; existing reminders keep the time
@@ -88,11 +101,12 @@ server:
 
 Planned, not yet implemented: `household` sharing, place photos/comments,
 lost-pet report photos for found/no-profile dogs and notifications about new
-reports, generic reports (`POST /api/v1/reports`), role-management/admin UI,
-`community`, `walk-events`, `services`, `notifications`. `billing` is later only.
-The domain model will not depend on a map vendor. Future household sharing must
-extend the same server-side access checks instead of adding client-side
-visibility rules.
+reports, community groups/comments/reactions/media/author display names,
+generic reports (`POST /api/v1/reports`) and abuse rate limits,
+role-management/admin UI, `walk-events`, `services`, `notifications`.
+`billing` is later only. The domain model will not depend on a map vendor.
+Future household sharing must extend the same server-side access checks instead
+of adding client-side visibility rules.
 
 ## Technology decisions
 
@@ -146,6 +160,14 @@ visibility rules.
   birth date, health records and owner contacts stay private. Lost-pet reports
   are created hidden and require moderator approval; email/push "local
   notifications" about new reports are not implemented (open questions #12/#17).
+- The community feed is authenticated-only and city-local. Posts are pre-moderated
+  before appearing in the city feed; pending and rejected posts are visible only
+  to their author's own list. Post responses and moderation queue items expose no
+  author id, email or display name; the UI uses the neutral label “Пользователь
+  Doghood”. Posts are plain text (no HTML, media, comments or reactions rendered),
+  and only the author can delete a post (foreign and missing posts are
+  indistinguishable). Abuse reports, blocking, rate limits, media/comments
+  moderation and author profiles remain open (#4, #14, #18).
 - No map tiles or geocoding provider is embedded. The external route action on
   place details stays disabled unless `NEXT_PUBLIC_ROUTE_URL_TEMPLATE` is set
   with `{lat}`/`{lon}` placeholders; the provider choice is an open question.

@@ -80,4 +80,20 @@ public class ModerationController {
     ) {
         return moderation.rejectLostPetReport(id, moderator.userId());
     }
+
+    @PostMapping("/community-posts/{id}/approve")
+    public ModerationDecisionResponse approveCommunityPost(
+            @AuthenticationPrincipal AuthenticatedUser moderator,
+            @PathVariable UUID id
+    ) {
+        return moderation.approveCommunityPost(id, moderator.userId());
+    }
+
+    @PostMapping("/community-posts/{id}/reject")
+    public ModerationDecisionResponse rejectCommunityPost(
+            @AuthenticationPrincipal AuthenticatedUser moderator,
+            @PathVariable UUID id
+    ) {
+        return moderation.rejectCommunityPost(id, moderator.userId());
+    }
 }

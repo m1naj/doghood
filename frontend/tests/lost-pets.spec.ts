@@ -189,6 +189,26 @@ async function mockLogin(page: Page, profile: unknown): Promise<void> {
   });
 }
 
+// Community pages are traversed on the way to the lost-pet board in these tests.
+async function mockCommunityEmpty(page: Page): Promise<void> {
+  await page.route(/\/api\/v1\/community\/posts(\?.*)?$/, async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() !== "GET") {
+      await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+      return;
+    }
+    await json(route, 200, { items: [], total: 0, limit: 10, offset: 0 });
+  });
+  await page.route(/\/api\/v1\/community\/posts\/mine$/, async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() !== "GET") {
+      await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+      return;
+    }
+    await json(route, 200, []);
+  });
+}
+
 async function signIn(page: Page, email: string): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("Email").fill(email);
@@ -235,6 +255,7 @@ test("owner browses the local lost-pet feed, closes an active report and filters
   const closeRequests: string[] = [];
 
   await mockLogin(page, OWNER_PROFILE);
+  await mockCommunityEmpty(page);
   await page.route(/\/api\/v1\/lost-pet-reports(\?.*)?$/, async (route) => {
     if (await preflight(route)) return;
     if (route.request().method() !== "GET") {
@@ -427,6 +448,7 @@ test("owner creates a lost-pet report with validation, linked dog and rounded op
   const createdBodies: Array<Record<string, unknown>> = [];
 
   await mockLogin(page, OWNER_PROFILE);
+  await mockCommunityEmpty(page);
   await page.route(/\/api\/v1\/lost-pet-reports(\?.*)?$/, async (route) => {
     if (await preflight(route)) return;
     if (route.request().method() === "GET") {
@@ -587,6 +609,7 @@ test("lost-pet screens require login, recover from load errors and explain denie
   const createdBodies: Array<Record<string, unknown>> = [];
 
   await mockLogin(page, OWNER_PROFILE);
+  await mockCommunityEmpty(page);
   await page.route(/\/api\/v1\/lost-pet-reports(\?.*)?$/, async (route) => {
     if (await preflight(route)) return;
     if (route.request().method() === "GET") {

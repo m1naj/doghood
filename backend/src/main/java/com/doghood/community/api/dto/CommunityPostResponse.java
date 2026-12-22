@@ -1,0 +1,23 @@
+package com.doghood.community.api.dto;
+
+import com.doghood.community.domain.CommunityPostStatus;
+
+import java.time.Instant;
+import java.util.UUID;
+
+/**
+ * Public-safe post view. Never includes the author id, email or a display name
+ * (no display name exists in the owner profile yet).
+ */
+public record CommunityPostResponse(
+        UUID id,
+        String body,
+        UUID cityId,
+        String cityName,
+        CommunityPostStatus status,
+        Instant createdAt,
+        Instant updatedAt,
+        Instant publishedAt,
+        Instant moderatedAt
+) {
+}

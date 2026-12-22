@@ -28,14 +28,19 @@ suggestion form with own suggestion statuses), the lost-pet board at `/lost-pets
 with `/lost-pets/new` (local active feed, own report statuses, close action,
 LOST/FOUND form with linked own dog, opt-in geolocation rounded before sending,
 manual approximate coordinates and validation; `/community` and home link to
-it), and the moderator queue at `/moderation` (type filter including
-`LOST_PET_REPORT`, lost-pet cards, approve/reject, error/empty states).
+it), the city-local community feed at `/community` with `/community/new` post
+form (load-more, own post statuses, delete, validation/error/success states),
+and the moderator queue at `/moderation` (type filter including
+`LOST_PET_REPORT` and `COMMUNITY_POST`, cards for places/reviews/lost-pet
+reports/community posts, approve/reject, error/empty states).
 
 Profile shows a moderation entry point only for users with the `MODERATOR`/`ADMIN`
 role; the role is enforced again on the server for every moderation request.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
-never stored exactly); email/push notifications, reports photos for found or
+never stored exactly). The community MVP is a text-only city feed with
+pre-moderation; comments, reactions, groups, media and author display names are
+not implemented. Email/push notifications, reports photos for found or
 no-profile dogs, and place photos/comments are not implemented. There are no
 embedded map tiles or chosen map provider yet. Playwright specs use their own
 explicit API mocks and do not ship demo accounts or data. Open product questions

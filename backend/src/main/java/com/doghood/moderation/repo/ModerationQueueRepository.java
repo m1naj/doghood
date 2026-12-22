@@ -9,8 +9,9 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Union queue over pending suggestions, reviews and lost-pet reports. Ordering
- * is oldest first with id as a deterministic tiebreaker so paging is stable.
+ * Union queue over pending suggestions, reviews, lost-pet reports and community
+ * posts. Ordering is oldest first with id as a deterministic tiebreaker so
+ * paging is stable.
  */
 @Repository
 public class ModerationQueueRepository {
@@ -41,34 +42,26 @@ public class ModerationQueueRepository {
                         SELECT 'LOST_PET_REPORT'::varchar AS item_type, id AS item_id, created_at
                         FROM lost_pet_reports
                         WHERE status = 'NEEDS_REVIEW'
+                        UNION ALL
+                        SELECT 'COMMUNITY_POST'::varchar AS item_type, id AS item_id, created_at
+                        FROM community_posts
+                        WHERE status = 'NEEDS_REVIEW'
                     ) queue_items
                     ORDER BY queue_items.created_at ASC, queue_items.item_id ASC
                     LIMIT :limit OFFSET :offset
                     """;
-        } else if (type == ModerationTargetType.PLACE_SUGGESTION) {
-            sql = """
-                    SELECT 'PLACE_SUGGESTION'::varchar AS item_type, id AS item_id
-                    FROM place_suggestions
-                    WHERE status = 'PENDING'
-                    ORDER BY created_at ASC, id ASC
-                    LIMIT :limit OFFSET :offset
-                    """;
-        } else if (type == ModerationTargetType.PLACE_REVIEW) {
-            sql = """
-                    SELECT 'PLACE_REVIEW'::varchar AS item_type, id AS item_id
-                    FROM place_reviews
-                    WHERE moderation_status = 'NEEDS_REVIEW'
-                    ORDER BY created_at ASC, id ASC
-                    LIMIT :limit OFFSET :offset
-                    """;
         } else {
-            sql = """
-                    SELECT 'LOST_PET_REPORT'::varchar AS item_type, id AS item_id
-                    FROM lost_pet_reports
-                    WHERE status = 'NEEDS_REVIEW'
-                    ORDER BY created_at ASC, id ASC
-                    LIMIT :limit OFFSET :offset
-                    """;
+            String source = switch (type) {
+                case PLACE_SUGGESTION -> "SELECT 'PLACE_SUGGESTION'::varchar AS item_type, id AS item_id "
+                        + "FROM place_suggestions WHERE status = 'PENDING'";
+                case PLACE_REVIEW -> "SELECT 'PLACE_REVIEW'::varchar AS item_type, id AS item_id "
+                        + "FROM place_reviews WHERE moderation_status = 'NEEDS_REVIEW'";
+                case LOST_PET_REPORT -> "SELECT 'LOST_PET_REPORT'::varchar AS item_type, id AS item_id "
+                        + "FROM lost_pet_reports WHERE status = 'NEEDS_REVIEW'";
+                case COMMUNITY_POST -> "SELECT 'COMMUNITY_POST'::varchar AS item_type, id AS item_id "
+                        + "FROM community_posts WHERE status = 'NEEDS_REVIEW'";
+            };
+            sql = source + " ORDER BY created_at ASC, id ASC LIMIT :limit OFFSET :offset";
         }
 
         List<Object[]> rows = entityManager.createNativeQuery(sql)
@@ -85,20 +78,18 @@ public class ModerationQueueRepository {
     }
 
     public long countQueue(ModerationTargetType type) {
-        String sql;
-        if (type == null) {
-            sql = """
+        String sql = switch (type) {
+            case null -> """
                     SELECT (SELECT count(*) FROM place_suggestions WHERE status = 'PENDING')
                          + (SELECT count(*) FROM place_reviews WHERE moderation_status = 'NEEDS_REVIEW')
                          + (SELECT count(*) FROM lost_pet_reports WHERE status = 'NEEDS_REVIEW')
+                         + (SELECT count(*) FROM community_posts WHERE status = 'NEEDS_REVIEW')
                     """;
-        } else if (type == ModerationTargetType.PLACE_SUGGESTION) {
-            sql = "SELECT count(*) FROM place_suggestions WHERE status = 'PENDING'";
-        } else if (type == ModerationTargetType.PLACE_REVIEW) {
-            sql = "SELECT count(*) FROM place_reviews WHERE moderation_status = 'NEEDS_REVIEW'";
-        } else {
-            sql = "SELECT count(*) FROM lost_pet_reports WHERE status = 'NEEDS_REVIEW'";
-        }
+            case PLACE_SUGGESTION -> "SELECT count(*) FROM place_suggestions WHERE status = 'PENDING'";
+            case PLACE_REVIEW -> "SELECT count(*) FROM place_reviews WHERE moderation_status = 'NEEDS_REVIEW'";
+            case LOST_PET_REPORT -> "SELECT count(*) FROM lost_pet_reports WHERE status = 'NEEDS_REVIEW'";
+            case COMMUNITY_POST -> "SELECT count(*) FROM community_posts WHERE status = 'NEEDS_REVIEW'";
+        };
         Object result = entityManager.createNativeQuery(sql).getSingleResult();
         return ((Number) result).longValue();
     }

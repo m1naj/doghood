@@ -794,3 +794,82 @@ test("moderator approves a lost-pet report and filters the queue by its type", a
   expect(last.searchParams.get("limit")).toBe("10");
   await expect(page.getByText("Очередь пуста")).toBeVisible();
 });
+
+test("moderator publishes a community post and filters the queue by its type", async ({
+  page,
+}) => {
+  const postItem = {
+    type: "COMMUNITY_POST",
+    id: "moderation-post-mock-1",
+    createdAt: "2026-12-22T11:45:00Z",
+    place: null,
+    review: null,
+    lostPet: null,
+    communityPost: {
+      postId: "moderation-post-mock-1",
+      body: "Публикация для модерации: гуляем с собакой в парке Сокол по утрам.",
+      cityName: "Москва",
+    },
+  };
+  const queueRequests: URL[] = [];
+  const decisions: string[] = [];
+  let approved = false;
+
+  await mockLogin(page, MODERATOR_PROFILE);
+  await page.route(/\/api\/v1\/moderation\/queue(\?.*)?$/, async (route) => {
+    if (await preflight(route)) return;
+    const url = new URL(route.request().url());
+    queueRequests.push(url);
+    const type = url.searchParams.get("type");
+    if (approved || (type !== null && type !== "COMMUNITY_POST")) {
+      await json(route, 200, { items: [], total: 0, limit: 10, offset: 0 });
+      return;
+    }
+    await json(route, 200, { items: [postItem], total: 1, limit: 10, offset: 0 });
+  });
+  await page.route(
+    new RegExp(`/api/v1/moderation/community-posts/${postItem.id}/approve$`),
+    async (route) => {
+      if (await preflight(route)) return;
+      decisions.push(`${route.request().method()} ${route.request().url()}`);
+      approved = true;
+      await json(route, 200, {
+        type: "COMMUNITY_POST",
+        id: postItem.id,
+        status: "PUBLISHED",
+        decidedAt: "2026-12-22T14:10:00Z",
+      });
+    },
+  );
+
+  await signIn(page, MODERATOR_PROFILE.email);
+  await page.getByRole("link", { name: "Открыть очередь модерации" }).click();
+  await expect(page).toHaveURL(/\/moderation$/);
+
+  const card = page.locator("article.moderation-card").filter({
+    hasText: postItem.communityPost.body,
+  });
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("Публикация сообщества");
+  await expect(card).toContainText("Публикация в ленте · Москва");
+  await expect(card).toContainText("Текстовая публикация жителя города; автор не раскрывается.");
+  await expect(card).toContainText(postItem.communityPost.body);
+  await expect(card).toContainText("Комментариев, реакций и вложений в MVP нет.");
+
+  await card.getByRole("button", { name: "Опубликовать пост" }).click();
+  await expect(page.getByText("Публикация опубликована в ленте города.")).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByText("Очередь пуста")).toBeVisible();
+  expect(decisions).toEqual([
+    `POST http://localhost:8080/api/v1/moderation/community-posts/${postItem.id}/approve`,
+  ]);
+
+  await page.getByLabel("Тип заявки").selectOption("COMMUNITY_POST");
+  await expect
+    .poll(() => queueRequests.some((url) => url.searchParams.get("type") === "COMMUNITY_POST"))
+    .toBe(true);
+  const last = queueRequests[queueRequests.length - 1];
+  expect(last.searchParams.get("type")).toBe("COMMUNITY_POST");
+  expect(last.searchParams.get("limit")).toBe("10");
+  await expect(page.getByText("Очередь пуста")).toBeVisible();
+});
