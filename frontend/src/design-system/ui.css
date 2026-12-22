@@ -361,6 +361,13 @@ a {
   gap: var(--space-4);
 }
 
+.dog-card__identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
 .dog-card__body {
   min-width: 0;
 }
@@ -437,5 +444,355 @@ a {
     border: 1px solid var(--color-border);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-card);
+  }
+}
+
+/* Slice 4: health journal, profile photo/public card and reminders */
+
+.section-title {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.section-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.section-link:hover {
+  text-decoration: underline;
+}
+
+.badge--muted {
+  background: rgba(92, 107, 102, 0.12);
+  color: var(--color-text-muted);
+}
+
+.dog-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-1);
+  margin-bottom: var(--space-5);
+  padding: var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.dog-tabs__link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.dog-tabs__link[aria-current="page"] {
+  background: rgba(22, 107, 91, 0.1);
+  color: var(--color-primary);
+}
+
+.dog-photo {
+  flex-shrink: 0;
+  display: block;
+  border-radius: 50%;
+  object-fit: cover;
+  background: rgba(22, 107, 91, 0.08);
+  border: 1px solid var(--color-border);
+}
+
+.dog-photo--sm {
+  width: 44px;
+  height: 44px;
+}
+
+.dog-photo--md {
+  width: 64px;
+  height: 64px;
+}
+
+.dog-photo--lg {
+  width: 112px;
+  height: 112px;
+}
+
+.dog-photo--empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-primary);
+  font-weight: 700;
+  font-size: 1.5rem;
+}
+
+.dog-photo--sm.dog-photo--empty {
+  font-size: 1rem;
+}
+
+.dog-photo--lg.dog-photo--empty {
+  font-size: 2.25rem;
+}
+
+.dog-summary__photo-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.dog-summary__body {
+  min-width: 0;
+}
+
+.photo-card,
+.public-card {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.photo-card__layout {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.photo-card__body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.photo-form,
+.journal-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.public-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.form-field input[type="file"] {
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--font-size-small);
+}
+
+.form-field input:disabled,
+.form-field select:disabled,
+.form-field textarea:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.dog-form form,
+.danger-zone,
+.journal-section {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.journal-section {
+  margin-top: var(--space-5);
+}
+
+.journal-list,
+.reminder-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.journal-card {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.journal-card__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.journal-card__title {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.journal-card__date,
+.journal-card__meta {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+}
+
+.journal-card__date {
+  flex-shrink: 0;
+}
+
+.journal-card__due {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 650;
+}
+
+.journal-card__weight {
+  margin: 0;
+  font-size: 1.625rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.journal-card__notes {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.journal-card__meta {
+  margin: 0;
+}
+
+.journal-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.attachment-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: rgba(22, 107, 91, 0.04);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.attachment-link:hover {
+  border-color: var(--color-primary);
+}
+
+.history {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--font-size-small);
+}
+
+.history summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--color-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.history__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
+  padding: 0 0 0 var(--space-4);
+  color: var(--color-text-muted);
+}
+
+.history__item {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.public-dog-card {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-4);
+  text-align: center;
+}
+
+.public-dog-card__name {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 650;
+}
+
+.public-dog-card__meta {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.public-dog-card__note {
+  max-width: 46ch;
+}
+
+.reminder-card {
+  display: grid;
+  gap: 2px;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.reminder-card:hover {
+  border-color: var(--color-primary);
+}
+
+.reminder-card__title {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.reminder-card__due {
+  font-size: 1.0625rem;
+  font-weight: 650;
+  color: var(--color-text);
+}
+
+.reminder-card__meta {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+}
+
+@media (max-width: 520px) {
+  .photo-card__layout {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .photo-card__body {
+    width: 100%;
+  }
+
+  .dog-tabs__link {
+    padding: 0 var(--space-1);
+    font-size: var(--font-size-caption);
   }
 }

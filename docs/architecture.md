@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for slice 2)
+# Architecture (ADR-0001, accepted for slice 0; updated for slice 4)
 
 ## Shape
 
@@ -7,28 +7,62 @@ one S3-compatible bucket, one Next.js PWA. No microservices in MVP.
 
 ## Boundaries
 
-Implemented in slices 2–3: `identity` (opaque bearer sessions), `owner-profile`
-(city/locale onboarding), and `pets` (owner-only dog profiles). Planned, not yet
-implemented: `pets household sharing`, `household`, `health`, `reminders`,
-`attachments`, `places`, `place-reviews`, `community`, `walk-events`,
-`lost-pets`, `services`, `moderation`, `notifications`. `billing` — later only.
+Implemented:
 
-Every module will expose DTO + service interfaces to other modules. Access to
-pets, health events and attachments will be checked server-side through
-`pets/household` permissions. The domain model will not depend on a map vendor.
+- `identity` — opaque bearer sessions (SHA-256 token hashes), Spring Security.
+- `owner-profile` — owner profile, city/locale onboarding.
+- `pets` — owner-only dog CRUD, optional profile photo, opt-in public dog card.
+- `attachments` — private S3-compatible storage, upload signature/size checks,
+  signed download URLs, cleanup on replace/delete.
+- `health` — private owner health journal entries with optional attachments.
+- `reminders` — city-time-zone reminders, recurrence and completion history.
+
+Cross-module access goes through ports/services and checks ownership on the
+server:
+
+- `pets` owns `Dog` and exposes `DogAccessService` (read-only owned-dog checks)
+  and `DogPhotoGateway` (implemented by `attachments.AttachmentService`).
+- `attachments` owns `Attachment` metadata/storage and listens to
+  `DogDeletingEvent` to delete stored objects after a dog is removed.
+- `health` and `reminders` depend on `DogAccessService`; they do not reach into
+  `pets` repositories.
+- The dog's `photo_attachment_id` is optional with `ON DELETE SET NULL`; profile
+  photos and health attachments are distinguished by `AttachmentPurpose` so one
+  purpose cannot be used in the other flow.
+
+Planned, not yet implemented: `household` sharing, `places`, `place-reviews`,
+`community`, `walk-events`, `lost-pets`, `services`, `moderation`,
+`notifications`. `billing` is later only. The domain model will not depend on a
+map vendor. Future household sharing must extend the same server-side access
+checks instead of adding client-side visibility rules.
 
 ## Technology decisions
 
 | Concern | Choice | Reason |
 | --- | --- | --- |
 | Frontend | Next.js 16.5.3, React 19.3.1, TypeScript 5.9 | App Router, PWA-ready, single codebase |
-| Backend | Spring Boot 4.2.1, Java 21 (Temurin) | Matches ТЗ; long-term support |
+| Backend | Spring Boot 4.2.1, Java 21 (Temurin) | LTS, mature ecosystem |
 | Database | PostgreSQL 16 + PostGIS 3.4 | Geo search/radius with spatial indexes |
 | Migrations | Flyway | Versioned schema from day one |
-| Storage | MinIO locally, S3-compatible API | Signed URLs for private attachments |
+| Storage | S3-compatible API (AWS SDK v2); MinIO locally | Private objects + short-lived signed URLs |
 | API docs | springdoc OpenAPI at `/api/v1/api-docs` | Contract stays close to code |
 | Local infra | Docker Compose | One command to run dependencies |
 | CI | GitHub Actions | Lint/test/build on every PR |
+
+## Privacy and security defaults
+
+- Tokens and private documents are never logged; storage keys and original
+  filenames are not exposed in API responses.
+- Uploaded files are checked by magic bytes, not client MIME type or filename.
+  Profile photos are images only; health attachments may also be PDF. Limits are
+  10 MB per file.
+- Objects are private; read access is granted only after server-side ownership
+  and visibility checks, using signed URLs with a 5-minute TTL.
+- Public dog cards are opt-in; the response contains only name, photo, breed,
+  sex and age in months. Missing and hidden cards both return `404 dog_not_found`.
+- Health records are private to the owner and are not diagnoses or dosages.
+- Antivirus scanning, photo moderation, EXIF stripping, account export and
+  notification delivery are not implemented yet and remain open questions.
 
 ## Non-goals for MVP
 

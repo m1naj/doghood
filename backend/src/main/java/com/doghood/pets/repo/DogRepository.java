@@ -12,4 +12,6 @@ public interface DogRepository extends JpaRepository<Dog, UUID> {
     List<Dog> findAllByOwnerIdOrderByCreatedAtDescNameAsc(UUID ownerId);
 
     Optional<Dog> findByIdAndOwnerId(UUID id, UUID ownerId);
+
+    Optional<Dog> findByIdAndPublicProfileTrue(UUID id);
 }

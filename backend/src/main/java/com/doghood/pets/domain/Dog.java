@@ -35,10 +35,13 @@ public class Dog {
     @Enumerated(EnumType.STRING)
     private DogSex sex;
 
+    @Column(name = "photo_attachment_id")
+    private UUID photoAttachmentId;
+
     @Column(length = 1000)
     private String notes;
 
-    @Column(name = "public_profile", nullable = false, updatable = false)
+    @Column(name = "public_profile", nullable = false)
     private boolean publicProfile;
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -67,6 +70,7 @@ public class Dog {
         this.birthDate = birthDate;
         this.sex = sex;
         this.notes = notes;
+        this.photoAttachmentId = null;
         this.publicProfile = false;
         this.createdAt = now;
         this.updatedAt = now;
@@ -85,6 +89,16 @@ public class Dog {
         this.birthDate = birthDate;
         this.sex = sex;
         this.notes = notes;
+        this.updatedAt = now;
+    }
+
+    public void changePhoto(UUID photoAttachmentId, Instant now) {
+        this.photoAttachmentId = photoAttachmentId;
+        this.updatedAt = now;
+    }
+
+    public void setPublicProfile(boolean publicProfile, Instant now) {
+        this.publicProfile = publicProfile;
         this.updatedAt = now;
     }
 
@@ -121,6 +135,10 @@ public class Dog {
 
     public String getNotes() {
         return notes;
+    }
+
+    public UUID getPhotoAttachmentId() {
+        return photoAttachmentId;
     }
 
     public boolean isPublicProfile() {

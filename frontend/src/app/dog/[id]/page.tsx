@@ -2,11 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { use, useEffect, useState, type FormEvent } from "react";
+import { use, useEffect, useRef, useState, type FormEvent } from "react";
+import { DogPhoto } from "@/components/DogPhoto";
+import { DogTabs } from "@/components/DogTabs";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
 import { api, errorMessage, type DogProfile, type DogSex } from "@/lib/api";
 import { dogSummary } from "@/lib/dog-format";
+import { validateUploadFile } from "@/lib/journal-format";
 import { useAuth } from "@/lib/auth-store";
 
 type DogDetailStatus = "idle" | "loading" | "ready" | "error";
@@ -33,6 +36,7 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
   const { id } = use(params);
   const router = useRouter();
   const { token, profile } = useAuth();
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const [dog, setDog] = useState<DogProfile | null>(null);
   const [form, setForm] = useState<DogFormState>({
     name: "",
@@ -46,6 +50,14 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
   const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPending, setPhotoPending] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [photoNotice, setPhotoNotice] = useState<string | null>(null);
+  const [confirmingPhotoRemove, setConfirmingPhotoRemove] = useState(false);
+  const [visibilityPending, setVisibilityPending] = useState(false);
+  const [visibilityError, setVisibilityError] = useState<string | null>(null);
+  const [visibilityNotice, setVisibilityNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!token) return;
@@ -127,6 +139,8 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
     );
   }
 
+  const currentDog = dog;
+
   async function onSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPending(true);
@@ -151,6 +165,77 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
     }
   }
 
+  async function onUploadPhoto(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPhotoError(null);
+    setPhotoNotice(null);
+
+    if (!photoFile) {
+      setPhotoError("Сначала выберите файл фото");
+      return;
+    }
+    const validation = validateUploadFile(photoFile);
+    if (validation) {
+      setPhotoError(validation);
+      return;
+    }
+
+    setPhotoPending(true);
+    try {
+      const updated = await api.uploadDogPhoto(accessToken, id, photoFile);
+      setDog(updated);
+      setPhotoFile(null);
+      if (photoInputRef.current) {
+        photoInputRef.current.value = "";
+      }
+      setConfirmingPhotoRemove(false);
+      setPhotoNotice("Фото профиля обновлено");
+    } catch (cause) {
+      setPhotoError(errorMessage(cause));
+    } finally {
+      setPhotoPending(false);
+    }
+  }
+
+  async function onRemovePhoto() {
+    setPhotoPending(true);
+    setPhotoError(null);
+    setPhotoNotice(null);
+    try {
+      await api.deleteDogPhoto(accessToken, id);
+      setDog((current) => (current ? { ...current, photo: null } : current));
+      setConfirmingPhotoRemove(false);
+      setPhotoNotice("Фото профиля удалено");
+    } catch (cause) {
+      setPhotoError(errorMessage(cause));
+    } finally {
+      setPhotoPending(false);
+    }
+  }
+
+  async function onToggleVisibility() {
+    setVisibilityPending(true);
+    setVisibilityError(null);
+    setVisibilityNotice(null);
+    try {
+      const updated = await api.updateDogVisibility(
+        accessToken,
+        id,
+        !currentDog.publicProfile,
+      );
+      setDog(updated);
+      setVisibilityNotice(
+        updated.publicProfile
+          ? "Публичная карточка открыта для других пользователей"
+          : "Публичная карточка скрыта",
+      );
+    } catch (cause) {
+      setVisibilityError(errorMessage(cause));
+    } finally {
+      setVisibilityPending(false);
+    }
+  }
+
   async function onDelete() {
     setPending(true);
     setError(null);
@@ -166,13 +251,148 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
   }
 
   return (
-    <Screen title={dog.name} subtitle="Основные данные и приватные заметки">
+    <Screen title={currentDog.name} subtitle="Основные данные и приватные заметки">
+      <DogTabs dogId={currentDog.id} active="profile" />
+
       <div className="dog-summary card">
-        <p className="dog-summary__meta">{dogSummary(dog)}</p>
-        {dog.notes ? <p className="dog-summary__notes">{dog.notes}</p> : null}
+        <div className="dog-summary__photo-row">
+          <DogPhoto photo={currentDog.photo} name={currentDog.name} size="md" />
+          <div className="dog-summary__body">
+            <p className="dog-summary__meta">{dogSummary(currentDog)}</p>
+            {currentDog.notes ? (
+              <p className="dog-summary__notes">{currentDog.notes}</p>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      <div className="photo-card card">
+        <h2 className="section-title">Фото профиля</h2>
+        <div className="photo-card__layout">
+          <DogPhoto photo={currentDog.photo} name={currentDog.name} size="lg" />
+          <div className="photo-card__body">
+            <p className="form-hint">
+              JPEG, PNG или WebP до 10 МБ. Файл хранится приватно; другие пользователи
+              видят его только на открытой публичной карточке.
+            </p>
+            <form className="photo-form" onSubmit={onUploadPhoto} noValidate>
+              <div className="form-field">
+                <label htmlFor="dog-photo">Выбрать фото</label>
+                <input
+                  ref={photoInputRef}
+                  id="dog-photo"
+                  name="photo"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => {
+                    setPhotoFile(event.target.files?.[0] ?? null);
+                    setPhotoError(null);
+                    setPhotoNotice(null);
+                  }}
+                  disabled={photoPending}
+                />
+              </div>
+              <div className="form-actions">
+                <button
+                  className="button button--secondary"
+                  type="submit"
+                  disabled={photoPending || !photoFile}
+                >
+                  {photoPending ? "Загружаем…" : currentDog.photo ? "Заменить фото" : "Загрузить фото"}
+                </button>
+              </div>
+            </form>
+
+            {currentDog.photo ? (
+              confirmingPhotoRemove ? (
+                <div className="danger-zone__confirm">
+                  <button
+                    className="button button--danger"
+                    type="button"
+                    onClick={onRemovePhoto}
+                    disabled={photoPending}
+                  >
+                    {photoPending ? "Удаляем…" : "Да, удалить фото"}
+                  </button>
+                  <button
+                    className="button button--secondary"
+                    type="button"
+                    onClick={() => setConfirmingPhotoRemove(false)}
+                    disabled={photoPending}
+                  >
+                    Отмена
+                  </button>
+                </div>
+              ) : (
+                <button
+                  className="button button--secondary"
+                  type="button"
+                  onClick={() => setConfirmingPhotoRemove(true)}
+                  disabled={photoPending}
+                >
+                  Удалить фото
+                </button>
+              )
+            ) : null}
+
+            {photoError ? (
+              <p className="form-error" role="alert">
+                {photoError}
+              </p>
+            ) : null}
+            {photoNotice ? (
+              <p className="success-note" role="status">
+                {photoNotice}
+              </p>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      <div className="public-card card">
+        <div className="public-card__header">
+          <h2 className="section-title">Публичная карточка</h2>
+          <span className={`badge ${currentDog.publicProfile ? "" : "badge--muted"}`}>
+            {currentDog.publicProfile ? "Открыта" : "Скрыта"}
+          </span>
+        </div>
+        <p className="form-hint">
+          Другие вошедшие пользователи увидят имя, фото, породу, пол и возраст. Заметки,
+          точная дата рождения, документы и контакты владельца остаются скрыты.
+        </p>
+        <div className="form-actions">
+          <button
+            className="button button--secondary"
+            type="button"
+            onClick={onToggleVisibility}
+            disabled={visibilityPending}
+          >
+            {visibilityPending
+              ? "Сохраняем…"
+              : currentDog.publicProfile
+                ? "Скрыть от других"
+                : "Показывать другим"}
+          </button>
+          {currentDog.publicProfile ? (
+            <Link className="button button--secondary" href={`/dogs/${currentDog.id}`}>
+              Открыть публичную карточку
+            </Link>
+          ) : null}
+        </div>
+        {visibilityError ? (
+          <p className="form-error" role="alert">
+            {visibilityError}
+          </p>
+        ) : null}
+        {visibilityNotice ? (
+          <p className="success-note" role="status">
+            {visibilityNotice}
+          </p>
+        ) : null}
       </div>
 
       <div className="dog-form card">
+        <h2 className="section-title">Основные данные</h2>
         <form onSubmit={onSave} noValidate>
           <div className="form-field">
             <label htmlFor="dog-name">Имя</label>
@@ -249,6 +469,7 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
               }}
               maxLength={1000}
             />
+            <p className="form-hint">Заметки видны только владельцу и не попадают в публичную карточку.</p>
           </div>
 
           {error ? <p className="form-error" role="alert">{error}</p> : null}
@@ -272,7 +493,7 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
       <div className="danger-zone card">
         <h2 className="danger-zone__title">Удаление профиля</h2>
         <p className="danger-zone__description">
-          Профиль и связанные данные будут удалены. Восстановить их нельзя.
+          Профиль, фото, журнал здоровья и напоминания будут удалены. Восстановить их нельзя.
         </p>
 
         {confirmingDelete ? (

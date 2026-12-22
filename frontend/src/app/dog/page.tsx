@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { DogPhoto } from "@/components/DogPhoto";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
 import { api, errorMessage, type DogProfile } from "@/lib/api";
@@ -103,9 +104,12 @@ export default function DogPage() {
       <div className="dog-list">
         {dogs.map((dog) => (
           <article key={dog.id} className="dog-card card">
-            <div className="dog-card__body">
-              <h2 className="dog-card__title">{dog.name}</h2>
-              <p className="dog-card__meta">{dogSummary(dog)}</p>
+            <div className="dog-card__identity">
+              <DogPhoto photo={dog.photo} name={dog.name} size="sm" />
+              <div className="dog-card__body">
+                <h2 className="dog-card__title">{dog.name}</h2>
+                <p className="dog-card__meta">{dogSummary(dog)}</p>
+              </div>
             </div>
             <Link className="button button--secondary dog-card__action" href={`/dog/${dog.id}`}>
               Открыть
