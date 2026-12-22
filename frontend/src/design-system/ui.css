@@ -191,7 +191,8 @@ a {
 }
 
 .form-field input,
-.form-field select {
+.form-field select,
+.form-field textarea {
   width: 100%;
   min-height: 48px;
   padding: 0 var(--space-3);
@@ -200,6 +201,12 @@ a {
   background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
+}
+
+.form-field textarea {
+  min-height: 120px;
+  padding: var(--space-3);
+  resize: vertical;
 }
 
 .form-field select:disabled {
@@ -255,6 +262,40 @@ a {
   color: var(--color-text);
 }
 
+.button--danger {
+  border-color: var(--color-danger);
+  background: var(--color-danger);
+  color: #ffffff;
+}
+
+.button--danger:hover:not(:disabled) {
+  background: #8f2a2a;
+}
+
+.form-actions,
+.danger-zone__confirm,
+.section-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.form-actions,
+.danger-zone__confirm {
+  margin: 0;
+}
+
+.section-actions {
+  margin-top: var(--space-5);
+}
+
+.success-note {
+  margin: 0;
+  color: var(--color-primary);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
 .auth-card__footer {
   margin: var(--space-4) 0 0;
   color: var(--color-text-muted);
@@ -303,6 +344,87 @@ a {
   color: var(--color-primary);
   font-size: 12px;
   font-weight: 600;
+}
+
+.dog-list,
+.dog-form,
+.dog-summary,
+.danger-zone {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.dog-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.dog-card__body {
+  min-width: 0;
+}
+
+.dog-card__title {
+  margin: 0 0 var(--space-1);
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+
+.dog-card__meta,
+.dog-summary__meta {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.dog-card__action {
+  flex-shrink: 0;
+}
+
+.dog-form form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.dog-summary__notes {
+  margin: var(--space-3) 0 0;
+  color: var(--color-text);
+}
+
+.danger-zone__title {
+  margin: 0 0 var(--space-2);
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.danger-zone__description {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+@media (max-width: 480px) {
+  .dog-card {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .dog-card__action {
+    width: 100%;
+  }
+
+  .form-actions,
+  .danger-zone__confirm,
+  .section-actions {
+    flex-direction: column;
+  }
+
+  .form-actions > *,
+  .danger-zone__confirm > *,
+  .section-actions > * {
+    width: 100%;
+  }
 }
 
 @media (min-width: 768px) {

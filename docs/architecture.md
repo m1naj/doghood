@@ -7,8 +7,9 @@ one S3-compatible bucket, one Next.js PWA. No microservices in MVP.
 
 ## Boundaries
 
-Implemented in slice 2: `identity` (opaque bearer sessions) and `owner-profile`
-(city/locale onboarding). Planned, not yet implemented: `pets`, `household`, `health`, `reminders`,
+Implemented in slices 2–3: `identity` (opaque bearer sessions), `owner-profile`
+(city/locale onboarding), and `pets` (owner-only dog profiles). Planned, not yet
+implemented: `pets household sharing`, `household`, `health`, `reminders`,
 `attachments`, `places`, `place-reviews`, `community`, `walk-events`,
 `lost-pets`, `services`, `moderation`, `notifications`. `billing` — later only.
 

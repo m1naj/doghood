@@ -6,6 +6,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -26,6 +27,13 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> onUnreadableBody(HttpMessageNotReadableException exception) {
         return ResponseEntity.badRequest()
                 .body(new ApiErrorResponse("invalid_request", "Request body is missing or malformed"));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiErrorResponse> onTypeMismatch(MethodArgumentTypeMismatchException exception) {
+        // Do not echo the rejected value: it may be user-supplied input.
+        return ResponseEntity.badRequest()
+                .body(new ApiErrorResponse("invalid_request", "Request parameter is invalid"));
     }
 
     @ExceptionHandler(Exception.class)

@@ -1,8 +1,9 @@
 # Doghood
 
 Mobile-first superapp for dog owners in the CIS. Development is staged; the
-repository currently contains **slice 0 (foundation/app shell) and slice 2
-(auth, owner profile, city/locale)**. See `Doghood_Full_TZ_Superapp_2026.docx`
+repository currently contains **slice 0 (foundation/app shell), slice 2
+(auth, owner profile, city/locale) and slice 3 (dog profiles and owner-only
+permissions)**. See `Doghood_Full_TZ_Superapp_2026.docx`
 (source of truth) and `Doghood_OpenCode_Master_Prompt_2026.md` (working rules).
 Product decisions that are not made yet are listed in
 [docs/open-questions.md](docs/open-questions.md).
@@ -44,6 +45,11 @@ MinIO console: `http://localhost:9001`
 | GET | `/api/v1/cities` | yes | Selectable cities (currently one labeled demo city) |
 | GET | `/api/v1/me` | yes | Current owner profile |
 | PATCH | `/api/v1/me/onboarding` | yes | Save city and locale |
+| POST | `/api/v1/dogs` | yes | Create a dog profile for the current owner |
+| GET | `/api/v1/dogs` | yes | List the current owner's dog profiles |
+| GET | `/api/v1/dogs/{id}` | yes | Read one dog profile (owner-only) |
+| PUT | `/api/v1/dogs/{id}` | yes | Update one dog profile (owner-only) |
+| DELETE | `/api/v1/dogs/{id}` | yes | Delete one dog profile (owner-only) |
 
 Example:
 
@@ -55,7 +61,7 @@ curl -X POST http://localhost:8080/api/v1/auth/register \
 
 Use the returned `token` as `Authorization: Bearer <token>`. In the browser the
 token is kept only in React memory — no localStorage, no cookie. A page reload
-therefore signs the user out; this is an intentional stage-2 limitation until
+therefore signs the user out; this is an intentional slice-2 limitation until
 the product auth decision is made.
 
 ## Checks
@@ -84,15 +90,23 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO
 
 - Working: dev infrastructure, health endpoint, unified error format, Flyway
   migrations, PostGIS, Spring Security with hashed opaque bearer sessions,
-  owner profile with city/locale onboarding, and a mobile-first PWA flow.
-- Not implemented yet: pets, household, health, reminders, places, moderation,
-  lost pets, social flow, notifications, billing.
+  owner profile with city/locale onboarding, owner-only dog profiles with
+  create/list/read/update/delete, and a mobile-first PWA flow.
+- Dog profiles support name, breed, birth date, sex and private behavior notes.
+  They do **not** store photos, microchips or documents yet; those belong to the
+  attachments slice.
+- Household access is not implemented: dog profiles are visible only to their
+  owner. Another owner receives the same `404 dog_not_found` as for a missing
+  dog, which prevents IDOR and pet-id enumeration.
+- Not implemented yet: household sharing, health, reminders, attachments,
+  places, moderation, lost pets, social flow, notifications, billing.
 - No invented places, reviews, clinics, ratings or real-user activity are seeded.
   The only city is explicitly `demo=true` and labeled as such in the UI.
 - Slice-2 technical assumptions (not final product decisions): email/password
   with BCrypt, opaque 12-hour session stored as SHA-256 hash, only `ru` locale.
   These are recorded in [docs/open-questions.md](docs/open-questions.md).
 - `OPEN QUESTION`: pilot city, map provider, MVP social scenario, moderation
-  rules, final auth method, additional locales, demo fixtures policy, retention
-  policy, and S3 provider for deployment (local dev uses an unmaintained legacy
-  MinIO image because official public images were unavailable on 2026-12-21).
+  rules, final auth method, additional locales, demo fixtures policy, household
+  access rules, dog photo/document policy, retention policy, and S3 provider
+  for deployment (local dev uses an unmaintained legacy MinIO image because
+  official public images were unavailable on 2026-12-21).

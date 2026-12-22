@@ -21,6 +21,27 @@ export type AuthResponse = {
   profile: OwnerProfile;
 };
 
+export type DogSex = "MALE" | "FEMALE" | "UNKNOWN";
+
+export type DogProfile = {
+  id: string;
+  name: string;
+  breed: string | null;
+  birthDate: string | null;
+  sex: DogSex;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type DogProfileInput = {
+  name: string;
+  breed?: string | null;
+  birthDate?: string | null;
+  sex?: DogSex | null;
+  notes?: string | null;
+};
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -42,6 +63,7 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   validation_error: "Проверьте данные формы",
   invalid_request: "Некорректный запрос",
   city_not_found: "Город не найден",
+  dog_not_found: "Профиль собаки не найден",
   unsupported_locale: "Этот язык пока недоступен",
 };
 
@@ -126,5 +148,31 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ cityId, locale }),
     }, token);
+  },
+
+  getDogs(token: string) {
+    return request<DogProfile[]>("/api/v1/dogs", { method: "GET" }, token);
+  },
+
+  createDog(token: string, input: DogProfileInput) {
+    return request<DogProfile>("/api/v1/dogs", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }, token);
+  },
+
+  getDog(token: string, dogId: string) {
+    return request<DogProfile>(`/api/v1/dogs/${dogId}`, { method: "GET" }, token);
+  },
+
+  updateDog(token: string, dogId: string, input: DogProfileInput) {
+    return request<DogProfile>(`/api/v1/dogs/${dogId}`, {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }, token);
+  },
+
+  deleteDog(token: string, dogId: string) {
+    return request<void>(`/api/v1/dogs/${dogId}`, { method: "DELETE" }, token);
   },
 };

@@ -13,6 +13,8 @@ Product decisions still required from the team. Do not silently invent answers.
 | 7 | Demo fixtures policy and labelling in pilot builds | Test data/UX | Slice 2 has one explicitly labeled demo city; Playwright uses explicit API mocks. No invented places, clinics, reviews, ratings or activity. |
 | 8 | Retention and account deletion/export policy | Privacy implementation | Not implemented. |
 | 9 | S3-compatible storage provider for pilot/staging (local dev uses unmaintained `bitnamilegacy/minio` because official MinIO images are not publicly pullable here) | Attachment storage in deployment | Local infrastructure only; no production provider chosen. |
+| 10 | Household access rules: invite model, roles, permission scopes, revocation and audit | Sharing dog profiles and health records | Slice 3 is owner-only. No household invitations are implemented yet. |
+| 11 | Dog photo and private document policy: upload limits, MIME checks, antivirus, retention | Pet profile media and attachments | Slice 3 stores no photo. Photos/documents are deferred to the attachments slice. |
 
 ### Slice 2 assumptions that are not product decisions
 
