@@ -18,6 +18,7 @@ type AuthContextValue = {
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<OwnerProfile>;
   completeOnboarding: (cityId: string, locale: string) => Promise<OwnerProfile>;
+  changeCity: (cityId: string) => Promise<OwnerProfile>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -70,6 +71,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return next;
   }, [token]);
 
+  const changeCity = useCallback(async (cityId: string) => {
+    if (!token) throw unauthenticated();
+    const next = await api.changeCity(token, cityId);
+    setProfile(next);
+    return next;
+  }, [token]);
+
   const value = useMemo<AuthContextValue>(() => ({
     token,
     profile,
@@ -78,7 +86,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signOut,
     refreshProfile,
     completeOnboarding,
-  }), [token, profile, signIn, signUp, signOut, refreshProfile, completeOnboarding]);
+    changeCity,
+  }), [token, profile, signIn, signUp, signOut, refreshProfile, completeOnboarding, changeCity]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

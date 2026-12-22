@@ -1,7 +1,10 @@
 package com.doghood.identity.domain;
 
+import com.doghood.common.security.UserRole;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
@@ -27,6 +30,10 @@ public class AppUser {
     @Column(nullable = false)
     private boolean enabled;
 
+    @Column(nullable = false, length = 16)
+    @Enumerated(EnumType.STRING)
+    private UserRole role;
+
     protected AppUser() {
     }
 
@@ -36,6 +43,7 @@ public class AppUser {
         this.passwordHash = passwordHash;
         this.createdAt = createdAt;
         this.enabled = true;
+        this.role = UserRole.USER;
     }
 
     public UUID getId() {
@@ -52,5 +60,9 @@ public class AppUser {
 
     public boolean isEnabled() {
         return enabled;
+    }
+
+    public UserRole getRole() {
+        return role;
     }
 }

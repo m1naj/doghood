@@ -100,7 +100,9 @@ class PlacesIntegrationTest {
 
         mockMvc.perform(get("/api/v1/cities").header(AUTH, bearer))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].demo").value(true))
+                .andExpect(jsonPath("$.length()").value(4))
+                .andExpect(jsonPath("$[0].name").value("Москва"))
+                .andExpect(jsonPath("$[0].demo").value(false))
                 .andExpect(jsonPath("$[0].centerLat").value(55.751244))
                 .andExpect(jsonPath("$[0].centerLon").value(37.618423));
 

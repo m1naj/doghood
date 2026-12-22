@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for slice 5)
+# Architecture (ADR-0001, accepted for slice 0; updated for slice 6)
 
 ## Shape
 
@@ -9,21 +9,41 @@ one S3-compatible bucket, one Next.js PWA. No microservices in MVP.
 
 Implemented:
 
-- `identity` — opaque bearer sessions (SHA-256 token hashes), Spring Security.
-- `owner-profile` — owner profile, city/locale onboarding.
+- `identity` — opaque bearer sessions (SHA-256 token hashes), Spring Security,
+  operational user roles (`USER`, `MODERATOR`, `ADMIN`) and the searchable city
+  directory. `V7__russian_cities.sql` seeds the four featured test cities
+  (Москва, Санкт-Петербург, Новосибирск, Красноярск) plus all 1116 cities of
+  Russia from `hflabs/city` (Wikipedia list, CC BY-SA 4.0), with normalized
+  region labels, coordinates and IANA time zones. `City` responses include
+  `region`; the city list is searched server-side with escaped `ILIKE`.
+- `owner-profile` — owner profile, city/locale onboarding and later city change.
 - `pets` — owner-only dog CRUD, optional profile photo, opt-in public dog card.
 - `attachments` — private S3-compatible storage, upload signature/size checks,
   signed download URLs, cleanup on replace/delete.
 - `health` — private owner health journal entries with optional attachments.
 - `reminders` — city-time-zone reminders, recurrence and completion history.
-- `places` — fixed category taxonomy, place cards, controlled attributes and
-  PostGIS nearby search (`V5__places.sql`). Uses `geography(Point,4326)` with a
+- `places` — fixed category taxonomy, place cards, controlled attributes,
+  PostGIS nearby search (`V5__places.sql`) and place suggestions
+  (`V6__suggestions_reviews_moderation.sql`). Uses `geography(Point,4326)` with a
   GIST index for `ST_DWithin`/`ST_Distance`; `pg_trgm` GIN indexes support
   escaped `ILIKE` name/address search. The domain model has no map-vendor
-  dependency. Five explicitly demo places are seeded idempotently only into the
-  demo city when `doghood.places.demo-fixtures-enabled` (env
-  `DOG_PLACES_DEMO_FIXTURES`) is true; when false they are not seeded and any
-  existing demo rows stay hidden from public search/detail.
+  dependency. Suggestions are created in the owner's profile city as
+  `NEEDS_REVIEW` cards with a `PENDING` suggestion record. Five explicitly demo
+  places are seeded idempotently only into the Москва test city when
+  `doghood.places.demo-fixtures-enabled` (env `DOG_PLACES_DEMO_FIXTURES`) is true;
+  when false they are not seeded and any existing demo rows stay hidden from
+  public search/detail.
+- `reviews` — `PlaceReview` (rating 1–5, text 10–2000, one per user per place)
+  with `NEEDS_REVIEW`/`PUBLISHED`/`REJECTED` moderation states, public read of
+  published reviews with average rating, and the author's own review endpoint.
+  It checks place visibility through `PlaceService.getReviewTarget` instead of
+  reading place repositories. Demo places cannot be reviewed.
+- `moderation` — unified oldest-first queue over pending suggestions and reviews
+  (native SQL union with stable paging), approve/reject decisions that call the
+  owning services in one transaction, and an append-only `moderation_actions`
+  audit table (moderator id, action code, target type/id, timestamp). Queue and
+  decision endpoints are restricted to `MODERATOR`/`ADMIN` in Spring Security;
+  there is no self-elevation or role-management API yet.
 
 Cross-module access goes through ports/services and checks ownership on the
 server:
@@ -34,19 +54,27 @@ server:
   `DogDeletingEvent` to delete stored objects after a dog is removed.
 - `health` and `reminders` depend on `DogAccessService`; they do not reach into
   `pets` repositories.
-- `places` owns `Place`, `PlaceCategory`, `PlaceAttribute` and its search SQL;
-  it reads cities only for the demo seeder. `identity` city rows gained nullable
-  `center_lat`/`center_lon`; the demo city center is a search fallback anchor,
-  not a pilot-city decision.
+- `places` owns `Place`, `PlaceCategory`, `PlaceAttribute`, `PlaceSuggestion`
+  and its search SQL; it reads cities for the demo seeder and the owner profile
+  repository for the suggestion's city (same pattern as reminders).
+- `reviews` depends on `PlaceService.getReviewTarget`; `moderation` depends on
+  `PlaceSuggestionService`, `ReviewService` and `PlaceService.getPlaceNames` and
+  owns the audit repository. The moderation queue response contains no submitter
+  or author identity.
+- `identity` city rows carry optional `center_lat`/`center_lon`; the Москва test
+  city center is a search fallback anchor, not a pilot-city decision. Owners can
+  change city later via `PATCH /api/v1/me/city`; existing reminders keep the time
+  zone captured at creation.
 - The dog's `photo_attachment_id` is optional with `ON DELETE SET NULL`; profile
   photos and health attachments are distinguished by `AttachmentPurpose` so one
   purpose cannot be used in the other flow.
 
-Planned, not yet implemented: `household` sharing, place suggestions/moderation
-queue (slice 6), `place-reviews`, `community`, `walk-events`, `lost-pets`,
-`services`, `moderation`, `notifications`. `billing` is later only. The domain
-model will not depend on a map vendor. Future household sharing must extend the
-same server-side access checks instead of adding client-side visibility rules.
+Planned, not yet implemented: `household` sharing, place photos/comments,
+generic reports (`POST /api/v1/reports`), role-management/admin UI, `community`,
+`walk-events`, `lost-pets`, `services`, `notifications`. `billing` is later only.
+The domain model will not depend on a map vendor. Future household sharing must
+extend the same server-side access checks instead of adding client-side
+visibility rules.
 
 ## Technology decisions
 
@@ -60,6 +88,7 @@ same server-side access checks instead of adding client-side visibility rules.
 | API docs | springdoc OpenAPI at `/api/v1/api-docs` | Contract stays close to code |
 | Local infra | Docker Compose | One command to run dependencies |
 | CI | GitHub Actions | Lint/test/build on every PR |
+| City reference data | `hflabs/city` (Wikipedia city list), CC BY-SA 4.0 | Full Russian city directory with coordinates; attribution recorded in README/migration |
 
 ## Privacy and security defaults
 
@@ -73,11 +102,21 @@ same server-side access checks instead of adding client-side visibility rules.
 - Public dog cards are opt-in; the response contains only name, photo, breed,
   sex and age in months. Missing and hidden cards both return `404 dog_not_found`.
 - Health records are private to the owner and are not diagnoses or dosages.
-- Place endpoints require authentication in slice 5; anonymous public read
-  access and rate limiting remain open. Exact browser geolocation is requested
-  only on explicit click, sent only as search coordinates and never stored or
-  logged. Places are visible only in public statuses; `NEEDS_REVIEW` and
-  `REJECTED` (and disabled demo rows) return the same `404 place_not_found`.
+- Place, suggestion and review endpoints require authentication; anonymous public
+  read access, generic reports and rate limiting remain open. Exact browser
+  geolocation is requested only on explicit click, sent only as search
+  coordinates and never stored or logged. Places are visible only in public
+  statuses; `NEEDS_REVIEW` and `REJECTED` (and disabled demo rows) return the
+  same `404 place_not_found`.
+- Moderation endpoints require the `MODERATOR` or `ADMIN` role checked on the
+  server per request; roles are not self-assignable through the API. Queue
+  responses omit author/submitter identity and emails. Review responses omit
+  author identity. The audit log stores only ids, action code and timestamps.
+- Demo places cannot be approved/verified or reviewed. User suggestions are
+  created hidden and only become searchable after a moderator approves them as
+  `MODERATOR_VERIFIED` with a real verification timestamp; that approval
+  semantics is a technical default (open question #4), not a settled
+  verification policy.
 - No map tiles or geocoding provider is embedded. The external route action on
   place details stays disabled unless `NEXT_PUBLIC_ROUTE_URL_TEMPLATE` is set
   with `{lat}`/`{lon}` placeholders; the provider choice is an open question.

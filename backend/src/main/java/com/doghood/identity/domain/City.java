@@ -17,6 +17,9 @@ public class City {
     @Column(nullable = false)
     private String name;
 
+    @Column(nullable = false, length = 160)
+    private String region;
+
     @Column(name = "country_code", nullable = false, length = 2)
     private String countryCode;
 
@@ -25,6 +28,9 @@ public class City {
 
     @Column(name = "is_demo", nullable = false)
     private boolean demo;
+
+    @Column(name = "featured_order")
+    private Integer featuredOrder;
 
     @Column(name = "center_lat")
     private Double centerLat;
@@ -43,6 +49,10 @@ public class City {
         return name;
     }
 
+    public String getRegion() {
+        return region;
+    }
+
     public String getCountryCode() {
         return countryCode;
     }
@@ -53,6 +63,10 @@ public class City {
 
     public boolean isDemo() {
         return demo;
+    }
+
+    public Integer getFeaturedOrder() {
+        return featuredOrder;
     }
 
     public Double getCenterLat() {

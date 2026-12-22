@@ -1,6 +1,9 @@
+export type UserRole = "USER" | "MODERATOR" | "ADMIN";
+
 export type City = {
   id: string;
   name: string;
+  region: string | null;
   countryCode: string;
   timeZone: string;
   demo: boolean;
@@ -14,6 +17,7 @@ export type OwnerProfile = {
   city: City | null;
   locale: string;
   onboardingCompleted: boolean;
+  role: UserRole;
 };
 
 export type AuthResponse = {
@@ -219,6 +223,107 @@ export type PlaceSearchParams = {
   offset?: number;
 };
 
+export type PlaceSuggestionStatus = "PENDING" | "APPROVED" | "REJECTED";
+
+export type PlaceSuggestion = {
+  id: string;
+  placeId: string;
+  status: PlaceSuggestionStatus;
+  name: string;
+  category: PlaceCategory;
+  address: string;
+  lat: number;
+  lon: number;
+  createdAt: string;
+  updatedAt: string;
+  moderatedAt: string | null;
+};
+
+export type PlaceSuggestionInput = {
+  name: string;
+  categorySlug: string;
+  address: string;
+  lat: number;
+  lon: number;
+  description?: string;
+  visitingRules?: string;
+  phone?: string;
+  website?: string;
+  openingHours?: string;
+};
+
+export type ReviewModerationStatus = "NEEDS_REVIEW" | "PUBLISHED" | "REJECTED";
+
+export type PlaceReview = {
+  id: string;
+  placeId: string;
+  rating: number;
+  text: string;
+  moderationStatus: ReviewModerationStatus;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PlaceReviewPage = {
+  items: PlaceReview[];
+  total: number;
+  averageRating: number | null;
+  limit: number;
+  offset: number;
+};
+
+export type PlaceReviewInput = {
+  rating: number;
+  text: string;
+};
+
+export type ModerationItemType = "PLACE_SUGGESTION" | "PLACE_REVIEW";
+
+export type ModerationPlace = {
+  placeId: string;
+  category: PlaceCategory;
+  name: string;
+  address: string;
+  lat: number;
+  lon: number;
+  description: string | null;
+  visitingRules: string | null;
+  phone: string | null;
+  website: string | null;
+  openingHours: string | null;
+};
+
+export type ModerationReview = {
+  reviewId: string;
+  placeId: string;
+  placeName: string;
+  rating: number;
+  text: string;
+  createdAt: string;
+};
+
+export type ModerationItem = {
+  type: ModerationItemType;
+  id: string;
+  createdAt: string;
+  place: ModerationPlace | null;
+  review: ModerationReview | null;
+};
+
+export type ModerationQueue = {
+  items: ModerationItem[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type ModerationDecision = {
+  type: ModerationItemType;
+  id: string;
+  status: string;
+  decidedAt: string;
+};
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -252,7 +357,14 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   reminder_not_active: "Напоминание уже выполнено",
   reminder_in_past: "Выберите время в будущем",
   place_not_found: "Место не найдено",
-  invalid_filter: "Проверьте параметры поиска мест",
+  invalid_filter: "Проверьте параметры запроса",
+  forbidden: "Недостаточно прав для этого действия",
+  profile_city_required: "Сначала выберите город в профиле",
+  suggestion_not_found: "Предложение не найдено",
+  review_not_found: "Отзыв не найден",
+  review_already_exists: "Вы уже отправляли отзыв об этом месте",
+  review_not_allowed: "Демо-места нельзя оценивать",
+  moderation_conflict: "Решение уже принято. Обновите список.",
   timezone_unavailable:
     "Сначала укажите город в профиле — от него зависит часовой пояс напоминаний",
   unsupported_media_type: "Неподдерживаемый формат запроса",
@@ -345,8 +457,12 @@ export const api = {
     return request<OwnerProfile>("/api/v1/me", { method: "GET" }, token);
   },
 
-  getCities(token: string) {
-    return request<City[]>("/api/v1/cities", { method: "GET" }, token);
+  getCities(token: string, params?: { q?: string; limit?: number }) {
+    const query = new URLSearchParams();
+    if (params?.q?.trim()) query.set("q", params.q.trim());
+    if (params?.limit !== undefined) query.set("limit", String(params.limit));
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request<City[]>(`/api/v1/cities${suffix}`, { method: "GET" }, token);
   },
 
   completeOnboarding(token: string, cityId: string, locale: string) {
@@ -355,6 +471,17 @@ export const api = {
       {
         method: "PATCH",
         body: JSON.stringify({ cityId, locale }),
+      },
+      token,
+    );
+  },
+
+  changeCity(token: string, cityId: string) {
+    return request<OwnerProfile>(
+      "/api/v1/me/city",
+      {
+        method: "PATCH",
+        body: JSON.stringify({ cityId }),
       },
       token,
     );
@@ -518,5 +645,86 @@ export const api = {
 
   getPlace(token: string, placeId: string) {
     return request<PlaceDetail>(`/api/v1/places/${placeId}`, { method: "GET" }, token);
+  },
+
+  suggestPlace(token: string, input: PlaceSuggestionInput) {
+    return request<PlaceSuggestion>(
+      "/api/v1/places/suggestions",
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+      token,
+    );
+  },
+
+  getMyPlaceSuggestions(token: string) {
+    return request<PlaceSuggestion[]>("/api/v1/places/suggestions", { method: "GET" }, token);
+  },
+
+  getPlaceReviews(token: string, placeId: string, limit = 10, offset = 0) {
+    const query = new URLSearchParams();
+    query.set("limit", String(limit));
+    query.set("offset", String(offset));
+    return request<PlaceReviewPage>(
+      `/api/v1/places/${placeId}/reviews?${query.toString()}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  getMyPlaceReview(token: string, placeId: string) {
+    return request<PlaceReview>(
+      `/api/v1/places/${placeId}/reviews/me`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  createPlaceReview(token: string, placeId: string, input: PlaceReviewInput) {
+    return request<PlaceReview>(
+      `/api/v1/places/${placeId}/reviews`,
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+      token,
+    );
+  },
+
+  getModerationQueue(
+    token: string,
+    params?: { type?: ModerationItemType; limit?: number; offset?: number },
+  ) {
+    const query = new URLSearchParams();
+    if (params?.type) query.set("type", params.type);
+    if (params?.limit !== undefined) query.set("limit", String(params.limit));
+    if (params?.offset !== undefined) query.set("offset", String(params.offset));
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request<ModerationQueue>(
+      `/api/v1/moderation/queue${suffix}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  decidePlaceSuggestion(
+    token: string,
+    suggestionId: string,
+    decision: "approve" | "reject",
+  ) {
+    return request<ModerationDecision>(
+      `/api/v1/moderation/place-suggestions/${suggestionId}/${decision}`,
+      { method: "POST" },
+      token,
+    );
+  },
+
+  decideReview(token: string, reviewId: string, decision: "approve" | "reject") {
+    return request<ModerationDecision>(
+      `/api/v1/moderation/reviews/${reviewId}/${decision}`,
+      { method: "POST" },
+      token,
+    );
   },
 };

@@ -1,6 +1,7 @@
 package com.doghood.owner.api;
 
 import com.doghood.common.security.AuthenticatedUser;
+import com.doghood.owner.api.dto.ChangeCityRequest;
 import com.doghood.owner.api.dto.OnboardingRequest;
 import com.doghood.owner.api.dto.OwnerProfileResponse;
 import com.doghood.owner.service.OwnerProfileService;
@@ -33,5 +34,13 @@ public class OwnerProfileController {
             @Valid @RequestBody OnboardingRequest request
     ) {
         return profiles.completeOnboarding(user.userId(), request);
+    }
+
+    @PatchMapping("/me/city")
+    public OwnerProfileResponse changeCity(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @Valid @RequestBody ChangeCityRequest request
+    ) {
+        return profiles.changeCity(user.userId(), request);
     }
 }

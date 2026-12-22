@@ -5,13 +5,17 @@ const OWNER_PROFILE = {
   email: "dog-owner-e2e@example.com",
   city: {
     id: "11111111-1111-4111-8111-111111111111",
-    name: "Демо-город",
+    name: "Москва",
+    region: "Москва",
     countryCode: "RU",
     timeZone: "Europe/Moscow",
-    demo: true,
+    demo: false,
+    centerLat: 55.751244,
+    centerLon: 37.618423,
   },
   locale: "ru",
   onboardingCompleted: true,
+  role: "USER",
 };
 
 const DOG = {

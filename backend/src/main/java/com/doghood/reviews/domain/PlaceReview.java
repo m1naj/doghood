@@ -1,0 +1,110 @@
+package com.doghood.reviews.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+import java.time.Instant;
+import java.util.UUID;
+
+@Entity
+@Table(name = "place_reviews")
+public class PlaceReview {
+
+    @Id
+    private UUID id;
+
+    @Column(name = "place_id", nullable = false, updatable = false)
+    private UUID placeId;
+
+    @Column(name = "user_id", nullable = false, updatable = false)
+    private UUID userId;
+
+    @Column(nullable = false)
+    private int rating;
+
+    @Column(nullable = false, length = 2000)
+    private String text;
+
+    @Column(name = "moderation_status", nullable = false, length = 16)
+    @Enumerated(EnumType.STRING)
+    private ReviewModerationStatus moderationStatus;
+
+    @Column(name = "moderated_by")
+    private UUID moderatedBy;
+
+    @Column(name = "moderated_at")
+    private Instant moderatedAt;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
+    protected PlaceReview() {
+    }
+
+    public PlaceReview(UUID id, UUID placeId, UUID userId, int rating, String text, Instant createdAt) {
+        if (rating < 1 || rating > 5) {
+            throw new IllegalArgumentException("Rating must be between 1 and 5");
+        }
+        this.id = id;
+        this.placeId = placeId;
+        this.userId = userId;
+        this.rating = rating;
+        this.text = text;
+        this.moderationStatus = ReviewModerationStatus.NEEDS_REVIEW;
+        this.createdAt = createdAt;
+        this.updatedAt = createdAt;
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public UUID getPlaceId() {
+        return placeId;
+    }
+
+    public int getRating() {
+        return rating;
+    }
+
+    public String getText() {
+        return text;
+    }
+
+    public ReviewModerationStatus getModerationStatus() {
+        return moderationStatus;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public void publish(UUID moderatorId, Instant at) {
+        decide(ReviewModerationStatus.PUBLISHED, moderatorId, at);
+    }
+
+    public void reject(UUID moderatorId, Instant at) {
+        decide(ReviewModerationStatus.REJECTED, moderatorId, at);
+    }
+
+    private void decide(ReviewModerationStatus next, UUID moderatorId, Instant at) {
+        if (moderationStatus != ReviewModerationStatus.NEEDS_REVIEW || moderatorId == null || at == null) {
+            throw new IllegalStateException("Only reviews awaiting moderation can be decided");
+        }
+        this.moderationStatus = next;
+        this.moderatedBy = moderatorId;
+        this.moderatedAt = at;
+        this.updatedAt = at;
+    }
+}

@@ -4,20 +4,22 @@ Product decisions still required from the team. Do not silently invent answers.
 
 | # | Question | Blocks | Current implementation status |
 | --- | --- | --- | --- |
-| 1 | First pilot city / district | Places seed, locale, nearby tests | Still open. The single row returned by `/api/v1/cities` is **not** a pilot-city decision; it is explicitly `demo=true` and labelled as demo in the UI. Slice 5 demo places exist only in this demo city, and its center coordinates are only a fallback search anchor. |
-| 2 | Map/geocoding provider (coverage, license, price, attribution) | Map adapters, tile/attribution UI | Still open. Slice 5 ships list-based PostGIS nearby search without map tiles, geocoding or a vendor tie-in. The external route action is disabled unless `NEXT_PUBLIC_ROUTE_URL_TEMPLATE` is configured with `{lat}`/`{lon}`; no provider is chosen in code. |
+| 1 | First pilot city / district | Places seed, locale, nearby tests | Updated by product decision (Dec 2026): the four **test cities** are Москва, Санкт-Петербург, Новосибирск and Красноярск, and the profile picker searches all 1116 cities of Russia from the `hflabs/city` reference list. Test cities are real cities (not `demo=true`). A suggestion is bound to the owner's profile city and becomes public after approval. **Still open:** the final pilot city/district for launch, manual verification of a real place base, and whether the launch stays city-limited. |
+| 2 | Map/geocoding provider (coverage, license, price, attribution) | Map adapters, tile/attribution UI | Still open. Slice 5/6 ship list-based PostGIS nearby search without map tiles, geocoding or a vendor tie-in; city center coordinates come from the city directory and are only a fallback search anchor. The external route action is disabled unless `NEXT_PUBLIC_ROUTE_URL_TEMPLATE` is configured with `{lat}`/`{lon}`; no provider is chosen in code. |
 | 3 | Single MVP social flow: walks/meetups **or** local groups/feed | Community module schema/API | Not implemented. |
-| 4 | Moderation rules: SLA, appeal, rate limits, audit actions | Moderation queue | Still open. Slice 5 defines five statuses and hides `NEEDS_REVIEW`/`REJECTED` behind `404 place_not_found`, but does not implement suggestions, a moderation queue, SLA, appeals or audit actions (slice 6). |
+| 4 | Moderation rules: actual verification checklist, SLA, appeal, rate limits, audit retention, who becomes a moderator/admin | Moderation queue and roles | Slice 6 technical baseline: unified queue over pending place suggestions and reviews, approve/reject decisions, `moderation_actions` audit rows (ids/action codes only), roles `USER`/`MODERATOR`/`ADMIN` stored in `app_users.role` and checked server-side; roles are assigned operationally via DB (no API/UI). Approval of a suggestion currently publishes it as `MODERATOR_VERIFIED` with `lastVerifiedAt=now` — a technical default. **Still open:** what a moderator must actually verify before approving, SLA, appeals, rate limits, audit retention/export, role assignment process and admin panel. |
 | 5 | Auth method and contact verification (email/phone/OAuth) | Production auth | Slice 2 technical assumption only: email + password (BCrypt) with an opaque 12-hour bearer token. No phone, OAuth or contact verification. |
 | 6 | UI locales for pilot (RU only or RU + local language) | Copy/i18n | Slice 2 ships `ru` only; other locales are rejected by the API. |
-| 7 | Demo fixtures policy and labelling in pilot builds | Test data/UX | Slice 2 has one explicitly labeled demo city; Playwright uses explicit API mocks. Slice 5 adds five synthetic demo places only in the demo city, gated by `DOG_PLACES_DEMO_FIXTURES`, labelled “Демо-место · не проверено”, with no verification date, ratings, hours or contacts; setting the flag off stops seeding and hides existing demo rows. Final policy for any non-demo seed in a pilot build remains open. |
+| 7 | Demo fixtures policy and labelling in pilot builds | Test data/UX | The city directory is real reference data (four featured test cities + all cities of Russia from `hflabs/city`, CC BY-SA 4.0; no `demo=true` cities). Five synthetic demo places remain in the Москва test city, gated by `DOG_PLACES_DEMO_FIXTURES` (default `true` locally; set `false` outside local development), labelled “Демо-место · не проверено”, never verified, not reviewable, hidden when the flag is off. Playwright uses explicit API mocks. **Still open:** final policy for any demo fixtures in pilot/production builds (including whether they may live in a real city). |
 | 8 | Retention and account deletion/export policy | Privacy implementation | Not implemented at account level. Slice 4 deletes a dog's stored photo/attachment objects when the photo, health entry or dog is deleted; full account deletion/export is still open. |
 | 9 | S3-compatible storage provider for pilot/staging (local dev uses unmaintained `bitnamilegacy/minio` because official MinIO images are not publicly pullable here) | Attachment storage in deployment | Slice 4 uses the S3-compatible AWS SDK v2 against MinIO locally (`DOG_STORAGE_*` overrides). No production provider chosen. |
 | 10 | Household access rules: invite model, roles, permission scopes, revocation and audit | Sharing dog profiles and health records | Slice 3/4 are owner-only. No household invitations are implemented yet. |
 | 11 | Dog photo and private document policy: upload limits, MIME checks, antivirus, moderation, EXIF stripping, retention | Pet profile media and health attachments | Slice 4 implements the technical baseline: JPEG/PNG/WebP ≤10 MB for profile photos (PDF rejected for photos), JPEG/PNG/WebP/PDF ≤10 MB for health attachments, server-side signature detection, private objects, 5-minute signed URLs, owner-only access and cleanup on replace/delete. **Still open:** antivirus/scanning, moderation of photos, EXIF/location stripping, retention windows and legal policy. |
 | 12 | Notification delivery channels (email/push) and preference controls | Reminder delivery | Slice 4 stores reminders, shows them on the home screen and records completion history only. No email/push sending or preference UI yet; deferred to slice 9. |
 | 13 | Public dog card discovery and abuse controls | How other users find public cards; search/rate limits/reporting | Slice 4 provides an opt-in public card at `GET /api/v1/public/dogs/{id}` (frontend `/dogs/{id}`) exposing only name, photo, breed, sex and age in months. There is no public directory, search, reporting or rate limiting yet; those depend on later slices. |
-| 14 | Anonymous access and rate limiting for places endpoints | Public SEO/website visitors, abuse protection | Slice 5 requires a bearer token for categories, search and detail. Anonymous public read access and per-user/IP rate limiting are not implemented; logged-in-only access and no rate limit are technical defaults, not final decisions. |
+| 14 | Anonymous access and rate limiting for places/reviews/moderation | Public SEO/website visitors, abuse protection | Slices 5/6 require a bearer token for categories, search, detail, suggestions, reviews and moderation. Anonymous public read access and per-user/IP rate limiting are not implemented; logged-in-only access and no rate limit are technical defaults, not final decisions. |
+| 15 | Place photos and comments/replies | Place media, review threads | Product direction (Dec 2026): users may later add photos/comments to places and reviews. Not implemented: slice 6 supports text + rating reviews only (one per user per place, moderated). Media moderation/antivirus, comment threading, rate limits and deletion rules are open. |
+| 16 | Role management and admin panel | Assigning `MODERATOR`/`ADMIN`, user/media moderation tooling | Slice 6 stores roles in `app_users.role` and enforces them server-side, but roles can only be assigned operationally (SQL). No API/UI for granting/revoking roles or an admin panel; assignment process and admin capabilities remain open. |
 
 ### Slice 2 assumptions that are not product decisions
 
@@ -25,7 +27,8 @@ Product decisions still required from the team. Do not silently invent answers.
 - The browser keeps the token in React memory only (no `localStorage`, cookie or
   analytics). Reloading the page signs the user out.
 - Logout revokes only the current session; there is no "log out everywhere" yet.
-- The city list is deliberately minimal until `OPEN QUESTION #1` is answered.
+- The city list is four featured test cities by default with search across all
+  cities of Russia; see slice 6 defaults below and open question #1.
 
 ### Slice 4 technical defaults that are not product decisions
 
@@ -50,8 +53,37 @@ Product decisions still required from the team. Do not silently invent answers.
   `lastVerifiedAt` is displayed as verified; demo rows are excluded from that
   claim by a database constraint.
 - All place endpoints require bearer auth for now. Exact browser geolocation is
-  opt-in per click and never stored server-side; the demo city center is only a
-  fallback anchor. Neither choice settles open questions #1, #2 or #14.
+  opt-in per click and never stored server-side; the Москва test-city center is
+  only a fallback anchor. Neither choice settles open questions #1, #2 or #14.
+
+### Slice 6 technical defaults that are not product decisions
+
+- City directory source: `hflabs/city` (<https://github.com/hflabs/city>,
+  accessed 2026-12-22), based on the Wikipedia list of cities of Russia,
+  licensed CC BY-SA 4.0. Region labels, coordinates and IANA time zones are
+  normalized; 1116 cities are stored (empty city names were resolved from the
+  dataset's area/address fields and one subordinate settlement row was
+  excluded). The four featured
+  test cities are Москва, Санкт-Петербург, Новосибирск and Красноярск in that
+  order; all other cities are reachable via search. This does not decide the
+  final pilot city/district (#1) and is not a navigation/geocoding dataset.
+- `GET /api/v1/cities` defaults to featured cities only; `q` max 80 chars and
+  `limit` 1..50 are validation guards, not product promises. `PATCH
+  /api/v1/me/city` changes only the city (locale and onboarding state stay).
+- Place suggestions require a completed owner profile city and are bound to the
+  city current at submission. Approving publishes as `MODERATOR_VERIFIED` with
+  `lastVerifiedAt=now`; rejecting keeps the card hidden. Actual verification
+  rules remain open (#4).
+- Reviews require a published non-demo place, one per user per place, rating
+  1..5 and trimmed text 10..2000 chars. New reviews are `NEEDS_REVIEW` until a
+  moderator publishes or rejects them; averages use only published reviews and
+  are rounded to one decimal. Missing pagination parameters default to limit 10;
+  ranges are validation guards.
+- Roles `USER`/`MODERATOR`/`ADMIN` are stored in the database; registration
+  always creates `USER`; moderation endpoints require `MODERATOR` or `ADMIN`.
+  Role assignment is operational only until role management is designed (#16).
+- No rate limits, generic reports (`POST /api/v1/reports`), place photos or
+  comments are implemented in slice 6 (#14, #15).
 
 Per `Doghood_OpenCode_Master_Prompt_2026.md`: if requirements conflict, stop and
 ask; unknown product decisions are recorded here as `OPEN QUESTION`.

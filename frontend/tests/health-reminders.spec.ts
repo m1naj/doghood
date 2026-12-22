@@ -2,10 +2,13 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 
 const CITY = {
   id: "11111111-1111-4111-8111-111111111111",
-  name: "Демо-город",
+  name: "Москва",
+  region: "Москва",
   countryCode: "RU",
   timeZone: "Europe/Moscow",
-  demo: true,
+  demo: false,
+  centerLat: 55.751244,
+  centerLon: 37.618423,
 };
 
 const OWNER_PROFILE = {
@@ -14,6 +17,7 @@ const OWNER_PROFILE = {
   city: CITY,
   locale: "ru",
   onboardingCompleted: true,
+  role: "USER",
 };
 
 const DOG_ID = "33333333-3333-4333-8333-333333333333";

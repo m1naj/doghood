@@ -3,6 +3,7 @@ package com.doghood.owner.service;
 import com.doghood.identity.domain.AppUser;
 import com.doghood.identity.domain.City;
 import com.doghood.identity.repo.CityRepository;
+import com.doghood.owner.api.dto.ChangeCityRequest;
 import com.doghood.owner.api.dto.CitySummary;
 import com.doghood.owner.api.dto.OnboardingRequest;
 import com.doghood.owner.api.dto.OwnerProfileResponse;
@@ -53,6 +54,14 @@ public class OwnerProfileService {
         return toResponse(profile);
     }
 
+    @Transactional
+    public OwnerProfileResponse changeCity(UUID userId, ChangeCityRequest request) {
+        OwnerProfile profile = requireProfile(userId);
+        City city = cities.findById(request.cityId()).orElseThrow(CityNotFoundException::new);
+        profile.changeCity(city);
+        return toResponse(profile);
+    }
+
     private OwnerProfile requireProfile(UUID userId) {
         return profiles.findByUserId(userId).orElseThrow(OwnerProfileNotFoundException::new);
     }
@@ -62,6 +71,7 @@ public class OwnerProfileService {
         CitySummary citySummary = city == null ? null : new CitySummary(
                 city.getId(),
                 city.getName(),
+                city.getRegion(),
                 city.getCountryCode(),
                 city.getTimeZone(),
                 city.isDemo(),
@@ -74,7 +84,8 @@ public class OwnerProfileService {
                 profile.getUser().getEmail(),
                 citySummary,
                 profile.getLocale(),
-                profile.isOnboardingCompleted()
+                profile.isOnboardingCompleted(),
+                profile.getUser().getRole()
         );
     }
 }

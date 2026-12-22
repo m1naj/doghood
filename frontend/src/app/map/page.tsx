@@ -364,6 +364,16 @@ export default function MapPage() {
         Места показываются списком с расстоянием по координатам.
       </p>
 
+      <div className="place-toolbar">
+        <p className="form-hint">
+          Знаете место, которого нет в списке? Предложите его — после проверки модератором
+          карточку увидят пользователи вашего города.
+        </p>
+        <Link className="button button--secondary" href="/places/suggest">
+          Предложить место
+        </Link>
+      </div>
+
       <section className="place-anchor card" aria-labelledby="place-anchor-title">
         <h2 className="section-title" id="place-anchor-title">
           Точка поиска

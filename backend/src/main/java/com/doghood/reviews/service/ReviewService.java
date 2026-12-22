@@ -1,0 +1,199 @@
+package com.doghood.reviews.service;
+
+import com.doghood.places.service.PlaceReviewTarget;
+import com.doghood.places.service.PlaceService;
+import com.doghood.reviews.api.dto.PlaceReviewPageResponse;
+import com.doghood.reviews.api.dto.PlaceReviewRequest;
+import com.doghood.reviews.api.dto.PlaceReviewResponse;
+import com.doghood.reviews.api.exception.InvalidReviewFilterException;
+import com.doghood.reviews.api.exception.ReviewAlreadyExistsException;
+import com.doghood.reviews.api.exception.ReviewConflictException;
+import com.doghood.reviews.api.exception.ReviewNotAllowedException;
+import com.doghood.reviews.api.exception.ReviewNotFoundException;
+import com.doghood.reviews.api.exception.ReviewValidationException;
+import com.doghood.reviews.domain.PlaceReview;
+import com.doghood.reviews.domain.ReviewModerationStatus;
+import com.doghood.reviews.repo.PlaceReviewRepository;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@Service
+public class ReviewService {
+
+    public static final int DEFAULT_LIMIT = 10;
+    public static final int MAX_LIMIT = 50;
+    private static final int MAX_OFFSET = 10_000;
+
+    private final PlaceReviewRepository reviews;
+    private final PlaceService places;
+
+    public ReviewService(PlaceReviewRepository reviews, PlaceService places) {
+        this.reviews = reviews;
+        this.places = places;
+    }
+
+    @Transactional
+    public PlaceReviewResponse create(UUID userId, UUID placeId, PlaceReviewRequest request) {
+        PlaceReviewTarget target = places.getReviewTarget(placeId);
+        if (target.demo()) {
+            throw new ReviewNotAllowedException();
+        }
+        if (reviews.existsByPlaceIdAndUserId(placeId, userId)) {
+            throw new ReviewAlreadyExistsException();
+        }
+        if (request.rating() == null || request.rating() < 1 || request.rating() > 5) {
+            throw new ReviewValidationException();
+        }
+        String text = request.text() == null ? "" : request.text().trim();
+        if (text.length() < 10 || text.length() > 2000) {
+            throw new ReviewValidationException();
+        }
+
+        PlaceReview review = new PlaceReview(
+                UUID.randomUUID(),
+                placeId,
+                userId,
+                request.rating(),
+                text,
+                Instant.now()
+        );
+        try {
+            reviews.saveAndFlush(review);
+        } catch (DataIntegrityViolationException exception) {
+            // A concurrent request from the same author hit the unique (place, user) constraint.
+            throw new ReviewAlreadyExistsException();
+        }
+        return PlaceReviewResponse.from(review);
+    }
+
+    @Transactional(readOnly = true)
+    public PlaceReviewPageResponse listPublished(UUID placeId, String limitRaw, String offsetRaw) {
+        places.getReviewTarget(placeId);
+        int limit = parseLimit(limitRaw);
+        int offset = parseOffset(offsetRaw);
+
+        long total = reviews.countByPlaceIdAndModerationStatus(placeId, ReviewModerationStatus.PUBLISHED);
+        if (total == 0) {
+            return new PlaceReviewPageResponse(List.of(), 0, null, limit, offset);
+        }
+
+        // Offset paging over a bounded window: offset is capped at 10000 and limit at 50.
+        int fetchSize = offset + limit;
+        Sort newestFirst = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
+        List<PlaceReview> window = reviews.findByPlaceIdAndModerationStatus(
+                placeId,
+                ReviewModerationStatus.PUBLISHED,
+                PageRequest.of(0, fetchSize, newestFirst)
+        );
+        List<PlaceReviewResponse> items = window.stream()
+                .skip(offset)
+                .limit(limit)
+                .map(PlaceReviewResponse::from)
+                .toList();
+
+        Double rawAverage = reviews.averageRating(placeId, ReviewModerationStatus.PUBLISHED);
+        Double averageRating = rawAverage == null
+                ? null
+                : BigDecimal.valueOf(rawAverage).setScale(1, RoundingMode.HALF_UP).doubleValue();
+
+        return new PlaceReviewPageResponse(items, total, averageRating, limit, offset);
+    }
+
+    @Transactional(readOnly = true)
+    public PlaceReviewResponse getMine(UUID userId, UUID placeId) {
+        PlaceReviewTarget target = places.getReviewTarget(placeId);
+        if (target.demo()) {
+            throw new ReviewNotFoundException();
+        }
+        return reviews.findByPlaceIdAndUserId(placeId, userId)
+                .map(PlaceReviewResponse::from)
+                .orElseThrow(ReviewNotFoundException::new);
+    }
+
+    @Transactional
+    public Instant publish(UUID reviewId, UUID moderatorId) {
+        return decide(reviewId, moderatorId, true);
+    }
+
+    @Transactional
+    public Instant reject(UUID reviewId, UUID moderatorId) {
+        return decide(reviewId, moderatorId, false);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<UUID, ReviewModerationItem> getModerationItems(Collection<UUID> reviewIds) {
+        if (reviewIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, ReviewModerationItem> result = new HashMap<>();
+        for (PlaceReview review : reviews.findAllById(reviewIds)) {
+            result.put(review.getId(), new ReviewModerationItem(
+                    review.getId(),
+                    review.getPlaceId(),
+                    review.getRating(),
+                    review.getText(),
+                    review.getModerationStatus(),
+                    review.getCreatedAt()
+            ));
+        }
+        return result;
+    }
+
+    private Instant decide(UUID reviewId, UUID moderatorId, boolean publish) {
+        PlaceReview review = reviews.findForUpdate(reviewId)
+                .orElseThrow(ReviewNotFoundException::new);
+        if (review.getModerationStatus() != ReviewModerationStatus.NEEDS_REVIEW) {
+            throw new ReviewConflictException();
+        }
+        Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        if (publish) {
+            review.publish(moderatorId, at);
+        } else {
+            review.reject(moderatorId, at);
+        }
+        return at;
+    }
+
+    private static int parseLimit(String raw) {
+        if (raw == null) {
+            return DEFAULT_LIMIT;
+        }
+        try {
+            int value = Integer.parseInt(raw.trim());
+            if (value < 1 || value > MAX_LIMIT) {
+                throw new InvalidReviewFilterException();
+            }
+            return value;
+        } catch (NumberFormatException exception) {
+            throw new InvalidReviewFilterException();
+        }
+    }
+
+    private static int parseOffset(String raw) {
+        if (raw == null) {
+            return 0;
+        }
+        try {
+            int value = Integer.parseInt(raw.trim());
+            if (value < 0 || value > MAX_OFFSET) {
+                throw new InvalidReviewFilterException();
+            }
+            return value;
+        } catch (NumberFormatException exception) {
+            throw new InvalidReviewFilterException();
+        }
+    }
+}

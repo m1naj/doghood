@@ -5,10 +5,11 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 // verified-moderation presentation, which no real seeded place claims yet.
 const CITY = {
   id: "11111111-1111-4111-8111-111111111111",
-  name: "Демо-город",
+  name: "Москва",
+  region: "Москва",
   countryCode: "RU",
   timeZone: "Europe/Moscow",
-  demo: true,
+  demo: false,
   centerLat: 55.751244,
   centerLon: 37.618423,
 };
@@ -19,6 +20,7 @@ const OWNER_PROFILE = {
   city: CITY,
   locale: "ru",
   onboardingCompleted: true,
+  role: "USER",
 };
 
 const CATEGORIES = [
@@ -280,6 +282,22 @@ test("owner searches nearest places, filters them and opens honest demo and veri
     }
     await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
   });
+  await page.route(new RegExp(`/api/v1/places/${MOCK_VERIFIED_ID}/reviews/me$`), async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() === "GET") {
+      await json(route, 404, { code: "review_not_found", message: "Review not found" });
+      return;
+    }
+    await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+  });
+  await page.route(new RegExp(`/api/v1/places/${MOCK_VERIFIED_ID}/reviews(\\?.*)?$`), async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() === "GET") {
+      await json(route, 200, { items: [], total: 0, averageRating: null, limit: 5, offset: 0 });
+      return;
+    }
+    await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+  });
 
   await signIn(page);
   await openMainTab(page, "Карта");
@@ -325,12 +343,12 @@ test("owner searches nearest places, filters them and opens honest demo and veri
   await expect(cafeCard).toContainText("1,3 км");
   await expect(verifiedCard).toContainText("Проверено модератором · 1 декабря 2026");
 
-  // Fallback anchor: the explicitly demo city center from the owner profile.
-  await page.getByRole("button", { name: "Искать в центре города Демо-город" }).click();
+  // Fallback anchor: the center of the test city from the owner profile.
+  await page.getByRole("button", { name: "Искать в центре города Москва" }).click();
   await expect.poll(() => nearbyRequests.length).toBe(2);
   expect(nearbyRequests[1].searchParams.get("lat")).toBe("55.751244");
   expect(nearbyRequests[1].searchParams.get("lon")).toBe("37.618423");
-  await expect(page.getByText("Поиск от центра города Демо-город.")).toBeVisible();
+  await expect(page.getByText("Поиск от центра города Москва.")).toBeVisible();
   await expect(page.locator(".place-results__summary")).toHaveText(
     "Найдено мест: 3. Показано: 3.",
   );
@@ -483,7 +501,7 @@ test("map explains denied geolocation and recovers from a failed search via city
   await expect(page.getByText("Поиск ещё не запущен")).toBeVisible();
   expect(nearbyCount).toBe(0);
 
-  await page.getByRole("button", { name: "Искать в центре города Демо-город" }).click();
+  await page.getByRole("button", { name: "Искать в центре города Москва" }).click();
   await expect(page.getByText("Не удалось найти места")).toBeVisible();
   await expect(
     page.getByText("Не удалось выполнить запрос. Попробуйте ещё раз."),
@@ -494,7 +512,7 @@ test("map explains denied geolocation and recovers from a failed search via city
   await expect(page.locator(".place-results__summary")).toHaveText(
     "Найдено мест: 1. Показано: 1.",
   );
-  await expect(page.getByText("Поиск от центра города Демо-город.")).toBeVisible();
+  await expect(page.getByText("Поиск от центра города Москва.")).toBeVisible();
   await expect(
     page.locator("article.place-card").filter({ hasText: DEMO_PARK.name }),
   ).toBeVisible();

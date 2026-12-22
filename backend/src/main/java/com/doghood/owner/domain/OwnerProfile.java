@@ -73,4 +73,9 @@ public class OwnerProfile {
         this.locale = locale;
         this.onboardingCompletedAt = now;
     }
+
+    /** Changes the owner's city without altering locale or onboarding state. */
+    public void changeCity(City city) {
+        this.city = city;
+    }
 }

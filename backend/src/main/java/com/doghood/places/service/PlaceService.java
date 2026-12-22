@@ -20,7 +20,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -142,6 +144,31 @@ public class PlaceService {
                 place.getCreatedAt(),
                 place.getUpdatedAt()
         );
+    }
+
+    /**
+     * Resolves a publicly readable card for the reviews module. Hidden,
+     * rejected and disabled demo rows keep the same 404 as missing cards.
+     */
+    @Transactional(readOnly = true)
+    public PlaceReviewTarget getReviewTarget(UUID placeId) {
+        Place place = places.findById(placeId)
+                .filter(candidate -> candidate.getVerificationStatus().isPubliclyVisible())
+                .filter(candidate -> demoFixturesEnabled || !candidate.isDemo())
+                .orElseThrow(PlaceNotFoundException::new);
+        return new PlaceReviewTarget(place.getId(), place.getName(), place.isDemo());
+    }
+
+    @Transactional(readOnly = true)
+    public Map<UUID, String> getPlaceNames(Collection<UUID> placeIds) {
+        if (placeIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, String> result = new HashMap<>();
+        for (Place place : places.findAllById(placeIds)) {
+            result.put(place.getId(), place.getName());
+        }
+        return result;
     }
 
     private static List<PlaceAttributeResponse> attributeResponses(List<PlaceAttribute> placeAttributes) {

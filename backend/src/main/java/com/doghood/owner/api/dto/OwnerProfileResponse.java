@@ -1,5 +1,7 @@
 package com.doghood.owner.api.dto;
 
+import com.doghood.common.security.UserRole;
+
 import java.util.UUID;
 
 public record OwnerProfileResponse(
@@ -7,6 +9,7 @@ public record OwnerProfileResponse(
         String email,
         CitySummary city,
         String locale,
-        boolean onboardingCompleted
+        boolean onboardingCompleted,
+        UserRole role
 ) {
 }

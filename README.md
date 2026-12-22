@@ -4,9 +4,10 @@ Mobile-first superapp for dog owners in the CIS. Development is staged; the
 repository currently contains **slice 0 (foundation/app shell), slice 2 (auth,
 owner profile, city/locale), slice 3 (dog profiles and owner-only permissions),
 slice 4 (dog profile photos + opt-in public dog card, private health journal
-with attachments, and reminders) and slice 5 (places directory with categories,
-attributes, filters and PostGIS nearby search)**. See
-`Doghood_Full_TZ_Superapp_2026.docx`
+with attachments, and reminders), slice 5 (places directory with categories,
+attributes, filters and PostGIS nearby search) and slice 6 (Russian city
+directory with profile search and city change, place suggestions, reviews and
+the moderation queue)**. See `Doghood_Full_TZ_Superapp_2026.docx`
 (source of truth) and `Doghood_OpenCode_Master_Prompt_2026.md` (working rules).
 Product decisions that are not made yet are listed in
 [docs/open-questions.md](docs/open-questions.md).
@@ -51,9 +52,10 @@ development) controls the explicitly labelled demo places described below.
 | POST | `/api/v1/auth/register` | no | Create account + owner profile |
 | POST | `/api/v1/auth/login` | no | Issue an opaque 12-hour bearer token |
 | POST | `/api/v1/auth/logout` | yes | Revoke current session |
-| GET | `/api/v1/cities` | yes | Selectable cities (currently one labeled demo city) |
-| GET | `/api/v1/me` | yes | Current owner profile |
+| GET | `/api/v1/cities?q=&limit=` | yes | Featured test cities by default; search across all cities of Russia |
+| GET | `/api/v1/me` | yes | Current owner profile (includes role and city/region) |
 | PATCH | `/api/v1/me/onboarding` | yes | Save city and locale |
+| PATCH | `/api/v1/me/city` | yes | Change the owner's city (`{cityId}`) after onboarding |
 | POST | `/api/v1/dogs` | yes | Create a dog profile for the current owner |
 | GET | `/api/v1/dogs` | yes | List the current owner's dog profiles |
 | GET | `/api/v1/dogs/{id}` | yes | Read one dog profile (owner-only) |
@@ -75,6 +77,16 @@ development) controls the explicitly labelled demo places described below.
 | GET | `/api/v1/places/categories` | yes | Fixed place-category taxonomy ordered for UI |
 | GET | `/api/v1/places/nearby` | yes | PostGIS radius search with category, text, attribute and verification filters |
 | GET | `/api/v1/places/{id}` | yes | Place detail with source, verification status, attributes and honest unknown fields |
+| POST | `/api/v1/places/suggestions` | yes | Suggest a new place in the owner's city (goes to moderation) |
+| GET | `/api/v1/places/suggestions` | yes | List the current owner's own suggestions and their statuses |
+| POST | `/api/v1/places/{id}/reviews` | yes | Submit a review for a published non-demo place (goes to moderation) |
+| GET | `/api/v1/places/{id}/reviews?limit=&offset=` | yes | Public list of published reviews with average rating |
+| GET | `/api/v1/places/{id}/reviews/me` | yes | Current owner's own review (any moderation status) or `404 review_not_found` |
+| GET | `/api/v1/moderation/queue?type=&limit=&offset=` | moderator/admin | Pending place suggestions and reviews, oldest first |
+| POST | `/api/v1/moderation/place-suggestions/{id}/approve` | moderator/admin | Publish the suggested card as `MODERATOR_VERIFIED` with the current date |
+| POST | `/api/v1/moderation/place-suggestions/{id}/reject` | moderator/admin | Reject the suggestion; the card stays hidden |
+| POST | `/api/v1/moderation/reviews/{id}/approve` | moderator/admin | Publish a pending review |
+| POST | `/api/v1/moderation/reviews/{id}/reject` | moderator/admin | Reject a pending review |
 
 Example:
 
@@ -157,15 +169,17 @@ the product auth decision is made.
   Unknown description, rules, phone, website, opening hours and attributes are
   returned as `null`/absent and shown in the UI as not specified.
 - **Demo fixtures:** five synthetic places (park, dog area, cafe, shop, grooming;
-  no clinic) exist only in the demo city (`is_demo=true`, `source=DEMO_FIXTURE`,
-  status `USER_SUBMITTED`, no verification date, no ratings/reviews/hours/
-  contacts) and are labelled “Демо-место · не проверено”. They are not real
-  organizations and are not a pilot-city decision. The seeder is idempotent and
-  gated by `DOG_PLACES_DEMO_FIXTURES`; when disabled it does not seed, and any
-  existing demo rows are hidden from both search and detail.
-- The city API/`City` response now includes nullable `centerLat`/`centerLon`; the
-  demo city center (`55.751244, 37.618423`) is used only as an explicit fallback
-  search anchor. It is not a pilot-city or map-provider decision.
+  no clinic) exist only in the Москва test city (`is_demo=true`,
+  `source=DEMO_FIXTURE`, status `USER_SUBMITTED`, no verification date, no
+  ratings/reviews/hours/contacts) and are labelled “Демо-место · не проверено”.
+  They are not real organizations. The seeder is idempotent and gated by
+  `DOG_PLACES_DEMO_FIXTURES`; when disabled it does not seed, and any existing
+  demo rows are hidden from both search and detail. Demo fixtures can never be
+  moderated into `MODERATOR_VERIFIED`, and reviews on demo places are rejected
+  with `400 review_not_allowed`.
+- The city API/`City` response includes nullable `centerLat`/`centerLon`; the
+  Москва center (`55.751244, 37.618423`) is used only as an explicit fallback
+  search anchor. No map or geocoding provider is chosen (open question #2).
 - Frontend `/map` is a list-based search (no embedded map tiles because the map
   provider is still an open question). Exact browser geolocation is requested
   only after clicking “Искать рядом”, sent only as search coordinates and never
@@ -175,10 +189,75 @@ the product auth decision is made.
   unknown fields as not specified, and a route action that stays disabled unless
   `NEXT_PUBLIC_ROUTE_URL_TEMPLATE` is configured with `{lat}` and `{lon}`
   placeholders. The route provider is not chosen in code.
-- All place endpoints require a bearer token in slice 5. Anonymous public read
-  access and per-user/IP rate limiting are not implemented yet; they are recorded
-  as open questions. Place suggestions, reviews and the moderation queue belong
-  to slice 6.
+- All place, review, suggestion and moderation endpoints require a bearer token.
+  Anonymous public read access and per-user/IP rate limiting are not implemented
+  yet; they are recorded as open questions. Generic reports (`POST /api/v1/reports`)
+  are not part of slice 6.
+
+### City directory, owner city change, place suggestions, reviews and moderation
+
+- **Test cities and directory:** the four featured test cities are Москва,
+  Санкт-Петербург, Новосибирск and Красноярск. The directory also contains all
+  1116 cities of Russia from the open `hflabs/city` list
+  (<https://github.com/hflabs/city>, based on the Wikipedia list of cities of
+  Russia, CC BY-SA 4.0; accessed 2026-12-22), with normalized region labels,
+  coordinates and IANA time zones (stored as reference data in
+  `V7__russian_cities.sql`). The data is a reference directory only and makes no
+  claim about real places in those cities; the final pilot city/district is
+  still open question #1.
+- `GET /api/v1/cities` without `q` returns the four featured test cities in order
+  (Москва, Санкт-Петербург, Новосибирск, Красноярск). `q` (trimmed, max 80
+  chars) searches all cities by name or region with escaped `ILIKE` wildcards;
+  `limit` defaults to 20 (range 1..50). Invalid `q`/`limit` returns the unified
+  `400 invalid_filter` envelope. Cities are never marked `demo=true` now.
+- `PATCH /api/v1/me/city` with `{cityId}` changes the owner's city at any time
+  after onboarding (locale and onboarding state are preserved; a missing city
+  returns `404 city_not_found`). The profile screen has a searchable “Сменить
+  город” flow; onboarding uses the same searchable picker instead of a fixed
+  select. Existing reminders keep the time zone captured at creation.
+- **Place suggestions:** `POST /api/v1/places/suggestions` requires a completed
+  owner profile with a city (otherwise `400 profile_city_required`). Fields:
+  `name` (2–160), `categorySlug` (fixed taxonomy), `address` (2–240), `lat`
+  (-90..90), `lon` (-180..180), optional `description`/`visitingRules` (≤2000),
+  `phone` (≤40), `website` (http/https only, ≤300) and `openingHours` (≤240).
+  The place is created in the owner's profile city with
+  `source=USER_SUGGESTION`, status `NEEDS_REVIEW` and the suggestion is
+  `PENDING`. It is absent from search and detail until approved.
+- `GET /api/v1/places/suggestions` returns only the caller's own suggestions
+  (`PENDING`, `APPROVED`, `REJECTED`) and never exposes another user's list.
+- **Moderation queue and roles:** `app_users.role` is `USER`, `MODERATOR` or
+  `ADMIN`; new registrations always get `USER`. Roles are assigned operationally
+  (local/dev: SQL update) — there is no self-elevation or role-management API
+  yet. `/api/v1/moderation/**` requires `MODERATOR` or `ADMIN` on the server
+  (401 anonymous, 403 for regular users). The queue merges pending suggestions
+  and reviews oldest first, supports `type=PLACE_SUGGESTION|PLACE_REVIEW`,
+  `limit` (1..50, default 20) and `offset` (0..10000); invalid values return
+  `400 invalid_filter`. Responses contain no author/submitter identity or email.
+- Approving a suggestion marks the suggestion `APPROVED` and the place
+  `MODERATOR_VERIFIED` with `lastVerifiedAt=now`; rejecting marks both `REJECTED`
+  and the card stays hidden. Repeating a decision returns `409
+  moderation_conflict`. This approval semantics is a technical default, not a
+  final verification-policy decision (open question #4).
+- **Reviews:** one review per user per place (duplicate → `409
+  review_already_exists`); `rating` is an integer 1..5 and `text` is 10–2000
+  characters after trimming. Reviews are accepted only for published non-demo
+  places (`404 place_not_found` for hidden/missing, `400 review_not_allowed` for
+  demo cards). A new review starts as `NEEDS_REVIEW` and is visible only to its
+  author via `GET /api/v1/places/{id}/reviews/me`. Public `GET
+  /api/v1/places/{id}/reviews` returns only `PUBLISHED` reviews, newest first,
+  with `total`, `averageRating` (rounded to one decimal, `null` when none),
+  `limit` (default 10, max 50) and `offset` (0..10000). Moderator approval sets
+  `PUBLISHED`; rejection sets `REJECTED`. Responses never expose the author.
+- **Audit:** every successful moderator decision appends a row to
+  `moderation_actions` (`moderator_id`, action code, target type/id, timestamp)
+  in the same transaction; no free text or personal data is stored there.
+- **Frontend:** `/places/suggest` (form with client/server validation, success
+  state and “Мои предложения” statuses), `/places/{id}` (published reviews with
+  average, review form, author's own review and status, demo-review disabled
+  state), `/moderation` (moderator gate, type filter, queue cards, approve/reject
+  actions with error feedback, empty/loading/error states) and `/profile`
+  (searchable city change, moderator entry point). Place photos and comments are
+  not implemented; they are recorded as future work in open questions.
 
 ## Checks
 
@@ -206,33 +285,41 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO
 
 - Working: dev infrastructure, health endpoint, unified `{code, message}` error
   envelope, Flyway migrations, PostGIS, Spring Security with hashed opaque
-  bearer sessions, owner profile with city/locale onboarding, owner-only dog
-  profiles CRUD, optional dog profile photo, opt-in public dog card, private
-  health journal with attachments, reminders with recurrence/history, and the
-  places directory with PostGIS nearby search, filters, detail cards and gated
-  demo fixtures.
-- Frontend flows: mobile-first auth/onboarding, dog CRUD, dog profile tabs for
-  photo/visibility, health journal, reminders, home nearest reminders, places
-  search on `/map` and place detail on `/places/{id}`. All pages cover loading,
-  empty, error, success and disabled states.
+  bearer sessions and operational roles, owner profile with city/locale
+  onboarding and later city change, searchable directory of Russian cities
+  (four featured test cities), owner-only dog profiles CRUD, optional dog
+  profile photo, opt-in public dog card, private health journal with
+  attachments, reminders with recurrence/history, places directory with PostGIS
+  nearby search, filters, detail cards and gated demo fixtures, place
+  suggestions, moderated reviews with averages, and the moderation queue with
+  an audit trail.
+- Frontend flows: mobile-first auth/onboarding with city search, dog CRUD, dog
+  profile tabs for photo/visibility, health journal, reminders, home nearest
+  reminders, places search on `/map`, place detail on `/places/{id}` with
+  reviews, place suggestion form on `/places/suggest`, profile city change, and
+  the moderator queue on `/moderation`. All pages cover loading, empty, error,
+  success and disabled states.
 - Household access is not implemented: dog profiles, health records and
   reminders are visible only to their owner. Another owner receives the same
   `404 dog_not_found` as for a missing dog, which prevents IDOR and pet-id
   enumeration.
 - Not implemented yet: antivirus/scanning or moderation for uploaded photos and
   documents, EXIF stripping, account deletion/export, notification delivery and
-  preferences, household sharing, place suggestions/moderation queue, place
-  reviews, lost pets, social flow, billing.
+  preferences, household sharing, place photos/comments, generic reports
+  (`POST /api/v1/reports`), lost pets, social flow, billing, rate limiting and
+  role-management UI.
 - No real places, clinics, reviews, ratings, opening hours or real-user activity
-  are seeded. The only city is explicitly `demo=true` and labelled as such in the
-  UI. The five demo places are explicitly `demo=true`, labelled as demo and
-  unverified, and are disabled/hidden when `DOG_PLACES_DEMO_FIXTURES=false`.
+  are seeded. The city directory is real reference data (see attribution above);
+  the five demo places are explicitly `demo=true`, labelled as demo and
+  unverified in the Москва test city, and are disabled/hidden when
+  `DOG_PLACES_DEMO_FIXTURES=false`. User-created suggestions and reviews are
+  fictional only in tests/live checks and are cleaned up there.
 - Slice-2 technical assumptions (not final product decisions): email/password
   with BCrypt, opaque 12-hour session stored as SHA-256 hash, only `ru` locale.
   Slice-4 storage uses an S3-compatible API locally via the legacy MinIO image
   (chosen because official MinIO images were not publicly pullable here); the
   production S3 provider remains open. See
   [docs/open-questions.md](docs/open-questions.md) for all open product
-  decisions, including photo/document policy, retention, notification channels,
-  place visibility/moderation and anonymous place access, and pilot city/map
-  provider.
+  decisions, including pilot city/district, photo/document policy, retention,
+  notification channels, moderation policy, anonymous access/rate limiting and
+  map provider.

@@ -1,0 +1,6 @@
+package com.doghood.moderation.domain;
+
+public enum ModerationTargetType {
+    PLACE_SUGGESTION,
+    PLACE_REVIEW
+}

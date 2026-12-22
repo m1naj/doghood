@@ -29,6 +29,6 @@ public class SessionLookupService {
         return sessions.findByTokenHashAndRevokedAtIsNull(tokens.hash(token))
                 .filter(session -> session.isActive(Instant.now()))
                 .map(AuthSession::getUser)
-                .map(user -> new AuthenticatedUser(user.getId(), user.getEmail()));
+                .map(user -> new AuthenticatedUser(user.getId(), user.getEmail(), user.getRole()));
     }
 }

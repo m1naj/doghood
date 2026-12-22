@@ -2,7 +2,9 @@ import type {
   AttributeSource,
   PlaceAttributeKey,
   PlaceSource,
+  PlaceSuggestionStatus,
   PlaceVerificationStatus,
+  ReviewModerationStatus,
 } from "@/lib/api";
 
 export type PlaceAttributeDefinition = {
@@ -171,3 +173,39 @@ export function formatDistance(meters: number): string {
     meters / 1000,
   )} км`;
 }
+
+export const PLACE_SUGGESTION_STATUS_LABELS: Record<PlaceSuggestionStatus, string> = {
+  PENDING: "На модерации",
+  APPROVED: "Опубликовано · проверено модератором",
+  REJECTED: "Отклонено",
+};
+
+export const REVIEW_MODERATION_LABELS: Record<ReviewModerationStatus, string> = {
+  NEEDS_REVIEW: "На модерации",
+  PUBLISHED: "Опубликован",
+  REJECTED: "Отклонён",
+};
+
+export function placeSuggestionStatusLabel(status: PlaceSuggestionStatus): string {
+  return PLACE_SUGGESTION_STATUS_LABELS[status] ?? status;
+}
+
+export function reviewStatusLabel(status: ReviewModerationStatus): string {
+  return REVIEW_MODERATION_LABELS[status] ?? status;
+}
+
+/** Formats a rating without claiming more precision than the value has. */
+export function formatRatingOutOfFive(rating: number): string {
+  if (!Number.isFinite(rating)) return "Оценка неизвестна";
+  const formatted = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format(rating);
+  return `${formatted} из 5`;
+}
+
+export function formatReviewDate(iso: string): string {
+  return formatPlaceDate(iso);
+}
+
+export const REVIEW_RATING_OPTIONS = [5, 4, 3, 2, 1].map((value) => ({
+  value: String(value),
+  label: formatRatingOutOfFive(value),
+}));

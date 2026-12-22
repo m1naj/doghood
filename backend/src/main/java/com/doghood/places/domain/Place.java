@@ -191,4 +191,29 @@ public class Place {
     public Instant getUpdatedAt() {
         return updatedAt;
     }
+
+    /** Moderator confirmed the card and recorded the actual verification date. */
+    public void markModeratorVerified(Instant at) {
+        requireAwaitingReview(at);
+        this.verificationStatus = PlaceVerificationStatus.MODERATOR_VERIFIED;
+        this.lastVerifiedAt = at;
+        this.updatedAt = at;
+    }
+
+    /** Moderator rejected a pending suggestion; the card stays hidden. */
+    public void rejectSubmission(Instant at) {
+        requireAwaitingReview(at);
+        this.verificationStatus = PlaceVerificationStatus.REJECTED;
+        this.lastVerifiedAt = null;
+        this.updatedAt = at;
+    }
+
+    private void requireAwaitingReview(Instant at) {
+        if (demo) {
+            throw new IllegalStateException("Demo places cannot be moderated for verification");
+        }
+        if (verificationStatus != PlaceVerificationStatus.NEEDS_REVIEW || at == null) {
+            throw new IllegalStateException("Only cards awaiting review can be moderated");
+        }
+    }
 }

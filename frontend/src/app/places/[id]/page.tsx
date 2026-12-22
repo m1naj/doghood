@@ -1,24 +1,37 @@
 "use client";
 
 import Link from "next/link";
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useState, type FormEvent } from "react";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
-import { api, errorMessage, type PlaceDetail } from "@/lib/api";
+import {
+  ApiError,
+  api,
+  errorMessage,
+  type PlaceDetail,
+  type PlaceReview,
+} from "@/lib/api";
 import { useAuth } from "@/lib/auth-store";
 import {
+  REVIEW_RATING_OPTIONS,
   attributeLabel,
   attributeSourceLabel,
   attributeValueLabel,
   formatPlaceDate,
+  formatRatingOutOfFive,
+  formatReviewDate,
   isPlaceVerified,
   placeSourceLabel,
   placeStatusLabel,
+  reviewStatusLabel,
 } from "@/lib/place-format";
 
 type DetailStatus = "idle" | "loading" | "ready" | "error";
+type ReviewsStatus = "idle" | "loading" | "ready" | "error";
+type OwnReviewStatus = "idle" | "loading" | "ready" | "error";
 
 const ROUTE_URL_TEMPLATE = process.env.NEXT_PUBLIC_ROUTE_URL_TEMPLATE ?? "";
+const REVIEW_PAGE_SIZE = 5;
 
 function buildRouteUrl(template: string, lat: number, lon: number): string | null {
   if (!template.includes("{lat}") || !template.includes("{lon}")) return null;
@@ -38,12 +51,38 @@ function safeHttpUrl(raw: string | null): string | null {
   }
 }
 
+function ownReviewBadgeClass(review: PlaceReview): string {
+  if (review.moderationStatus === "PUBLISHED") return "badge";
+  if (review.moderationStatus === "REJECTED") return "badge badge--danger";
+  return "badge badge--warn";
+}
+
 export default function PlaceDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { token } = useAuth();
   const [place, setPlace] = useState<PlaceDetail | null>(null);
   const [status, setStatus] = useState<DetailStatus>(token ? "loading" : "idle");
   const [error, setError] = useState<string | null>(null);
+
+  const [reviews, setReviews] = useState<PlaceReview[]>([]);
+  const [reviewsTotal, setReviewsTotal] = useState(0);
+  const [averageRating, setAverageRating] = useState<number | null>(null);
+  const [reviewsStatus, setReviewsStatus] = useState<ReviewsStatus>("idle");
+  const [reviewsError, setReviewsError] = useState<string | null>(null);
+  const [reviewsReloadKey, setReviewsReloadKey] = useState(0);
+  const [reviewsLoadingMore, setReviewsLoadingMore] = useState(false);
+  const [reviewsLoadMoreError, setReviewsLoadMoreError] = useState<string | null>(null);
+
+  const [ownReview, setOwnReview] = useState<PlaceReview | null>(null);
+  const [ownReviewStatus, setOwnReviewStatus] = useState<OwnReviewStatus>("idle");
+  const [ownReviewError, setOwnReviewError] = useState<string | null>(null);
+
+  const [rating, setRating] = useState("");
+  const [reviewText, setReviewText] = useState("");
+  const [reviewFormError, setReviewFormError] = useState<string | null>(null);
+  const [reviewSubmitError, setReviewSubmitError] = useState<string | null>(null);
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewSuccess, setReviewSuccess] = useState<string | null>(null);
 
   useEffect(() => {
     if (!token) return;
@@ -65,6 +104,48 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
       cancelled = true;
     };
   }, [token, id]);
+
+  useEffect(() => {
+    if (!token || !place || place.demo) return;
+
+    const placeId = place.id;
+    let cancelled = false;
+
+    api.getPlaceReviews(token, placeId, REVIEW_PAGE_SIZE, 0)
+      .then((page) => {
+        if (cancelled) return;
+        setReviews(page.items);
+        setReviewsTotal(page.total);
+        setAverageRating(page.averageRating);
+        setReviewsStatus("ready");
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        setReviewsError(errorMessage(cause));
+        setReviewsStatus("error");
+      });
+
+    api.getMyPlaceReview(token, placeId)
+      .then((review) => {
+        if (cancelled) return;
+        setOwnReview(review);
+        setOwnReviewStatus("ready");
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        if (cause instanceof ApiError && cause.code === "review_not_found") {
+          setOwnReview(null);
+          setOwnReviewStatus("ready");
+        } else {
+          setOwnReviewError(errorMessage(cause));
+          setOwnReviewStatus("error");
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token, place, reviewsReloadKey]);
 
   if (!token) {
     return (
@@ -100,9 +181,83 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
     );
   }
 
+  const authToken = token;
+  const currentPlace = place;
   const verified = isPlaceVerified(place);
   const routeUrl = buildRouteUrl(ROUTE_URL_TEMPLATE, place.lat, place.lon);
   const websiteUrl = safeHttpUrl(place.website);
+
+  function retryReviews(): void {
+    setReviewsStatus("loading");
+    setReviewsError(null);
+    setReviewsLoadMoreError(null);
+    setOwnReviewStatus("loading");
+    setOwnReviewError(null);
+    setReviewsReloadKey((key) => key + 1);
+  }
+
+  async function handleLoadMoreReviews(): Promise<void> {
+    setReviewsLoadingMore(true);
+    setReviewsLoadMoreError(null);
+    try {
+      const page = await api.getPlaceReviews(
+        authToken,
+        currentPlace.id,
+        REVIEW_PAGE_SIZE,
+        reviews.length,
+      );
+      setReviews((previous) => [...previous, ...page.items]);
+      setReviewsTotal(page.total);
+      setAverageRating(page.averageRating);
+    } catch (cause) {
+      setReviewsLoadMoreError(errorMessage(cause));
+    } finally {
+      setReviewsLoadingMore(false);
+    }
+  }
+
+  async function handleReviewSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const numericRating = Number(rating);
+    if (!rating || !Number.isInteger(numericRating) || numericRating < 1 || numericRating > 5) {
+      setReviewFormError("Выберите оценку от 1 до 5.");
+      setReviewSubmitError(null);
+      return;
+    }
+    const text = reviewText.trim();
+    if (text.length < 10) {
+      setReviewFormError("Расскажите о месте: минимум 10 символов.");
+      setReviewSubmitError(null);
+      return;
+    }
+    if (text.length > 2000) {
+      setReviewFormError("Текст отзыва не должен превышать 2000 символов.");
+      setReviewSubmitError(null);
+      return;
+    }
+
+    setReviewSubmitting(true);
+    setReviewFormError(null);
+    setReviewSubmitError(null);
+    setReviewSuccess(null);
+    try {
+      const created = await api.createPlaceReview(authToken, currentPlace.id, {
+        rating: numericRating,
+        text,
+      });
+      setOwnReview(created);
+      setOwnReviewStatus("ready");
+      setRating("");
+      setReviewText("");
+      setReviewSuccess(
+        "Отзыв отправлен на модерацию. Он появится в общем списке после проверки модератором.",
+      );
+    } catch (cause) {
+      setReviewSubmitError(errorMessage(cause));
+    } finally {
+      setReviewSubmitting(false);
+    }
+  }
 
   return (
     <Screen title={place.name} subtitle={place.category.name}>
@@ -267,6 +422,210 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
                 </div>
               ))}
             </dl>
+          )}
+        </section>
+
+        <section className="place-detail__section card" aria-labelledby="place-reviews-title">
+          <h2 className="section-title" id="place-reviews-title">
+            Отзывы
+          </h2>
+
+          {place.demo ? (
+            <StatePanel
+              kind="disabled"
+              title="Отзывы недоступны"
+              description="Это демо-место — вымышленный пример для проверки поиска. Оценивать его нельзя, отзывы о нём не публикуются."
+            />
+          ) : (
+            <>
+              <p className="form-hint">
+                Отзывы оставляют пользователи Doghood. Мы не проверяем достоверность каждого
+                отзыва; перед визитом смотрите статус и дату проверки карточки.
+              </p>
+
+              {reviewsStatus === "idle" || reviewsStatus === "loading" ? (
+                <StatePanel
+                  kind="loading"
+                  title="Загружаем отзывы"
+                  description="Подождите немного."
+                />
+              ) : null}
+
+              {reviewsStatus === "error" ? (
+                <>
+                  <StatePanel
+                    kind="error"
+                    title="Не удалось загрузить отзывы"
+                    description={reviewsError ?? "Попробуйте ещё раз."}
+                  />
+                  <div className="section-actions">
+                    <button
+                      type="button"
+                      className="button button--secondary"
+                      onClick={retryReviews}
+                    >
+                      Повторить
+                    </button>
+                  </div>
+                </>
+              ) : null}
+
+              {reviewsStatus === "ready" && reviewsTotal === 0 ? (
+                <StatePanel
+                  kind="empty"
+                  title="Отзывов пока нет"
+                  description="Никто ещё не оставил отзыв об этом месте. Ваш отзыв появится в списке после проверки модератором."
+                />
+              ) : null}
+
+              {reviewsStatus === "ready" && reviewsTotal > 0 ? (
+                <>
+                  <p className="reviews-summary" role="status">
+                    Опубликовано отзывов: {reviewsTotal}. Средняя оценка:{" "}
+                    {averageRating !== null
+                      ? formatRatingOutOfFive(averageRating)
+                      : "нет данных"}{" "}
+                    — только по опубликованным отзывам.
+                  </p>
+                  <div className="review-list">
+                    {reviews.map((review) => (
+                      <article key={review.id} className="review-card">
+                        <div className="review-card__header">
+                          <span className="review-card__rating">
+                            {formatRatingOutOfFive(review.rating)}
+                          </span>
+                          <span className="review-card__date">
+                            {formatReviewDate(review.createdAt)}
+                          </span>
+                        </div>
+                        <p className="review-card__text">{review.text}</p>
+                      </article>
+                    ))}
+                  </div>
+                  {reviews.length < reviewsTotal ? (
+                    <div className="reviews-more">
+                      {reviewsLoadMoreError ? (
+                        <p className="form-error" role="alert">
+                          {reviewsLoadMoreError}
+                        </p>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="button button--secondary"
+                        onClick={handleLoadMoreReviews}
+                        disabled={reviewsLoadingMore}
+                      >
+                        {reviewsLoadingMore ? "Загружаем…" : "Показать ещё отзывы"}
+                      </button>
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
+
+              <div className="review-own">
+                <h3 className="place-detail__subtitle">Ваш отзыв</h3>
+                {reviewSuccess ? (
+                  <p className="success-note" role="status">
+                    {reviewSuccess}
+                  </p>
+                ) : null}
+
+                {ownReviewStatus === "idle" || ownReviewStatus === "loading" ? (
+                  <p className="form-hint" role="status">
+                    Проверяем, оставляли ли вы отзыв…
+                  </p>
+                ) : null}
+
+                {ownReviewStatus === "error" ? (
+                  <>
+                    <p className="form-error" role="alert">
+                      {ownReviewError ?? "Не удалось проверить ваш отзыв."}
+                    </p>
+                    <div className="section-actions">
+                      <button
+                        type="button"
+                        className="button button--secondary"
+                        onClick={retryReviews}
+                      >
+                        Повторить
+                      </button>
+                    </div>
+                  </>
+                ) : null}
+
+                {ownReviewStatus === "ready" && ownReview ? (
+                  <div className="review-card review-card--own" aria-label="Ваш отзыв">
+                    <div className="review-card__header">
+                      <span className="review-card__rating">
+                        {formatRatingOutOfFive(ownReview.rating)}
+                      </span>
+                      <span className={ownReviewBadgeClass(ownReview)}>
+                        {reviewStatusLabel(ownReview.moderationStatus)}
+                      </span>
+                    </div>
+                    <p className="review-card__text">{ownReview.text}</p>
+                    <p className="form-hint">
+                      {ownReview.moderationStatus === "NEEDS_REVIEW"
+                        ? "Отзыв виден только вам, пока модератор его не проверит."
+                        : ownReview.moderationStatus === "PUBLISHED"
+                          ? "Отзыв опубликован и виден другим пользователям."
+                          : "Отзыв отклонён модератором и не показывается другим пользователям."}
+                    </p>
+                  </div>
+                ) : null}
+
+                {ownReviewStatus === "ready" && !ownReview ? (
+                  <form className="review-form" onSubmit={handleReviewSubmit} noValidate>
+                    <div className="form-field">
+                      <label htmlFor="review-rating">Оценка</label>
+                      <select
+                        id="review-rating"
+                        value={rating}
+                        onChange={(event) => setRating(event.target.value)}
+                      >
+                        <option value="">Выберите оценку</option>
+                        {REVIEW_RATING_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="form-field">
+                      <label htmlFor="review-text">Текст отзыва</label>
+                      <textarea
+                        id="review-text"
+                        value={reviewText}
+                        maxLength={2000}
+                        placeholder="Что важно знать о месте и условиях для собаки"
+                        onChange={(event) => setReviewText(event.target.value)}
+                      />
+                      <p className="form-hint">
+                        От 10 до 2000 символов. Не указывайте личные данные. Отзыв появится
+                        на странице после проверки модератором.
+                      </p>
+                    </div>
+                    {reviewFormError ? (
+                      <p className="form-error" role="alert">
+                        {reviewFormError}
+                      </p>
+                    ) : null}
+                    {reviewSubmitError ? (
+                      <p className="form-error" role="alert">
+                        {reviewSubmitError}
+                      </p>
+                    ) : null}
+                    <button
+                      type="submit"
+                      className="button button--primary"
+                      disabled={reviewSubmitting}
+                    >
+                      {reviewSubmitting ? "Отправляем…" : "Отправить отзыв на модерацию"}
+                    </button>
+                  </form>
+                ) : null}
+              </div>
+            </>
           )}
         </section>
 

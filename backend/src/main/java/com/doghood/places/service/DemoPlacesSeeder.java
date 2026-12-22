@@ -1,6 +1,5 @@
 package com.doghood.places.service;
 
-import com.doghood.identity.domain.City;
 import com.doghood.identity.repo.CityRepository;
 import com.doghood.places.domain.AttributeSource;
 import com.doghood.places.domain.Place;
@@ -24,8 +23,8 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Seeds a handful of explicitly labelled demo places into the demo city so the
- * search UI can be exercised locally. They are not real places: names and
+ * Seeds a handful of explicitly labelled demo places into the Москва test city
+ * so the search UI can be exercised locally. They are not real places: names and
  * addresses are prefixed as demo, verification is only USER_SUBMITTED, there is
  * no verification date, opening hours or contact data, and the flag
  * {@code doghood.places.demo-fixtures-enabled=false} hides and stops seeding them.
@@ -61,8 +60,9 @@ public class DemoPlacesSeeder implements ApplicationRunner {
         if (!enabled) {
             return;
         }
-        boolean demoCity = cities.findById(DEMO_CITY_ID).map(City::isDemo).orElse(false);
-        if (!demoCity) {
+        // Demo fixtures live in the Москва test city only when this flag is on.
+        // They are synthetic demo cards, not claims about real Moscow businesses.
+        if (!cities.existsById(DEMO_CITY_ID)) {
             return;
         }
 

@@ -68,6 +68,7 @@ public class SecurityConfig {
                                 "/api/v1/swagger-ui.html",
                                 "/api/v1/swagger-ui/**"
                         ).permitAll()
+                        .requestMatchers("/api/v1/moderation/**").hasAnyRole("MODERATOR", "ADMIN")
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(exceptions -> exceptions

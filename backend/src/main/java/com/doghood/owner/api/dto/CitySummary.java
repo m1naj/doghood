@@ -5,6 +5,7 @@ import java.util.UUID;
 public record CitySummary(
         UUID id,
         String name,
+        String region,
         String countryCode,
         String timeZone,
         boolean demo,
