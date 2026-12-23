@@ -157,7 +157,7 @@ public class AppealService {
             case PLACE_REVIEW -> reviews.overturnRejection(targetId, adminId, at);
             case LOST_PET_REPORT -> lostPetReports.overturnRejection(targetId, adminId, at);
             case COMMUNITY_POST -> communityPosts.overturnRejection(targetId, adminId, at);
-            case USER, CONTENT_REPORT -> throw new InvalidAppealRequestException();
+            case USER, CONTENT_REPORT, QUARANTINE_FILE -> throw new InvalidAppealRequestException();
         }
     }
 
@@ -167,14 +167,15 @@ public class AppealService {
             case PLACE_REVIEW -> reviews.getAppealTarget(targetId);
             case LOST_PET_REPORT -> lostPetReports.getAppealTarget(targetId);
             case COMMUNITY_POST -> communityPosts.getAppealTarget(targetId);
-            case USER, CONTENT_REPORT -> Optional.empty();
+            case USER, CONTENT_REPORT, QUARANTINE_FILE -> Optional.empty();
         };
     }
 
     private static ModerationTargetType requirePublicationType(ModerationTargetType type) {
         if (type == null
                 || type == ModerationTargetType.USER
-                || type == ModerationTargetType.CONTENT_REPORT) {
+                || type == ModerationTargetType.CONTENT_REPORT
+                || type == ModerationTargetType.QUARANTINE_FILE) {
             throw new InvalidAppealRequestException();
         }
         return type;
@@ -208,7 +209,7 @@ public class AppealService {
             case COMMUNITY_POST -> overturn
                     ? ModerationActionType.COMMUNITY_POST_APPEAL_OVERTURNED
                     : ModerationActionType.COMMUNITY_POST_APPEAL_UPHELD;
-            case USER, CONTENT_REPORT -> throw new InvalidAppealRequestException();
+            case USER, CONTENT_REPORT, QUARANTINE_FILE -> throw new InvalidAppealRequestException();
         };
     }
 }

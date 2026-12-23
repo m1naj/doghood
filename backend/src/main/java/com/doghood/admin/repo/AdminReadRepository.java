@@ -7,12 +7,15 @@ import com.doghood.admin.api.dto.AdminAuditPageResponse;
 import com.doghood.admin.api.dto.AdminOverviewResponse;
 import com.doghood.admin.api.dto.AdminPublicationItem;
 import com.doghood.admin.api.dto.AdminPublicationPageResponse;
+import com.doghood.admin.api.dto.AdminQuarantineItem;
+import com.doghood.admin.api.dto.AdminQuarantinePageResponse;
 import com.doghood.admin.api.dto.AdminReportItem;
 import com.doghood.admin.api.dto.AdminReportPageResponse;
 import com.doghood.admin.api.dto.AdminUserItem;
 import com.doghood.admin.api.dto.AdminUserPageResponse;
 import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.common.security.UserRole;
+import com.doghood.filesecurity.domain.QuarantineStatus;
 import com.doghood.moderation.domain.AppealStatus;
 import com.doghood.moderation.domain.ModerationActionType;
 import com.doghood.moderation.domain.ModerationTargetType;
@@ -219,7 +222,9 @@ public class AdminReadRepository {
         long openReports = count("SELECT count(*) FROM content_reports WHERE status = 'OPEN'");
         long submittedAppeals = count("SELECT count(*) FROM moderation_appeals WHERE status = 'SUBMITTED'");
         long blockedUsers = count("SELECT count(*) FROM app_users WHERE enabled = false");
-        return new AdminOverviewResponse(pending, overdue, openReports, submittedAppeals, blockedUsers);
+        long quarantinedFiles = count("SELECT count(*) FROM quarantined_files WHERE status = 'QUARANTINED'");
+        return new AdminOverviewResponse(
+                pending, overdue, openReports, submittedAppeals, blockedUsers, quarantinedFiles);
     }
 
     public AdminPublicationPageResponse publications(
@@ -405,6 +410,45 @@ public class AdminReadRepository {
                 pageArgs.toArray()
         );
         return new AdminUserPageResponse(items, total, limit, offset);
+    }
+
+    public AdminQuarantinePageResponse quarantine(String status, int limit, int offset) {
+        String where = status == null ? "" : " WHERE q.status = ?";
+        List<Object> args = new ArrayList<>();
+        if (status != null) {
+            args.add(status);
+        }
+        String from = """
+                FROM quarantined_files q
+                JOIN app_users owner ON owner.id = q.owner_id
+                LEFT JOIN app_users purger ON purger.id = q.purged_by
+                """;
+        long total = count("SELECT count(*) " + from + where, args.toArray());
+        List<Object> pageArgs = new ArrayList<>(args);
+        pageArgs.add(limit);
+        pageArgs.add(offset);
+        RowMapper<AdminQuarantineItem> mapper = (row, rowNum) -> new AdminQuarantineItem(
+                uuid(row, "id"),
+                uuid(row, "owner_id"),
+                row.getString("owner_email"),
+                uuid(row, "dog_id"),
+                row.getString("mime_type"),
+                row.getLong("size_bytes"),
+                row.getString("signature"),
+                QuarantineStatus.valueOf(row.getString("status")),
+                instant(row, "created_at"),
+                instant(row, "purged_at"),
+                row.getString("purged_by_email")
+        );
+        List<AdminQuarantineItem> items = jdbc.query(
+                "SELECT q.id, q.owner_id, owner.email AS owner_email, q.dog_id, q.mime_type, "
+                        + "q.size_bytes, q.signature, q.status, q.created_at, q.purged_at, "
+                        + "purger.email AS purged_by_email "
+                        + from + where + " ORDER BY q.created_at ASC, q.id ASC LIMIT ? OFFSET ?",
+                mapper,
+                pageArgs.toArray()
+        );
+        return new AdminQuarantinePageResponse(items, total, limit, offset);
     }
 
     public AdminAuditPageResponse audit(int limit, int offset) {

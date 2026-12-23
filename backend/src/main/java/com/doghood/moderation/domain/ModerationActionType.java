@@ -21,5 +21,6 @@ public enum ModerationActionType {
     USER_BLOCKED,
     USER_UNBLOCKED,
     REPORT_RESOLVED,
-    REPORT_DISMISSED
+    REPORT_DISMISSED,
+    QUARANTINE_PURGED
 }

@@ -5,6 +5,7 @@ public record AdminOverviewResponse(
         long overduePublications,
         long openReports,
         long submittedAppeals,
-        long blockedUsers
+        long blockedUsers,
+        long quarantinedFiles
 ) {
 }

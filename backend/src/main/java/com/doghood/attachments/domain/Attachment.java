@@ -43,6 +43,12 @@ public class Attachment {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @Column(name = "antivirus_checked_at")
+    private Instant antivirusCheckedAt;
+
+    @Column(name = "metadata_stripped", nullable = false)
+    private boolean metadataStripped;
+
     protected Attachment() {
     }
 
@@ -56,6 +62,21 @@ public class Attachment {
             AttachmentPurpose purpose,
             Instant createdAt
     ) {
+        this(id, dogId, ownerId, storageKey, mimeType, sizeBytes, purpose, createdAt, null, false);
+    }
+
+    public Attachment(
+            UUID id,
+            UUID dogId,
+            UUID ownerId,
+            String storageKey,
+            String mimeType,
+            long sizeBytes,
+            AttachmentPurpose purpose,
+            Instant createdAt,
+            Instant antivirusCheckedAt,
+            boolean metadataStripped
+    ) {
         this.id = id;
         this.dogId = dogId;
         this.ownerId = ownerId;
@@ -65,6 +86,8 @@ public class Attachment {
         this.purpose = purpose;
         this.visibility = AttachmentVisibility.PRIVATE;
         this.createdAt = createdAt;
+        this.antivirusCheckedAt = antivirusCheckedAt;
+        this.metadataStripped = metadataStripped;
     }
 
     public UUID getId() {
@@ -101,5 +124,13 @@ public class Attachment {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Instant getAntivirusCheckedAt() {
+        return antivirusCheckedAt;
+    }
+
+    public boolean isMetadataStripped() {
+        return metadataStripped;
     }
 }

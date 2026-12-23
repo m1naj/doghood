@@ -7,12 +7,12 @@ claims a decision is done when it is not.
 
 ## Development priorities (approved 2026-12-22)
 
-Implementation progress: **P0-1 email confirmation** and **P0-2 moderation
-workflow + admin panel** are implemented (2026-12-22; see “P0-1 email
-confirmation defaults” and “P0-2 moderation/admin defaults” below). P0-3..P0-5,
-P1 and P2 are still pending. Production SMTP provider/sender domain/DNS,
-operational ADMIN assignment and SLA escalation notifications remain open
-operational items.
+Implementation progress: **P0-1 email confirmation**, **P0-2 moderation
+workflow + admin panel** and **P0-3 file security** are implemented
+(2026-12-22/23; see the corresponding defaults sections below). P0-4, P0-5, P1
+and P2 are still pending. Production SMTP provider/sender domain/DNS,
+operational ADMIN assignment, SLA escalation notifications and production
+antivirus operations/retention remain open operational items.
 
 ### P0 — before launch
 
@@ -23,7 +23,10 @@ operational items.
    blocks/audit UI) — **done (P0-2)** with documented technical defaults below
    (no automatic SLA escalation/takedown and audit retention/export still open).
 3. **File security** (antivirus scanning, EXIF location stripping, moderation
-   scanning of photos/documents).
+   scanning of photos/documents) — **done (P0-3)** with documented technical
+   defaults below (ClamAV + fail-closed scans, JPEG/PNG/WebP metadata stripping,
+   private quarantine + admin purge; production AV operations/auto-retention and
+   human media moderation workflow remain open).
 4. **Account deletion and data export** (personal data deleted within 30 days,
    except what must be kept by law).
 5. **Rate limiting and anti-spam / abuse protection**.
@@ -63,7 +66,7 @@ operational items.
 | 8 | Ability to **delete the account and download one's data**. Personal data deleted within 30 days, except what must be retained by law. | Not implemented yet (P0). Current account pages have no export or deletion flow. |
 | 9 | S3-compatible cloud storage with private files and backups. | S3 SDK v2, private objects, 5-minute signed URLs; local dev uses MinIO. Production cloud provider, backup and restore policy are not configured yet. |
 | 10 | Family access: invite family members; roles **owner, family admin, member**; owner manages access. | Owner-only access is implemented. Invitations, roles/scopes and family UI are not implemented (P1). |
-| 11 | Photos: up to 10 MB, format checks, antivirus, EXIF location stripping; medical documents private. | 10 MB limit, magic-byte format checks, private signed URLs and cleanup exist. Antivirus scanning, EXIF stripping and media moderation workflow are missing (P0 file security). |
+| 11 | Photos: up to 10 MB, format checks, antivirus, EXIF location stripping; medical documents private. | **P0-3 implemented:** files are scanned before storage by ClamAV INSTREAM (`DOG_FILES_ANTIVIRUS_MODE=clamav`, fail-closed → `503 file_scan_unavailable`); infected uploads are rejected (`422 file_infected`) and isolated in a private quarantine prefix with admin-only metadata list/purge; JPEG/PNG/WebP are structurally validated and stripped of EXIF/GPS/XMP/comments/unknown ancillary/trailing data before the sanitized bytes are stored; PDFs are kept byte-for-byte but scanned and owner-private; 10 MB limit, magic-byte checks, private signed URLs and cleanup remain. Remaining: production AV engine/host operations, signature updates/monitoring, quarantine auto-retention policy and a human media-moderation queue. |
 | 12 | Notifications: **Push + email**; configurable notifications about reminders, lost pets, moderation and community activity. | Email confirmation mail infrastructure (P0-1) is implemented: SMTP gateway + transactional `email_outbox` + scheduled dispatcher, used only for verification emails so far. No other email/push delivery yet: reminders are stored/shown in app; community/lost-pet/moderation are in-app only; no notification preference UI. Full multi-topic push+email is P1. |
 | 13 | Public dog cards only with the owner's voluntary consent; add public card search, reports and protection from mass scraping. | Opt-in public card by id exists (`GET /api/v1/public/dogs/{id}`) and exposes only name/photo/breed/sex/age. No directory/search/report/anti-scraping controls yet (P1). |
 | 14 | Public viewing of allowed materials is allowed; creating publications only after authorization; rate limiting and anti-spam protection. | All current endpoints still require authentication; there is no public read yet. Rate limiting and anti-spam are not implemented (P0-5); public read scope remains to be implemented. |
@@ -93,8 +96,12 @@ before or during the relevant slice:
   by ADMIN), blocking scope (currently account-level block with session
   revocation; content takedown after reports is separate/not implemented) and
   audit log retention/export (currently append-only codes/ids kept indefinitely).
-- **File security (P0-3):** antivirus engine and quarantine flow, EXIF metadata
-  stripping details, scanning policy for health documents.
+- **File security (P0-3 follow-ups):** production antivirus engine/host and
+  signature-update monitoring, quarantine retention/auto-purge policy and whether
+  admins may ever release a quarantined file (currently only purge); EXIF
+  stripping details beyond the implemented lossless JPEG/PNG/WebP defaults
+  (e.g. re-encoding/ICC retention choices), and a human media-moderation queue/scan
+  policy for health documents beyond automated scanning and private storage.
 - **Account deletion/export (P0-4):** immediate deletion vs 30-day grace period,
   exact legal retention list, export format and delivered fields.
 - **Rate limiting/anti-spam (P0-5):** thresholds per action/user/IP, response
@@ -348,6 +355,66 @@ replaces them. They do not override the product decisions above.
   updated existing moderation tests for required rejection bodies; Playwright
   `tests/admin.spec.ts` (4 scenarios) plus updated `moderation.spec.ts`,
   `community.spec.ts` and other flows.
+
+### P0-3 file security defaults
+
+- **Upload pipeline:** after ownership and 10 MB/empty checks, the file signature
+  identifies JPEG/PNG/WebP/PDF (client MIME/filename are ignored). Profile photos
+  accept images only; health attachments also accept PDF. Raw bytes are scanned
+  by antivirus before any metadata transformation; only clean uploads reach
+  sanitization and storage. Scanner unavailable → `503 file_scan_unavailable`,
+  no storage/DB rows. Infected → `422 file_infected`; the raw object is isolated
+  under `quarantine/<uuid>.<ext>` in the same private bucket with a
+  `quarantined_files` row (no original filename, no download URL) and never
+  becomes an `attachments` row. The infected rejection never echoes filename or
+  signature.
+- **ClamAV:** mode `clamav` (default) speaks TCP INSTREAM (`zINSTREAM\0`,
+  length-prefixed chunks, zero terminator; `stream: OK` /
+  `stream: <signature> FOUND`). Any error/timeout/EOF/malformed reply fails
+  closed. Configure `DOG_FILES_ANTIVIRUS_MODE=clamav|disabled` (`disabled` only
+  for tests/diagnostics), `DOG_FILES_ANTIVIRUS_CLAMAV_HOST` (localhost),
+  `DOG_FILES_ANTIVIRUS_CLAMAV_PORT` (3310), connect/read timeouts
+  (`DOG_FILES_ANTIVIRUS_CONNECT_TIMEOUT=PT3S`,
+  `DOG_FILES_ANTIVIRUS_READ_TIMEOUT=PT10S`). Local Compose runs
+  `clamav/clamav:stable-debian` on 3310; production needs an HA/updated ClamAV
+  endpoint or provider.
+- **Metadata stripping:** JPEG parser walks markers/scan data losslessly, keeps
+  only standard `JFIF` APP0, drops all other APPn (EXIF/XMP/IPTC/ICC/vendor) and
+  COM segments, rejects malformed/truncated/no-SOS files, ignores trailing bytes
+  after EOI. PNG validates CRCs and requires IHDR/IDAT/IEND; keeps only safe
+  color/transparency ancillary chunks (`tRNS`, `gAMA`, `cHRM`, `sRGB`, `iCCP`,
+  `sBIT`, `bKGD`, `pHYs`, `sPLT`), drops `eXIf`, `tEXt`, `zTXt`, `iTXt`,
+  `tIME` and unknown ancillary chunks/trailing bytes. WebP validates RIFF/chunks,
+  requires a VP8/VP8L/ANMF image chunk, removes `EXIF`, `XMP ` and `ICCP` chunks,
+  clears matching `VP8X` flags and rewrites RIFF/chunk sizes (trailing bytes
+  removed). PDFs are checked for `%PDF-` and kept byte-for-byte (no image EXIF;
+  signed medical PDFs not rewritten) but still scanned and stored privately.
+  Structurally invalid images → `400 invalid_file`; no storage/DB rows.
+- **Persistence/audit:** `V13__file_security.sql` adds
+  `attachments.antivirus_checked_at` and `attachments.metadata_stripped` (stored
+  size is the sanitized size; original filename/size not retained), creates
+  `quarantined_files` (owner/dog/mime/size/signature/status `QUARANTINED`/
+  `PURGED`, purged_by/at) and extends audit with `QUARANTINE_PURGED` /
+  `QUARANTINE_FILE`. `S3StorageService` retries transient `SdkException`s on
+  bucket/put calls (3 attempts).
+- **Quarantine admin API/UI:** `GET /api/v1/admin/quarantine?status=
+  QUARANTINED|PURGED|ALL&limit=&offset=` (ADMIN only, default QUARANTINED) returns
+  metadata + owner/purger emails and never a storage key or download URL;
+  `POST /api/v1/admin/quarantine/{id}/purge` marks `PURGED`, deletes the private
+  object after commit, writes `QUARANTINE_PURGED` audit and returns `409
+  quarantine_conflict` on repeat (`404 quarantine_file_not_found` for unknown).
+  `/api/v1/admin/overview` adds `quarantinedFiles`. Deleting a dog cascades its
+  quarantine rows and deletes quarantined objects after commit. If quarantine
+  storage/DB fails, the infected upload is still rejected (never accepted).
+- **Tests/live:** `FileMetadataSanitizerTest` (7), `ClamAvAntivirusScannerTest`
+  (5, fake INSTREAM daemon, timeouts/errors), `FileSecurityIntegrationTest` (3,
+  Testcontainers Postgres+MinIO with stub scanner: strip, infected/quarantine/
+  purge/audit/dog-cascade, outage/damaged input), plus existing upload tests
+  running with `doghood.files.antivirus.mode=disabled` and valid image fixtures.
+  Live check ran real backend + PostgreSQL + MinIO + ClamAV: 77 assertions
+  (clean JPEG/PNG/WebP metadata stripped, PDF unchanged, EICAR-in-PDF detected
+  and purged, broken JPEG rejected, ClamAV stop → 503 then restart → recovery,
+  no PII/tokens/EICAR/secrets in backend logs).
 
 Per `Doghood_OpenCode_Master_Prompt_2026.md`: if requirements conflict, stop and
 ask; unresolved product details are recorded here as `OPEN QUESTION`.

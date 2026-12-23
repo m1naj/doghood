@@ -3,6 +3,7 @@ package com.doghood.attachments.storage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
@@ -14,6 +15,7 @@ import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequ
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 /**
  * Private S3-compatible object storage. Objects are never public: the only read
@@ -25,6 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class S3StorageService {
 
     private static final Logger log = LoggerFactory.getLogger(S3StorageService.class);
+    private static final int TRANSIENT_ATTEMPTS = 3;
 
     private final S3Client client;
     private final S3Presigner presigner;
@@ -54,7 +57,11 @@ public class S3StorageService {
                 .contentType(contentType)
                 .contentLength((long) content.length)
                 .build();
-        client.putObject(request, RequestBody.fromBytes(content));
+        // PUT is idempotent for a unique key; retry transient transport failures.
+        withTransientRetry(() -> {
+            client.putObject(request, RequestBody.fromBytes(content));
+            return null;
+        });
     }
 
     public PresignedDownload presignGet(String key) {
@@ -83,21 +90,45 @@ public class S3StorageService {
             if (bucketReady.get()) {
                 return;
             }
-            try {
-                client.headBucket(builder -> builder.bucket(bucket));
-            } catch (S3Exception exception) {
-                if (exception.statusCode() != 404) {
-                    throw exception;
-                }
+            withTransientRetry(() -> {
                 try {
-                    client.createBucket(builder -> builder.bucket(bucket));
-                } catch (S3Exception createException) {
-                    if (createException.statusCode() != 409) {
-                        throw createException;
+                    client.headBucket(builder -> builder.bucket(bucket));
+                } catch (S3Exception exception) {
+                    if (exception.statusCode() != 404) {
+                        throw exception;
+                    }
+                    try {
+                        client.createBucket(builder -> builder.bucket(bucket));
+                    } catch (S3Exception createException) {
+                        if (createException.statusCode() != 409) {
+                            throw createException;
+                        }
                     }
                 }
-            }
+                return null;
+            });
             bucketReady.set(true);
         }
+    }
+
+    private static <T> T withTransientRetry(Supplier<T> action) {
+        SdkException lastFailure = null;
+        for (int attempt = 1; attempt <= TRANSIENT_ATTEMPTS; attempt++) {
+            try {
+                return action.get();
+            } catch (SdkException exception) {
+                lastFailure = exception;
+                if (attempt == TRANSIENT_ATTEMPTS) {
+                    break;
+                }
+                try {
+                    Thread.sleep(100L * attempt);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        throw lastFailure;
     }
 }

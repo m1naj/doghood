@@ -23,6 +23,13 @@ services:
       - "${MAILPIT_SMTP_PORT:-1025}:1025"
       - "${MAILPIT_UI_PORT:-8025}:8025"
 
+  # Local antivirus daemon (ClamAV INSTREAM on 3310). First start loads signatures and can take a while.
+  clamav:
+    image: clamav/clamav:stable-debian
+    container_name: doghood-clamav
+    ports:
+      - "${CLAMAV_PORT:-3310}:3310"
+
   # MinIO's official images are no longer publicly pullable from Docker Hub/Quay
   # (checked 2026-12-21). This legacy image is local-dev only; choosing the S3
   # provider for pilot/staging is an OPEN QUESTION.

@@ -41,7 +41,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "doghood.notifications.scheduling-enabled=false")
+@SpringBootTest(properties = {
+        "doghood.notifications.scheduling-enabled=false",
+        "doghood.files.antivirus.mode=disabled"
+})
 @AutoConfigureMockMvc
 @Testcontainers
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -81,9 +84,15 @@ class LostPetReportsIntegrationTest {
 
         String dogId = createDog(owner1, "Бим", "Метис", "MALE");
         String foreignDogId = createDog(owner2, "Чужой", "Лабрадор", "FEMALE");
-        byte[] jpeg = new byte[]{
-                (byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0x00, 0x10,
-                'J', 'F', 'I', 'F', 0x00, 0x01, (byte) 0xFF, (byte) 0xD9
+        byte[] jpeg = {
+                (byte) 0xFF, (byte) 0xD8,
+                (byte) 0xFF, (byte) 0xE0, 0x00, 0x10,
+                'J', 'F', 'I', 'F', 0x00, 0x01, 0x01, 0x00,
+                0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+                (byte) 0xFF, (byte) 0xDA, 0x00, 0x08,
+                0x01, 0x01, 0x00, 0x00, 0x3F, 0x00,
+                0x00, 0x11, 0x22, 0x33,
+                (byte) 0xFF, (byte) 0xD9
         };
         mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/dogs/" + dogId + "/photo")
                         .file(new MockMultipartFile("file", "private-name.jpg", "image/jpeg", jpeg))

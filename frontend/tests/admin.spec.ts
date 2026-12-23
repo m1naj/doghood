@@ -99,6 +99,7 @@ async function mockOverview(page: Page, onCall?: () => void): Promise<void> {
       openReports: 2,
       submittedAppeals: 1,
       blockedUsers: 4,
+      quarantinedFiles: 1,
     });
   });
 }
@@ -236,7 +237,8 @@ test("admin panel is ADMIN-only, shows overview and resolves/dismisses reports",
   await expect(stats).toContainText("Открытые жалобы2");
   await expect(stats).toContainText("Апелляции на рассмотрении1");
   await expect(stats).toContainText("Заблокированные4");
-  for (const tab of ["Жалобы", "Апелляции", "Публикации", "Пользователи", "Журнал"]) {
+  await expect(stats).toContainText("В карантине1");
+  for (const tab of ["Жалобы", "Апелляции", "Публикации", "Пользователи", "Карантин", "Журнал"]) {
     await expect(page.getByRole("tab", { name: tab })).toBeVisible();
   }
 
@@ -730,6 +732,111 @@ test("admin handles appeals and moderates publications with rejection reason and
   const lastPublications = publicationRequests[publicationRequests.length - 1];
   expect(lastPublications.searchParams.get("type")).toBe("COMMUNITY_POST");
   expect(lastPublications.searchParams.get("state")).toBe("REJECTED");
+  await expectNoHorizontalOverflow(page);
+});
+
+test("admin lists quarantined uploads with metadata only and purges the file with confirmation", async ({
+  page,
+}) => {
+  let overviewCalls = 0;
+  let purgeCalls = 0;
+  const listRequests: URL[] = [];
+  const quarantine = {
+    id: "quarantine-mock-1",
+    ownerId: "owner-id-1",
+    ownerEmail: "p03-owner@example.com",
+    dogId: "dog-id-1",
+    mimeType: "image/jpeg",
+    sizeBytes: 204800,
+    signature: "Eicar-Test-Signature",
+    status: "QUARANTINED",
+    createdAt: "2026-12-22T10:00:00Z",
+    purgedAt: null as string | null,
+    purgedByEmail: null as string | null,
+  };
+
+  await mockLogin(page, ADMIN_PROFILE);
+  await mockOverview(page, () => {
+    overviewCalls += 1;
+  });
+  await mockEmptyReports(page);
+  await page.route(/\/api\/v1\/admin\/quarantine(\?.*)?$/, async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() !== "GET") {
+      await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+      return;
+    }
+    const url = new URL(route.request().url());
+    listRequests.push(url);
+    const status = url.searchParams.get("status") ?? "QUARANTINED";
+    const items = status === "ALL" || status === quarantine.status ? [quarantine] : [];
+    await json(route, 200, { items, total: items.length, limit: 10, offset: 0 });
+  });
+  await page.route(/\/api\/v1\/admin\/quarantine\/quarantine-mock-1\/purge$/, async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() !== "POST") {
+      await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+      return;
+    }
+    purgeCalls += 1;
+    quarantine.status = "PURGED";
+    quarantine.purgedAt = "2026-12-22T12:30:00Z";
+    quarantine.purgedByEmail = ADMIN_PROFILE.email;
+    await json(route, 200, {
+      id: quarantine.id,
+      status: "PURGED",
+      purgedAt: quarantine.purgedAt,
+    });
+  });
+
+  await signIn(page, ADMIN_PROFILE.email);
+  await page.getByRole("link", { name: "Открыть админ-панель" }).click();
+  await page.getByRole("tab", { name: "Карантин" }).click();
+
+  await expect(page.locator(".moderation-summary")).toHaveText(
+    "Файлов: 1. Показано: 1.",
+  );
+  const card = page.locator("article.admin-card").filter({
+    hasText: "p03-owner@example.com",
+  });
+  await expect(card).toContainText("В карантине");
+  await expect(card).toContainText("JPEG");
+  await expect(card).toContainText("dog-id-1");
+  await expect(card).toContainText("200 КБ");
+  await expect(card).toContainText("Eicar-Test-Signature");
+  await expect(card.getByRole("link")).toHaveCount(0);
+  await expect(card).not.toContainText("quarantine/");
+  await expect(card).not.toContainText("storageKey");
+  await expect(page.getByText(/Файлы, отклонённые антивирусом/)).toBeVisible();
+
+  // Purge needs explicit confirmation; cancel does nothing.
+  await card.getByRole("button", { name: "Удалить из карантина" }).click();
+  await expect(card.getByRole("button", { name: "Да, удалить файл" })).toBeVisible();
+  await card.getByRole("button", { name: "Отмена" }).click();
+  await expect(card.getByRole("button", { name: "Удалить из карантина" })).toBeVisible();
+  expect(purgeCalls).toBe(0);
+
+  await card.getByRole("button", { name: "Удалить из карантина" }).click();
+  await card.getByRole("button", { name: "Да, удалить файл" }).click();
+  await expect(page.getByText("Файл удалён из карантина.")).toBeVisible();
+  await expect(page.getByText("Карантин пуст")).toBeVisible();
+  expect(purgeCalls).toBe(1);
+  expect(overviewCalls).toBeGreaterThanOrEqual(2);
+
+  // Purged files remain visible in history with no further actions.
+  await page.getByLabel("Статус карантина").selectOption("PURGED");
+  await expect(page.locator(".moderation-summary")).toHaveText(
+    "Файлов: 1. Показано: 1.",
+  );
+  const purgedCard = page.locator("article.admin-card").filter({
+    hasText: "p03-owner@example.com",
+  });
+  await expect(purgedCard).toContainText("Удалён из карантина");
+  await expect(purgedCard).toContainText(ADMIN_PROFILE.email);
+  await expect(purgedCard.getByRole("button")).toHaveCount(0);
+  const lastListRequest = listRequests[listRequests.length - 1];
+  expect(lastListRequest.searchParams.get("status")).toBe("PURGED");
+  expect(lastListRequest.searchParams.get("limit")).toBe("10");
   await expectNoHorizontalOverflow(page);
 });
 

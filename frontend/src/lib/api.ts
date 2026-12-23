@@ -501,6 +501,29 @@ export type AdminOverview = {
   openReports: number;
   submittedAppeals: number;
   blockedUsers: number;
+  quarantinedFiles: number;
+};
+
+export type QuarantineStatus = "QUARANTINED" | "PURGED";
+
+export type AdminQuarantineItem = {
+  id: string;
+  ownerId: string;
+  ownerEmail: string;
+  dogId: string;
+  mimeType: string;
+  sizeBytes: number;
+  signature: string | null;
+  status: QuarantineStatus;
+  createdAt: string;
+  purgedAt: string | null;
+  purgedByEmail: string | null;
+};
+
+export type QuarantinePurgeResponse = {
+  id: string;
+  status: QuarantineStatus;
+  purgedAt: string;
 };
 
 export type AdminPublicationState = "PENDING" | "PUBLISHED" | "REJECTED";
@@ -633,6 +656,9 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   unsupported_file_type:
     "Неподдерживаемый тип файла. Для фото — JPEG, PNG или WebP; для вложений — также PDF",
   empty_file: "Файл пустой",
+  invalid_file: "Файл повреждён или имеет неверную структуру.",
+  file_infected: "Файл не прошёл проверку безопасности. Загрузите другой файл.",
+  file_scan_unavailable: "Проверка файлов временно недоступна. Попробуйте позже.",
   attachment_not_found: "Вложение не найдено",
   attachment_already_used: "Это вложение уже прикреплено к другой записи",
   reminder_not_found: "Напоминание не найдено",
@@ -660,6 +686,8 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   report_conflict: "Жалоба уже закрыта. Обновите список.",
   user_not_found: "Пользователь не найден.",
   admin_conflict: "Действие недоступно для этого аккаунта или уже выполнено.",
+  quarantine_file_not_found: "Файл в карантине не найден.",
+  quarantine_conflict: "Файл уже удалён из карантина.",
   method_not_allowed: "Действие не поддерживается.",
   lost_pet_report_not_found: "Объявление не найдено",
   report_not_active: "Объявление уже закрыто или срок действия истёк",
@@ -1295,6 +1323,25 @@ export const api = {
   unblockUser(token: string, userId: string) {
     return request<AdminUserItem>(
       `/api/v1/admin/users/${userId}/unblock`,
+      { method: "POST" },
+      token,
+    );
+  },
+
+  getAdminQuarantine(
+    token: string,
+    params?: { status?: "ALL" | QuarantineStatus; limit?: number; offset?: number },
+  ) {
+    return request<AdminPage<AdminQuarantineItem>>(
+      `/api/v1/admin/quarantine${adminQuery(params)}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  purgeQuarantineFile(token: string, quarantineId: string) {
+    return request<QuarantinePurgeResponse>(
+      `/api/v1/admin/quarantine/${quarantineId}/purge`,
       { method: "POST" },
       token,
     );

@@ -98,6 +98,17 @@ export const AUDIT_TARGET_LABELS: Record<string, string> = {
   COMMUNITY_POST: "публикация сообщества",
   USER: "пользователь",
   CONTENT_REPORT: "жалоба",
+  QUARANTINE_FILE: "карантин файла",
+};
+
+export const QUARANTINE_STATUS_LABELS: Record<string, string> = {
+  QUARANTINED: "В карантине",
+  PURGED: "Удалён из карантина",
+};
+
+export const QUARANTINE_STATUS_BADGE: Record<string, string> = {
+  QUARANTINED: "badge badge--danger",
+  PURGED: "badge badge--muted",
 };
 
 export const ADMIN_PUBLICATION_STATE_LABELS: Record<AdminPublicationState, string> = {
@@ -147,6 +158,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   USER_UNBLOCKED: "Пользователь разблокирован",
   REPORT_RESOLVED: "Жалоба: приняты меры",
   REPORT_DISMISSED: "Жалоба отклонена",
+  QUARANTINE_PURGED: "Файл удалён из карантина",
 };
 
 export function auditActionLabel(action: string): string {

@@ -42,7 +42,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "doghood.notifications.scheduling-enabled=false")
+@SpringBootTest(properties = {
+        "doghood.notifications.scheduling-enabled=false",
+        "doghood.files.antivirus.mode=disabled"
+})
 @AutoConfigureMockMvc
 @Testcontainers
 class HealthRemindersIntegrationTest {
@@ -61,7 +64,7 @@ class HealthRemindersIntegrationTest {
             .withEnv("MINIO_ROOT_USER", "doghood-test")
             .withEnv("MINIO_ROOT_PASSWORD", "doghood-test-secret")
             .withExposedPorts(9000)
-            .waitingFor(Wait.forHttp("/minio/health/live").forPort(9000).forStatusCode(200));
+            .waitingFor(Wait.forHttp("/minio/health/ready").forPort(9000).forStatusCode(200));
 
     @DynamicPropertySource
     static void storageProperties(DynamicPropertyRegistry registry) {
@@ -695,24 +698,40 @@ class HealthRemindersIntegrationTest {
     }
 
     private byte[] jpegBytes() {
+        // Valid JPEG container: SOI, JFIF APP0, SOS, minimal scan data, EOI (no metadata).
         return new byte[]{
-                (byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0,
-                0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01,
+                (byte) 0xFF, (byte) 0xD8,
+                (byte) 0xFF, (byte) 0xE0, 0x00, 0x10,
+                0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00,
+                0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+                (byte) 0xFF, (byte) 0xDA, 0x00, 0x08,
+                0x01, 0x01, 0x00, 0x00, 0x3F, 0x00,
+                0x00, 0x11, 0x22, 0x33,
                 (byte) 0xFF, (byte) 0xD9
         };
     }
 
     private byte[] pngBytes() {
-        return new byte[]{
-                (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-                0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
-                0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01
-        };
+        // Standard valid 1x1 PNG (IHDR, IDAT, IEND, no ancillary metadata chunks).
+        return java.util.Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        );
     }
 
     private HttpResponse<byte[]> httpGet(String url) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(url)).GET().build();
-        return http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        java.io.IOException lastFailure = null;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                HttpRequest request = HttpRequest.newBuilder(URI.create(url)).GET().build();
+                return http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            } catch (java.io.IOException exception) {
+                lastFailure = exception;
+                if (attempt < 3) {
+                    Thread.sleep(100L * attempt);
+                }
+            }
+        }
+        throw lastFailure;
     }
 
     private String eventJson(

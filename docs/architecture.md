@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P0-2)
+# Architecture (ADR-0001, accepted for slice 0; updated for P0-3)
 
 ## Shape
 
@@ -42,9 +42,10 @@ security, account deletion/export, rate limiting/anti-spam; **P1** maps, family
 access, push+email notifications, improved lost-pet reports, public card
 discovery; **P2** community comments/reactions/photos/author profiles/blocking/
 reports, place photos/comments, more cities. P0-1 (email confirmation + email
-outbox) and P0-2 (moderation SLA/reasons/appeals, reports, account blocks and
-the admin panel with audit journal) are implemented; P0-3..P0-5 and later items
-remain pending.
+outbox), P0-2 (moderation SLA/reasons/appeals, reports, account blocks and
+the admin panel with audit journal) and P0-3 (pre-storage ClamAV scanning,
+EXIF/GPS metadata stripping and private quarantine) are implemented; P0-4..P0-5
+and later items remain pending.
 
 ## Boundaries
 
@@ -86,7 +87,23 @@ Implemented:
   `OwnerProfileResponse` includes `emailVerified` for the owner's own profile.
 - `pets` — owner-only dog CRUD, optional profile photo, opt-in public dog card.
 - `attachments` — private S3-compatible storage, upload signature/size checks,
-  signed download URLs, cleanup on replace/delete.
+  pre-storage antivirus scan + metadata sanitization (P0-3), signed download
+  URLs, cleanup on replace/delete. Only sanitized bytes are persisted; original
+  filenames/client MIME types and metadata are never stored or returned.
+  `DogPhotoGateway`/health attachment flows enforce ownership before reading:
+  profile photos and health attachments are separated by `AttachmentPurpose`.
+- `filesecurity` — `AntivirusScanner` port with `ClamAvAntivirusScanner` (TCP
+  INSTREAM, default `doghood.files.antivirus.mode=clamav`, fail-closed on
+  errors/timeouts/EOF) and an explicit `DisabledAntivirusScanner` for
+  tests/diagnostics only; `FileMetadataSanitizer` validates and strips JPEG/PNG/
+  WebP (lossless JPEG segment filtering, PNG CRC/ancestry policies, WebP
+  EXIF/XMP/ICC removal and VP8X flag clearing; PDF byte-for-byte with `%PDF-`
+  check); `QuarantineService`/`QuarantinedFile` (`V13__file_security.sql`)
+  isolate infected raw uploads under `quarantine/<uuid>.<ext>` in the same
+  private bucket with metadata-only admin listing and audited purge; objects are
+  deleted after commit and on dog deletion. `attachments` adds
+  `antivirus_checked_at`/`metadata_stripped`; no download URL exists for
+  quarantine. S3 client retries transient transport failures for bucket/put.
 - `health` — private owner health journal entries with optional attachments.
 - `reminders` — city-time-zone reminders, recurrence and completion history.
 - `places` — fixed category taxonomy, place cards, controlled attributes,
@@ -134,10 +151,13 @@ Implemented:
   previews/appellant email, searchable users list, and audit journal with actor
   email/role and target email for user targets. Writes go through
   `AdminUserService` (USER↔MODERATOR, block/unblock with session revocation,
-  never ADMIN/self), `AppealService`, `ReportService` and `ModerationService`.
-  `moderation` owns audit records; `admin` has no duplicate audit repository.
+  never ADMIN/self), `AppealService`, `ReportService`, `QuarantineService` and
+  `ModerationService`. `moderation` owns audit records; `admin` has no duplicate
+  audit repository. `GET /api/v1/admin/quarantine` projects metadata without
+  storage keys/download URLs; `POST /api/v1/admin/quarantine/{id}/purge` delegates
+  to `QuarantineService`; `overview` includes `quarantinedFiles`.
 - `frontend-admin` — `/admin` page (ADMIN-only) with overview and tabs for
-  reports/appeals/publications/users/audit.
+  reports/appeals/publications/users/quarantine/audit.
 - `lostpets` — `LostPetReport` (`LOST`/`FOUND`, approximate area, optional coarse
   coordinates rounded to two decimals, optional linked own dog, statuses
   `NEEDS_REVIEW`/`ACTIVE`/`CLOSED`/`REJECTED` plus read-time `EXPIRED`;
@@ -185,6 +205,11 @@ Implemented:
   for read-only cross-table projections (including `AppUser`/`AuthSession`
   operations via `AdminUserService`). `reports` depends on review/lost-pet/
   community services for target validation and on `AuditLogService`.
+  `attachments` depends on `filesecurity` (scanner, sanitizer, quarantine,
+  properties); `filesecurity` depends on `attachments.storage.S3StorageService`
+  for private objects, on `AuditLogService` for quarantine purge and listens to
+  `pets.DogDeletingEvent` for cleanup. `admin` delegates quarantine purge to
+  `QuarantineService`.
 - `lostpets` depends on `OwnerProfileRepository` (author's city), `CityRepository`
   (city names), `DogAccessService` (ownership check and report previews) and
   `DogPhotoGateway` (5-minute signed photo for the explicitly linked dog); it
@@ -200,19 +225,21 @@ Implemented:
   photos and health attachments are distinguished by `AttachmentPurpose` so one
   purpose cannot be used in the other flow.
 
-Planned, not yet implemented (in agreed priority order): **P0** antivirus/EXIF
-file security, account deletion/data export, rate limiting/anti-spam and public
-read scope; **P1** OpenStreetMap tiles + geocoder adapters, `household` family
-access and roles, push+email notifications with topic preferences (beyond the
-P0-1 verification mail port and P0-2 audit/journal), lost-pet extension/
-found-dog photos/nearby alerts/reports, public dog card discovery and
-anti-scraping; **P2** community comments/reactions/photos/author profiles/
-user-level blocking/reports, place photos/comments, additional cities. `billing`
-is later only; a production SMTP provider/sender domain/DNS, operational ADMIN
-assignment, automatic SLA escalation, post-report takedown of published content
-and audit export/retention remain open. The domain model will not depend on a
-map vendor. Future household sharing must extend the same server-side access
-checks instead of adding client-side visibility rules.
+Planned, not yet implemented (in agreed priority order): **P0** account
+deletion/data export, rate limiting/anti-spam and public read scope; **P1**
+OpenStreetMap tiles + geocoder adapters, `household` family access and roles,
+push+email notifications with topic preferences (beyond the P0-1 verification
+mail port and P0-2 audit/journal), lost-pet extension/found-dog photos/nearby
+alerts/reports, public dog card discovery and anti-scraping; **P2** community
+comments/reactions/photos/author profiles/user-level blocking/reports, place
+photos/comments, additional cities. `billing` is later only; a production SMTP
+provider/sender domain/DNS, operational ADMIN assignment, automatic SLA
+escalation, post-report takedown of published content, audit export/retention,
+production antivirus operations/signature monitoring, quarantine
+auto-retention/release policy, human media-moderation queue and PDF metadata
+rewriting remain open. The domain model will not depend on a map vendor.
+Future household sharing must extend the same server-side access checks instead
+of adding client-side visibility rules.
 
 ## Technology decisions
 
@@ -227,6 +254,7 @@ checks instead of adding client-side visibility rules.
 | Local infra | Docker Compose | One command to run dependencies |
 | Transactional email | Spring Mail SMTP + `email_outbox` dispatcher; Mailpit locally | Provider-agnostic SMTP; registration stays atomic and independent from SMTP availability |
 | Moderation/admin | Spring MVC services + append-only audit table + JDBC read model (`AdminReadRepository`) | Unified queue/appeals/reports/blocks; admin projections read-only, every write goes through the owning service |
+| File security | ClamAV daemon over TCP INSTREAM (Compose locally) + `FileMetadataSanitizer` + private `quarantined_files` metadata | Pre-storage fail-closed antivirus scan, lossless EXIF/GPS/XMP stripping, metadata-only quarantine; no extra media library |
 | CI | GitHub Actions | Lint/test/build on every PR |
 | City reference data | `hflabs/city` (Wikipedia city list), CC BY-SA 4.0 | Full Russian city directory with coordinates; attribution recorded in README/migration |
 
@@ -246,7 +274,17 @@ checks instead of adding client-side visibility rules.
   bodies are never written to logs.
 - Uploaded files are checked by magic bytes, not client MIME type or filename.
   Profile photos are images only; health attachments may also be PDF. Limits are
-  10 MB per file.
+  10 MB per file. Before storage every file is scanned by antivirus (fail-closed;
+  `disabled` mode only for tests/diagnostics) and JPEG/PNG/WebP metadata is
+  stripped losslessly (EXIF/GPS/XMP/comments/unknown chunks/trailing bytes);
+  structurally invalid media is rejected (`400 invalid_file`). Infected uploads
+  return `422 file_infected`, never enter `attachments`/normal keys and have no
+  signed URL; when quarantine is enabled they are isolated under a private
+  `quarantine/` prefix with metadata-only ADMIN access and audited purge
+  (`QUARANTINE_PURGED`). PDFs are scanned and private but not rewritten. Original
+  filenames and client MIME types are never stored or returned; file bytes and
+  scan signatures are never logged. Scanned-storage status and strip flag are
+  recorded on each attachment; S3 bucket/put retries transient transport errors.
 - Objects are private; read access is granted only after server-side ownership
   and visibility checks, using signed URLs with a 5-minute TTL.
 - Public dog cards are opt-in; the response contains only name, photo, breed,
@@ -300,10 +338,11 @@ checks instead of adding client-side visibility rules.
 - No map tiles or geocoding provider is embedded. The external route action on
   place details stays disabled unless `NEXT_PUBLIC_ROUTE_URL_TEMPLATE` is set
   with `{lat}`/`{lon}` placeholders; the provider choice is an open question.
-- Antivirus scanning, photo moderation, EXIF stripping, account export,
-  post-report takedown of published content, audit export/retention policy,
-  automatic SLA escalation and notification delivery beyond verification email
-  are not implemented yet and remain open questions.
+- Antivirus scanning and image metadata stripping are implemented in P0-3;
+  a human media-moderation queue, PDF metadata rewriting, quarantine
+  auto-retention/release, notification delivery beyond verification email, and
+  production AV operations/signature monitoring are not implemented yet and
+  remain open questions.
 
 ## Non-goals for MVP
 

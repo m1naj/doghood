@@ -348,6 +348,7 @@ test("owner uploads dog photo, opens public card, and keeps private fields hidde
     photo: null as typeof PHOTO | null,
     publicProfile: false,
   };
+  let photoFailOnce = true;
 
   await mockLogin(page);
 
@@ -372,6 +373,11 @@ test("owner uploads dog photo, opens public card, and keeps private fields hidde
   await page.route(`**/api/v1/dogs/${DOG_ID}/photo`, async (route) => {
     if (await preflight(route)) return;
     if (route.request().method() === "PUT") {
+      if (photoFailOnce) {
+        photoFailOnce = false;
+        await json(route, 422, { code: "file_infected", message: "File failed the security scan" });
+        return;
+      }
       dog.photo = PHOTO;
       dog.updatedAt = "2026-12-22T10:00:00Z";
       await json(route, 200, dog);
@@ -439,6 +445,12 @@ test("owner uploads dog photo, opens public card, and keeps private fields hidde
   });
   await page.getByRole("button", { name: "Загрузить фото" }).click();
 
+  // The server-side antivirus verdict is surfaced with a safe, generic message; retry succeeds.
+  await expect(
+    page.getByText("Файл не прошёл проверку безопасности. Загрузите другой файл."),
+  ).toBeVisible();
+  await expect(photoCard.getByRole("img", { name: "Нет фото питомца Рекс" })).toBeVisible();
+  await page.getByRole("button", { name: "Загрузить фото" }).click();
   await expect(page.getByText("Фото профиля обновлено")).toBeVisible();
   const uploadedPhoto = photoCard.getByRole("img", { name: "Фото питомца Рекс" });
   await expect(uploadedPhoto).toBeVisible();

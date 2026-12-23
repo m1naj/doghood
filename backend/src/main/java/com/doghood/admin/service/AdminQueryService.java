@@ -4,12 +4,14 @@ import com.doghood.admin.api.dto.AdminAppealPageResponse;
 import com.doghood.admin.api.dto.AdminAuditPageResponse;
 import com.doghood.admin.api.dto.AdminOverviewResponse;
 import com.doghood.admin.api.dto.AdminPublicationPageResponse;
+import com.doghood.admin.api.dto.AdminQuarantinePageResponse;
 import com.doghood.admin.api.dto.AdminReportPageResponse;
 import com.doghood.admin.api.dto.AdminUserPageResponse;
 import com.doghood.admin.api.exception.InvalidAdminFilterException;
 import com.doghood.admin.domain.AdminPublicationState;
 import com.doghood.admin.repo.AdminReadRepository;
 import com.doghood.common.security.UserRole;
+import com.doghood.filesecurity.domain.QuarantineStatus;
 import com.doghood.moderation.domain.AppealStatus;
 import com.doghood.moderation.domain.ModerationTargetType;
 import com.doghood.reports.domain.ReportStatus;
@@ -113,6 +115,12 @@ public class AdminQueryService {
         }
         return read.users(query, status, role == null ? null : role.name(),
                 parseLimit(limitRaw), parseOffset(offsetRaw));
+    }
+
+    @Transactional(readOnly = true)
+    public AdminQuarantinePageResponse quarantine(String statusRaw, String limitRaw, String offsetRaw) {
+        String status = parseStatusFilter(statusRaw, QuarantineStatus.class, QuarantineStatus.QUARANTINED);
+        return read.quarantine(status, parseLimit(limitRaw), parseOffset(offsetRaw));
     }
 
     @Transactional(readOnly = true)

@@ -11,15 +11,18 @@ import {
   type AdminOverview,
   type AdminPublicationItem,
   type AdminPublicationState,
+  type AdminQuarantineItem,
   type AdminReportItem,
   type AdminUserItem,
   type AppealStatus,
   type ModerationItemType,
   type ModerationRejectionReason,
+  type QuarantineStatus,
   type ReportStatus,
   type UserRole,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-store";
+import { formatFileSize, mimeLabel } from "@/lib/journal-format";
 import {
   ADMIN_PUBLICATION_STATE_BADGE,
   ADMIN_PUBLICATION_STATE_LABELS,
@@ -31,6 +34,8 @@ import {
   formatDateTime,
   moderationSlaText,
   moderationTypeLabel,
+  QUARANTINE_STATUS_BADGE,
+  QUARANTINE_STATUS_LABELS,
   REJECTION_REASON_OPTIONS,
   rejectionReasonLabel,
   REPORT_STATUS_BADGE,
@@ -39,7 +44,7 @@ import {
   reportStatusLabel,
 } from "@/lib/moderation-format";
 
-type AdminTab = "reports" | "appeals" | "publications" | "users" | "audit";
+type AdminTab = "reports" | "appeals" | "publications" | "users" | "quarantine" | "audit";
 type LoadState = "loading" | "ready" | "error";
 
 const PAGE_SIZE = 10;
@@ -49,6 +54,7 @@ const TABS: Array<{ value: AdminTab; label: string }> = [
   { value: "appeals", label: "Апелляции" },
   { value: "publications", label: "Публикации" },
   { value: "users", label: "Пользователи" },
+  { value: "quarantine", label: "Карантин" },
   { value: "audit", label: "Журнал" },
 ];
 
@@ -182,6 +188,10 @@ export default function AdminPage() {
               <dt>Заблокированные</dt>
               <dd>{overview ? overview.blockedUsers : "…"}</dd>
             </div>
+            <div className="admin-stat card">
+              <dt>В карантине</dt>
+              <dd>{overview ? overview.quarantinedFiles : "…"}</dd>
+            </div>
           </dl>
         </section>
 
@@ -218,6 +228,9 @@ export default function AdminPage() {
               currentEmail={currentEmail}
               onChanged={refreshOverview}
             />
+          ) : null}
+          {tab === "quarantine" ? (
+            <QuarantinePanel token={authToken} onChanged={refreshOverview} />
           ) : null}
           {tab === "audit" ? <AuditPanel token={authToken} /> : null}
         </div>
@@ -1679,6 +1692,290 @@ function UsersPanel({
                       ) : null}
                     </>
                   )}
+                </article>
+              );
+            })}
+          </div>
+          {items.length < total ? (
+            <div className="moderation-more">
+              {loadMoreError ? (
+                <p className="form-error" role="alert">
+                  {loadMoreError}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => void handleLoadMore()}
+                disabled={loadingMore}
+              >
+                {loadingMore ? "Загружаем…" : "Показать ещё"}
+              </button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function QuarantinePanel({ token, onChanged }: { token: string; onChanged: () => void }) {
+  const [status, setStatus] = useState<"ALL" | QuarantineStatus>("QUARANTINED");
+  const [items, setItems] = useState<AdminQuarantineItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [fetched, setFetched] = useState(0);
+  const [loadState, setLoadState] = useState<LoadState>("loading");
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getAdminQuarantine(token, {
+        status: status === "ALL" ? undefined : status,
+        limit: PAGE_SIZE,
+        offset: 0,
+      })
+      .then((page) => {
+        if (cancelled) return;
+        setItems(page.items);
+        setTotal(page.total);
+        setFetched(page.items.length);
+        setLoadState("ready");
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        setError(errorMessage(cause));
+        setLoadState("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, status, reloadKey]);
+
+  function reloadList(): void {
+    setLoadState("loading");
+    setError(null);
+    setLoadMoreError(null);
+    setFetched(0);
+    setConfirmingId(null);
+    setReloadKey((value) => value + 1);
+  }
+
+  async function handleLoadMore(): Promise<void> {
+    setLoadingMore(true);
+    setLoadMoreError(null);
+    try {
+      const page = await api.getAdminQuarantine(token, {
+        status: status === "ALL" ? undefined : status,
+        limit: PAGE_SIZE,
+        offset: fetched,
+      });
+      setItems((previous) => [...previous, ...page.items]);
+      setTotal(page.total);
+      setFetched((previous) => previous + page.items.length);
+    } catch (cause) {
+      setLoadMoreError(errorMessage(cause));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  async function purge(item: AdminQuarantineItem): Promise<void> {
+    const key = item.id;
+    setPendingKey(`${key}:purge`);
+    setNotice(null);
+    setActionErrors((previous) => {
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+    try {
+      await api.purgeQuarantineFile(token, item.id);
+      setNotice("Файл удалён из карантина.");
+      setConfirmingId(null);
+      onChanged();
+      reloadList();
+    } catch (cause) {
+      setActionErrors((previous) => ({ ...previous, [key]: errorMessage(cause) }));
+    } finally {
+      setPendingKey(null);
+    }
+  }
+
+  return (
+    <div className="admin-panel">
+      <div className="card moderation-toolbar">
+        <div className="form-field">
+          <label htmlFor="admin-quarantine-status">Статус карантина</label>
+          <select
+            id="admin-quarantine-status"
+            value={status}
+            onChange={(event) => {
+              setStatus(event.target.value as "ALL" | QuarantineStatus);
+              setNotice(null);
+              setLoadState("loading");
+              setError(null);
+              setLoadMoreError(null);
+              setFetched(0);
+              setConfirmingId(null);
+            }}
+          >
+            <option value="QUARANTINED">В карантине</option>
+            <option value="PURGED">Удалённые</option>
+            <option value="ALL">Все</option>
+          </select>
+        </div>
+        <p className="form-hint">
+          Файлы, отклонённые антивирусом при загрузке. Они хранятся в приватном префиксе и
+          никогда не выдаются по ссылкам; здесь доступны только метаданные. Очистка удаляет
+          объект из хранилища и фиксируется в журнале действий.
+        </p>
+      </div>
+
+      {notice ? (
+        <p className="success-banner" role="status">
+          {notice}
+        </p>
+      ) : null}
+
+      {loadState === "loading" ? (
+        <StatePanel kind="loading" title="Загружаем карантин" description="Подождите немного." />
+      ) : null}
+
+      {loadState === "error" ? (
+        <>
+          <StatePanel
+            kind="error"
+            title="Не удалось загрузить карантин"
+            description={error ?? "Попробуйте ещё раз."}
+          />
+          <div className="section-actions">
+            <button type="button" className="button button--secondary" onClick={reloadList}>
+              Повторить
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {loadState === "ready" && items.length === 0 ? (
+        <StatePanel
+          kind="empty"
+          title={
+            status === "QUARANTINED"
+              ? "Карантин пуст"
+              : status === "PURGED"
+                ? "Удалённых файлов нет"
+                : "Файлов нет"
+          }
+          description="Сюда попадают только загрузки, отклонённые антивирусной проверкой."
+        />
+      ) : null}
+
+      {loadState === "ready" && items.length > 0 ? (
+        <>
+          <p className="moderation-summary" role="status">
+            Файлов: {total}. Показано: {items.length}.
+          </p>
+          <div className="admin-list">
+            {items.map((item) => {
+              const key = item.id;
+              const actionError = actionErrors[key];
+              const purgePending = pendingKey === `${key}:purge`;
+              const anyPending = pendingKey !== null;
+              return (
+                <article
+                  key={item.id}
+                  className="admin-card card"
+                  aria-label={`Файл в карантине: ${item.ownerEmail}`}
+                >
+                  <div className="moderation-card__header">
+                    <span className={QUARANTINE_STATUS_BADGE[item.status]}>
+                      {QUARANTINE_STATUS_LABELS[item.status] ?? item.status}
+                    </span>
+                    <span className="badge badge--muted">{mimeLabel(item.mimeType)}</span>
+                    <span className="moderation-card__date">
+                      {formatDateTime(item.createdAt)}
+                    </span>
+                  </div>
+                  <h3 className="moderation-card__title admin-user-email">
+                    Файл от {item.ownerEmail}
+                  </h3>
+                  <dl className="moderation-facts">
+                    <div className="moderation-facts__row">
+                      <dt>Владелец</dt>
+                      <dd>{item.ownerEmail}</dd>
+                    </div>
+                    <div className="moderation-facts__row">
+                      <dt>Профиль собаки</dt>
+                      <dd>{item.dogId}</dd>
+                    </div>
+                    <div className="moderation-facts__row">
+                      <dt>Тип и размер</dt>
+                      <dd>
+                        {mimeLabel(item.mimeType)} · {formatFileSize(item.sizeBytes)}
+                      </dd>
+                    </div>
+                    <div className="moderation-facts__row">
+                      <dt>Сигнатура сканера</dt>
+                      <dd>{item.signature ?? "Не передана"}</dd>
+                    </div>
+                    {item.status === "PURGED" ? (
+                      <div className="moderation-facts__row">
+                        <dt>Удалён</dt>
+                        <dd>
+                          {formatDateTime(item.purgedAt)}
+                          {item.purgedByEmail ? ` · ${item.purgedByEmail}` : ""}
+                        </dd>
+                      </div>
+                    ) : null}
+                  </dl>
+
+                  {actionError ? (
+                    <p className="form-error" role="alert">
+                      {actionError}
+                    </p>
+                  ) : null}
+
+                  {item.status === "QUARANTINED" ? (
+                    <div className="moderation-card__actions">
+                      {confirmingId === key ? (
+                        <>
+                          <button
+                            type="button"
+                            className="button button--danger"
+                            disabled={anyPending}
+                            onClick={() => void purge(item)}
+                          >
+                            {purgePending ? "Удаляем…" : "Да, удалить файл"}
+                          </button>
+                          <button
+                            type="button"
+                            className="button button--secondary"
+                            disabled={anyPending}
+                            onClick={() => setConfirmingId(null)}
+                          >
+                            Отмена
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="button button--danger"
+                          disabled={anyPending}
+                          onClick={() => setConfirmingId(key)}
+                        >
+                          Удалить из карантина
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
                 </article>
               );
             })}

@@ -321,8 +321,9 @@ export default function DogHealthPage({ params }: { params: Promise<{ id: string
               disabled={pending}
             />
             <p className="form-hint">
-              Необязательно: JPEG, PNG, WebP или PDF до 10 МБ. Вложение приватное,
-              ссылка на скачивание действует 5 минут.
+              Необязательно: JPEG, PNG, WebP или PDF до 10 МБ. Файл проверяется
+              антивирусом; у изображений удаляются метаданные (EXIF/GPS). Вложение
+              приватное, ссылка на скачивание действует 5 минут.
             </p>
           </div>
 

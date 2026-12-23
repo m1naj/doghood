@@ -218,7 +218,7 @@ public class ModerationService {
                             postView
                     ));
                 }
-                case USER, CONTENT_REPORT -> {
+                case USER, CONTENT_REPORT, QUARANTINE_FILE -> {
                     // Not part of the publication queue.
                 }
             }
@@ -373,7 +373,10 @@ public class ModerationService {
         }
         try {
             ModerationTargetType type = ModerationTargetType.valueOf(raw.trim().toUpperCase(Locale.ROOT));
-            if (type == ModerationTargetType.USER || type == ModerationTargetType.CONTENT_REPORT) {
+            if (type != ModerationTargetType.PLACE_SUGGESTION
+                    && type != ModerationTargetType.PLACE_REVIEW
+                    && type != ModerationTargetType.LOST_PET_REPORT
+                    && type != ModerationTargetType.COMMUNITY_POST) {
                 throw new InvalidModerationFilterException();
             }
             return type;

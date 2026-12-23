@@ -272,8 +272,9 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
           <DogPhoto photo={currentDog.photo} name={currentDog.name} size="lg" />
           <div className="photo-card__body">
             <p className="form-hint">
-              JPEG, PNG или WebP до 10 МБ. Файл хранится приватно; другие пользователи
-              видят его только на открытой публичной карточке.
+              JPEG, PNG или WebP до 10 МБ. Файл проверяется антивирусом, а метаданные
+              (EXIF и GPS) удаляются перед сохранением. Файл хранится приватно; другие
+              пользователи видят его только на открытой публичной карточке.
             </p>
             <form className="photo-form" onSubmit={onUploadPhoto} noValidate>
               <div className="form-field">

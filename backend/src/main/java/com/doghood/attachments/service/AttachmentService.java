@@ -12,6 +12,12 @@ import com.doghood.attachments.repo.AttachmentRepository;
 import com.doghood.attachments.storage.S3StorageService;
 import com.doghood.attachments.storage.StorageProperties;
 import com.doghood.common.security.AuthenticatedUser;
+import com.doghood.filesecurity.antivirus.AntivirusScanner;
+import com.doghood.filesecurity.api.exception.AntivirusUnavailableException;
+import com.doghood.filesecurity.api.exception.FileInfectedException;
+import com.doghood.filesecurity.config.FileSecurityProperties;
+import com.doghood.filesecurity.service.FileMetadataSanitizer;
+import com.doghood.filesecurity.service.QuarantineService;
 import com.doghood.pets.api.dto.DogPhotoResponse;
 import com.doghood.pets.service.DogAccessService;
 import com.doghood.pets.service.DogDeletingEvent;
@@ -43,17 +49,29 @@ public class AttachmentService implements DogPhotoGateway {
     private final AttachmentRepository attachments;
     private final DogAccessService dogs;
     private final S3StorageService storage;
+    private final AntivirusScanner antivirusScanner;
+    private final FileMetadataSanitizer metadataSanitizer;
+    private final QuarantineService quarantine;
+    private final FileSecurityProperties fileSecurity;
     private final long maxFileSizeBytes;
 
     public AttachmentService(
             AttachmentRepository attachments,
             DogAccessService dogs,
             S3StorageService storage,
-            StorageProperties properties
+            StorageProperties properties,
+            AntivirusScanner antivirusScanner,
+            FileMetadataSanitizer metadataSanitizer,
+            QuarantineService quarantine,
+            FileSecurityProperties fileSecurity
     ) {
         this.attachments = attachments;
         this.dogs = dogs;
         this.storage = storage;
+        this.antivirusScanner = antivirusScanner;
+        this.metadataSanitizer = metadataSanitizer;
+        this.quarantine = quarantine;
+        this.fileSecurity = fileSecurity;
         this.maxFileSizeBytes = properties.maxFileSize().toBytes();
     }
 
@@ -68,7 +86,9 @@ public class AttachmentService implements DogPhotoGateway {
             String storageKey,
             String mimeType,
             long sizeBytes,
-            Instant createdAt
+            Instant createdAt,
+            Instant antivirusCheckedAt,
+            boolean metadataStripped
     ) {
     }
 
@@ -124,18 +144,50 @@ public class AttachmentService implements DogPhotoGateway {
                 && !detected.mimeType().startsWith("image/")) {
             throw new UnsupportedFileTypeException();
         }
-        String storageKey = UUID.randomUUID() + "." + detected.extension();
-        storage.put(storageKey, bytes, detected.mimeType());
 
+        AntivirusScanner.ScanResult scanResult = antivirusScanner.scan(bytes);
+        if (scanResult == null) {
+            throw new AntivirusUnavailableException();
+        }
+        if (scanResult.verdict() == AntivirusScanner.Verdict.INFECTED) {
+            if (fileSecurity.quarantineEnabled()) {
+                try {
+                    quarantine.quarantine(
+                            owner.userId(),
+                            dogId,
+                            bytes,
+                            detected.mimeType(),
+                            detected.extension(),
+                            scanResult.signature()
+                    );
+                } catch (RuntimeException exception) {
+                    // Never accept an infected file; quarantine failure only affects admin visibility.
+                    // Do not log file contents, filenames, signatures or owner data.
+                    System.getLogger(AttachmentService.class.getName())
+                            .log(System.Logger.Level.WARNING, "Failed to store a rejected upload in quarantine");
+                }
+            }
+            throw new FileInfectedException();
+        }
+
+        FileMetadataSanitizer.SanitizedContent sanitized =
+                metadataSanitizer.sanitize(detected.mimeType(), bytes);
+        byte[] sanitizedBytes = sanitized.bytes();
+        String storageKey = UUID.randomUUID() + "." + detected.extension();
+        storage.put(storageKey, sanitizedBytes, detected.mimeType());
+
+        Instant now = Instant.now();
         Attachment attachment = new Attachment(
                 UUID.randomUUID(),
                 dogId,
                 owner.userId(),
                 storageKey,
                 detected.mimeType(),
-                bytes.length,
+                sanitizedBytes.length,
                 purpose,
-                Instant.now()
+                now,
+                now,
+                sanitized.metadataStripped()
         );
 
         try {
@@ -280,7 +332,9 @@ public class AttachmentService implements DogPhotoGateway {
                 attachment.getStorageKey(),
                 attachment.getMimeType(),
                 attachment.getSizeBytes(),
-                attachment.getCreatedAt()
+                attachment.getCreatedAt(),
+                attachment.getAntivirusCheckedAt(),
+                attachment.isMetadataStripped()
         );
     }
 

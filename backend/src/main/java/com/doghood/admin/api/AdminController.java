@@ -4,6 +4,7 @@ import com.doghood.admin.api.dto.AdminAppealPageResponse;
 import com.doghood.admin.api.dto.AdminAuditPageResponse;
 import com.doghood.admin.api.dto.AdminOverviewResponse;
 import com.doghood.admin.api.dto.AdminPublicationPageResponse;
+import com.doghood.admin.api.dto.AdminQuarantinePageResponse;
 import com.doghood.admin.api.dto.AdminReportPageResponse;
 import com.doghood.admin.api.dto.AdminUserItem;
 import com.doghood.admin.api.dto.AdminUserPageResponse;
@@ -14,6 +15,8 @@ import com.doghood.admin.api.dto.ReportResolutionRequest;
 import com.doghood.admin.service.AdminQueryService;
 import com.doghood.admin.service.AdminUserService;
 import com.doghood.common.security.AuthenticatedUser;
+import com.doghood.filesecurity.api.dto.QuarantinePurgeResponse;
+import com.doghood.filesecurity.service.QuarantineService;
 import com.doghood.moderation.api.dto.AppealResponse;
 import com.doghood.moderation.service.AppealService;
 import com.doghood.reports.api.dto.ReportDecisionResponse;
@@ -40,17 +43,20 @@ public class AdminController {
     private final AdminUserService users;
     private final AppealService appeals;
     private final ReportService reports;
+    private final QuarantineService quarantine;
 
     public AdminController(
             AdminQueryService queries,
             AdminUserService users,
             AppealService appeals,
-            ReportService reports
+            ReportService reports,
+            QuarantineService quarantine
     ) {
         this.queries = queries;
         this.users = users;
         this.appeals = appeals;
         this.reports = reports;
+        this.quarantine = quarantine;
     }
 
     @GetMapping("/overview")
@@ -161,6 +167,23 @@ public class AdminController {
             @PathVariable UUID id
     ) {
         return users.unblock(admin.userId(), id);
+    }
+
+    @GetMapping("/quarantine")
+    public AdminQuarantinePageResponse quarantine(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String limit,
+            @RequestParam(required = false) String offset
+    ) {
+        return queries.quarantine(status, limit, offset);
+    }
+
+    @PostMapping("/quarantine/{id}/purge")
+    public ResponseEntity<QuarantinePurgeResponse> purgeQuarantine(
+            @AuthenticationPrincipal AuthenticatedUser admin,
+            @PathVariable UUID id
+    ) {
+        return ResponseEntity.ok(quarantine.purge(admin.userId(), id));
     }
 
     @GetMapping("/audit")

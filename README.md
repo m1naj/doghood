@@ -10,9 +10,11 @@ directory with profile search and city change, place suggestions, reviews and
 the moderation queue) and slice 7 (lost/found pet reports with approximate
 zones, expiry, status and moderation), slice 8 (city-local community feed:
 text posts with pre-moderation, own-post statuses and deletion), and the first
-two P0 slices: **P0-1 (email confirmation with a transactional email outbox and
-Mailpit locally)** and **P0-2 (moderation SLA/rejection reasons/appeals, user
-reports, account blocks and the admin panel with an audit journal)**. See
+three P0 slices: **P0-1 (email confirmation with a transactional email outbox and
+Mailpit locally)**, **P0-2 (moderation SLA/rejection reasons/appeals, user
+reports, account blocks and the admin panel with an audit journal)** and
+**P0-3 (ClamAV scanning before storage, EXIF/GPS metadata stripping and a
+private quarantine for infected uploads)**. See
 `Doghood_Full_TZ_Superapp_2026.docx`
 (source of truth) and `Doghood_OpenCode_Master_Prompt_2026.md` (working rules).
 Product decisions that are not made yet are listed in
@@ -59,12 +61,13 @@ community comments/reactions/photos/author profiles/blocking/reports; place
 photos/comments; more cities.
 
 The repository currently implements the technical baseline through slice 8 and
-**P0-1 email confirmation** and **P0-2 moderation/admin panel**. The remaining P0
-items (antivirus/EXIF file security, account deletion/export, rate
-limiting/anti-spam and public read access) are not implemented yet and are
-scheduled next in priority order. Production email provider/sender domain/DNS
-configuration, operational assignment of `ADMIN` accounts, and SLA escalation
-notifications (push/email, P1) remain open items.
+**P0-1 email confirmation**, **P0-2 moderation/admin panel** and **P0-3 file
+security**. The remaining P0 items (account deletion/export, rate limiting/
+anti-spam and public read access) are not implemented yet and are scheduled next
+in priority order. Production email provider/sender domain/DNS configuration,
+operational assignment of `ADMIN` accounts, SLA escalation notifications
+(push/email, P1), production antivirus operations/signature monitoring, media
+moderation workflow and quarantine retention policy remain open items.
 
 ## Prerequisites
 
@@ -94,12 +97,20 @@ MinIO console: `http://localhost:9001`
 Mailpit (local email inbox): `http://localhost:8025`
 
 Local defaults connect the backend to PostgreSQL on `localhost:5432`, the
-private MinIO bucket `doghood-private` on `localhost:9000` and SMTP on
-`localhost:1025` (Mailpit, started by `docker compose up -d`). Verification
-emails are visible in the Mailpit UI at `http://localhost:8025`. Override these
-with the `DOG_STORAGE_*`, `SPRING_DATASOURCE_*` and `SPRING_MAIL_*` environment
+private MinIO bucket `doghood-private` on `localhost:9000`, SMTP on
+`localhost:1025` (Mailpit) and ClamAV on `localhost:3310` (started by
+`docker compose up -d`). Verification emails are visible in the Mailpit UI at
+`http://localhost:8025`. The ClamAV container needs some time on first start
+while it loads signatures; uploads fail closed (`503 file_scan_unavailable`)
+until the daemon is healthy. Override these with the `DOG_STORAGE_*`,
+`SPRING_DATASOURCE_*`, `SPRING_MAIL_*` and `DOG_FILES_ANTIVIRUS_*` environment
 variables when needed; production must configure a real SMTP provider, sender
-domain and DNS (`SPRING_MAIL_*`, `DOG_MAIL_FROM`, `DOG_MAIL_FROM_NAME`).
+domain and DNS (`SPRING_MAIL_*`, `DOG_MAIL_FROM`, `DOG_MAIL_FROM_NAME`) and a
+production antivirus endpoint (`DOG_FILES_ANTIVIRUS_MODE=clamav`,
+`DOG_FILES_ANTIVIRUS_CLAMAV_HOST/PORT`).
+`DOG_FILES_ANTIVIRUS_QUARANTINE_ENABLED=true` keeps infected uploads isolated in
+a private quarantine prefix for ADMIN metadata review/purge; `disabled` scanner
+mode exists only for tests/diagnostics and must never be used in production.
 `DOG_PLACES_DEMO_FIXTURES` controls the explicitly labelled synthetic demo
 places described below. The backend default is now `false` (production-safe:
 no fabricated places); for local demo data set
@@ -135,10 +146,10 @@ default for how many days an approved lost-pet report stays active.
 | PUT | `/api/v1/dogs/{id}` | yes | Update one dog profile (owner-only) |
 | DELETE | `/api/v1/dogs/{id}` | yes | Delete dog + private health objects (owner-only) |
 | PATCH | `/api/v1/dogs/{id}/visibility` | yes | Owner enables/disables the public card (`{publicProfile}`) |
-| PUT | `/api/v1/dogs/{id}/photo` | yes | Upload/replace profile photo (multipart `file`, owner-only) |
+| PUT | `/api/v1/dogs/{id}/photo` | yes | Upload/replace profile photo (multipart `file`, owner-only; antivirus scan + image metadata stripping) |
 | DELETE | `/api/v1/dogs/{id}/photo` | yes | Remove profile photo (owner-only, idempotent) |
 | GET | `/api/v1/public/dogs/{id}` | yes | Public dog card for any signed-in user, only if enabled |
-| POST | `/api/v1/dogs/{id}/attachments` | yes | Upload private health attachment (multipart `file`, owner-only) |
+| POST | `/api/v1/dogs/{id}/attachments` | yes | Upload private health attachment (multipart `file`, owner-only; antivirus scan + image metadata stripping) |
 | GET | `/api/v1/attachments/{id}/download-url` | yes | Fresh 5-minute signed URL for an owned health attachment |
 | GET | `/api/v1/dogs/{id}/health-events` | yes | List health journal entries (owner-only, newest first) |
 | POST | `/api/v1/dogs/{id}/health-events` | yes | Add a health journal entry (owner-only) |
@@ -188,6 +199,8 @@ default for how many days an approved lost-pet report stays active.
 | PATCH | `/api/v1/admin/users/{id}/role` | admin | Change role `USER` ↔ `MODERATOR` (never `ADMIN` or self/other admins) |
 | POST | `/api/v1/admin/users/{id}/block` | admin | Block account with required `{reason}`; revokes all sessions |
 | POST | `/api/v1/admin/users/{id}/unblock` | admin | Unblock account |
+| GET | `/api/v1/admin/quarantine?status=&limit=&offset=` | admin | Quarantine metadata list (`QUARANTINED` default / `PURGED` / `ALL`; no storage keys or download URLs) |
+| POST | `/api/v1/admin/quarantine/{id}/purge` | admin | Mark quarantined file purged, delete its private object, audit `QUARANTINE_PURGED` |
 | GET | `/api/v1/admin/audit?limit=&offset=` | admin | Audit journal newest first (actor, action, target ids/emails, structured details) |
 
 Example:
@@ -343,11 +356,69 @@ until the product auth decision is made.
   export/retention policy (open), roles/ADMIN assignment remain operational SQL,
   and no email/push notifications about moderation decisions.
 
+### File security: antivirus, EXIF/GPS stripping and quarantine (P0-3)
+
+- **Pre-storage scan:** every uploaded profile photo/health attachment is
+  identified by magic bytes (client MIME/filename ignored), size-checked (10 MB),
+  then scanned by antivirus before any transformation or storage. Profile photos
+  accept JPEG/PNG/WebP; health attachments also accept PDF. Scanner unavailable →
+  `503 file_scan_unavailable` and no rows/objects are created.
+- **Antivirus:** ClamAV daemon via TCP INSTREAM (`DOG_FILES_ANTIVIRUS_MODE=clamav`
+  default, `DOG_FILES_ANTIVIRUS_CLAMAV_HOST/PORT`, connect/read timeouts).
+  `stream: OK` → clean; `stream: <signature> FOUND` → infected; errors, timeouts,
+  EOF and malformed replies fail closed. `disabled` mode exists only for
+  tests/diagnostics. Docker Compose starts `clamav/clamav:stable-debian` on port
+  3310; production must point to a real ClamAV/provider endpoint and monitor
+  signature updates.
+- **Infected files:** rejected with `422 file_infected` (generic message, filename
+  and signature never echoed). The raw rejected bytes are not stored in
+  `attachments` and have no signed URL; with
+  `DOG_FILES_ANTIVIRUS_QUARANTINE_ENABLED=true` (default) they are isolated in a
+  private `quarantine/<uuid>.<ext>` prefix and recorded in `quarantined_files`
+  (owner, dog, detected MIME, size, scanner signature, status
+  `QUARANTINED`/`PURGED`, purge actor/time; original filename is not stored).
+- **Metadata stripping (only sanitized bytes are stored):**
+  - **JPEG:** losslessly removes APPn segments (EXIF/GPS/XMP/IPTC/ICC/vendor;
+    standard JFIF APP0 is kept) and COM comments, rejects malformed/truncated/
+    no-scan files, strips trailing data after EOI; scan data is preserved.
+  - **PNG:** validates chunk CRCs and requires IHDR/IDAT/IEND; drops `eXIf`,
+    `tEXt`, `zTXt`, `iTXt`, `tIME`, unknown ancillary chunks and trailing data;
+    keeps critical and basic color/transparency chunks.
+  - **WebP:** validates RIFF/chunks and an image chunk; removes `EXIF`, `XMP ` and
+    `ICCP` chunks, clears matching `VP8X` flags and rewrites RIFF/chunk sizes;
+    strips trailing bytes.
+  - **PDF:** validated by signature and kept byte-for-byte (medical documents may
+    be signed; PDFs carry no photo GPS EXIF), still antivirus-scanned and
+    owner-private.
+  - Structural errors → `400 invalid_file` without storage/DB rows.
+- **Persistence:** `V13__file_security.sql` adds
+  `attachments.antivirus_checked_at` and `attachments.metadata_stripped`; stored
+  `sizeBytes` is the sanitized size. `quarantined_files` is owner/dog-scoped with
+  cascade cleanup on dog deletion (quarantine object deleted after commit).
+  `S3StorageService` retries transient S3 transport errors for bucket setup and
+  PUTs.
+- **Admin quarantine:** `GET /api/v1/admin/quarantine` (ADMIN-only; default
+  `QUARANTINED`, `status=PURGED|ALL`, paging) returns metadata with owner email
+  and never a storage key or download URL. `POST
+  /api/v1/admin/quarantine/{id}/purge` marks `PURGED`, removes the private object
+  after commit, appends `QUARANTINE_PURGED` to the audit journal and returns `409
+  quarantine_conflict` on repeat. `/api/v1/admin/overview` includes
+  `quarantinedFiles`. Admin `/admin` has a «Карантин» tab with confirm/cancel and
+  metadata-only cards; `/dog/{id}` and health upload hints explain antivirus and
+  EXIF/GPS removal; upload errors are localized (`file_infected`,
+  `file_scan_unavailable`, `invalid_file`).
+- **Limits / not in this slice:** production AV engine hosting/signature
+  monitoring, quarantine auto-retention/auto-purge and any admin release of
+  quarantined bytes (only purge), human media-moderation queue for photos/health
+  documents beyond automated scanning and privacy, and PDF metadata rewriting
+  remain open.
+
 ### Dog photo and public card
 
 - A profile photo is optional. The owner uploads it with `PUT /dogs/{id}/photo`;
   JPEG, PNG and WebP up to 10 MB are accepted after server-side signature
-  detection (client MIME type and filename are ignored).
+  detection (client MIME type and filename are ignored), antivirus scanning and
+  EXIF/GPS metadata stripping before private storage.
 - The photo object is stored privately. It is never public in the bucket; access
   uses short-lived signed URLs (5 minutes).
 - `publicProfile` is `false` by default. Only the owner can change it via
@@ -372,9 +443,11 @@ until the product auth decision is made.
   (0.1–200 kg, up to 2 decimals) and rejected for other types. The journal is a
   private owner record, not a diagnosis or medical advice.
 - Health attachments accept JPEG, PNG, WebP or PDF up to 10 MB, validated by
-  file signature. They are owner-only, private in storage, single-use per health
-  event, and returned through short-lived signed URLs. Profile photos use a
-  separate purpose and cannot be attached to health events.
+  file signature, antivirus-scanned and metadata-stripped for images before
+  storage (PDFs kept byte-for-byte). They are owner-only, private in storage and
+  returned through short-lived signed URLs; they are single-use per health
+  event. Profile photos use a separate purpose and cannot be attached to health
+  events.
 - Reminders require a completed owner profile with a city time zone. `dueLocal`
   is interpreted in that time zone and stored as `dueAt` + `timeZone`. The time
   must be in the future. Recurrences are `NONE`, `DAILY`, `WEEKLY`, `MONTHLY`,
@@ -613,7 +686,7 @@ runners provide Docker for the Testcontainers tests.
 backend/    Spring Boot modular monolith (Java 21), Flyway, PostgreSQL/PostGIS
 frontend/   Next.js + TypeScript PWA, design system, app shell and app flows
 docs/       Architecture decisions and open questions
-docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit
+docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
 ```
 
 ## Current state / limits
@@ -627,7 +700,10 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit
   comments, single-use author appeals decided by an ADMIN, user reports on
   published content, account blocks with session revocation and an ADMIN-only
   panel with users/moderators, reports, appeals, publications, blocks and an
-  append-only audit journal (P0-2),
+  append-only audit journal (P0-2), pre-storage ClamAV scanning with fail-closed
+  outages, lossless EXIF/GPS/XMP/comment/trailing-data stripping for
+  JPEG/PNG/WebP, byte-for-byte scanned private PDFs and a private quarantine
+  with ADMIN metadata list/purge + audit (P0-3),
   owner profile with city/locale onboarding and later city change, searchable
   directory of Russian cities (four featured test cities), owner-only dog
   profiles CRUD, optional dog profile photo, opt-in public dog card, private
@@ -647,24 +723,26 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit
   `/lost-pets/new`, the city feed on `/community` with `/community/new` post
   form and report forms, author rejection notices with appeal forms/statuses,
   the moderator queue on `/moderation` with SLA text and a reject-reason form,
-  and the ADMIN-only panel on `/admin` (overview, reports, appeals,
-  publications, users/blocks, audit journal). All pages cover loading,
-  empty, error, success and disabled states.
+  upload security hints/errors on dog photo and health pages, and the ADMIN-only
+  panel on `/admin` (overview, reports, appeals, publications, users/blocks,
+  quarantine, audit journal). All pages cover loading, empty, error, success and
+  disabled states.
 - Household access is not implemented: dog profiles, health records and
   reminders are visible only to their owner. Another owner receives the same
   `404 dog_not_found` as for a missing dog, which prevents IDOR and pet-id
   enumeration.
-- Not implemented yet (ordered by the agreed priorities): **P0** antivirus/EXIF
-  stripping and file security, account deletion/data export, rate
-  limiting/anti-spam and public read access; **P1** OpenStreetMap tiles and
-  geocoder, family access, push+email notifications and preferences, lost-pet
-  extension/photos for found dogs/nearby alerts/reports, public card
-  discovery/anti-scraping; **P2** community comments/reactions/photos/author
-  profiles/reports, place photos/comments. Also not implemented: notification
-  delivery beyond verification email, automatic SLA escalation, content
-  takedown after a report (publications decisions cover pending items), billing,
-  audit journal export/retention policy, API role management for `ADMIN`, and a
-  production email provider choice.
+- Not implemented yet (ordered by the agreed priorities): **P0** account
+  deletion/data export, rate limiting/anti-spam and public read access; **P1**
+  OpenStreetMap tiles and geocoder, family access, push+email notifications and
+  preferences, lost-pet extension/photos for found dogs/nearby alerts/reports,
+  public card discovery/anti-scraping; **P2** community comments/reactions/photos/
+  author profiles/reports, place photos/comments. Also not implemented:
+  notification delivery beyond verification email, automatic SLA escalation,
+  content takedown after a report (publications decisions cover pending items),
+  billing, audit journal export/retention policy, API role management for
+  `ADMIN`, production AV operations/signature monitoring, quarantine
+  auto-retention and any release of quarantined bytes, a human media-moderation
+  queue, PDF metadata rewriting, and a production email provider choice.
 - No real places, clinics, reviews, ratings, opening hours or real-user activity
   are seeded. The city directory is real reference data (see attribution above);
   the five demo places are explicitly `demo=true`, labelled as demo and
