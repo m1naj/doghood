@@ -46,6 +46,9 @@ public class AppUser {
     @Column(name = "block_reason", length = 500)
     private String blockReason;
 
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
     protected AppUser() {
     }
 
@@ -143,5 +146,36 @@ public class AppUser {
             throw new IllegalArgumentException("Role is required");
         }
         this.role = next;
+    }
+
+    public Instant getDeletedAt() {
+        return deletedAt;
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
+    }
+
+    /**
+     * Replaces all personal account fields with non-personal tombstone values
+     * while keeping the row id for referential integrity of anonymized audit data.
+     */
+    public void tombstone(String placeholderEmail, String newPasswordHash, Instant at) {
+        if (deletedAt != null || placeholderEmail == null || newPasswordHash == null || at == null) {
+            throw new IllegalStateException("Only an active account can be tombstoned");
+        }
+        if (!placeholderEmail.matches("^deleted\\+[0-9a-fA-F-]+@deleted\\.invalid$")) {
+            throw new IllegalArgumentException("Placeholder email has an invalid format");
+        }
+        // Constraint app_users_block_state requires blocked fields when enabled=false.
+        this.email = placeholderEmail;
+        this.passwordHash = newPasswordHash;
+        this.role = UserRole.USER;
+        this.emailVerifiedAt = null;
+        this.enabled = false;
+        this.blockedAt = at;
+        this.blockedBy = this.id;
+        this.blockReason = "account_deleted";
+        this.deletedAt = at;
     }
 }

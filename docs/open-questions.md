@@ -1,6 +1,6 @@
 # Product decisions, priorities and open questions
 
-Last updated: 2026-12-22. The product owner answered questions #1–#18 and set
+Last updated: 2026-12-23. The product owner answered questions #1–#18 and set
 the development priorities below. These decisions are binding for upcoming
 slices; implementation gaps are listed explicitly so the repository never
 claims a decision is done when it is not.
@@ -8,11 +8,13 @@ claims a decision is done when it is not.
 ## Development priorities (approved 2026-12-22)
 
 Implementation progress: **P0-1 email confirmation**, **P0-2 moderation
-workflow + admin panel** and **P0-3 file security** are implemented
-(2026-12-22/23; see the corresponding defaults sections below). P0-4, P0-5, P1
-and P2 are still pending. Production SMTP provider/sender domain/DNS,
-operational ADMIN assignment, SLA escalation notifications and production
-antivirus operations/retention remain open operational items.
+workflow + admin panel**, **P0-3 file security** and **P0-4 account deletion +
+data export** are implemented (2026-12-22/23; see the corresponding defaults
+sections below). P0-5, P1 and P2 are still pending. Production SMTP
+provider/sender domain/DNS, operational ADMIN assignment, SLA escalation
+notifications, production antivirus operations/retention and the final
+legal-retention/grace-period policy for deleted accounts remain open
+operational/product items.
 
 ### P0 — before launch
 
@@ -28,7 +30,10 @@ antivirus operations/retention remain open operational items.
    private quarantine + admin purge; production AV operations/auto-retention and
    human media moderation workflow remain open).
 4. **Account deletion and data export** (personal data deleted within 30 days,
-   except what must be kept by law).
+   except what must be kept by law) — **done (P0-4)** with documented technical
+   defaults below (immediate deletion, anonymized tombstone, JSON export with
+   temporary links; 30-day grace period and final legal retention list remain
+   open).
 5. **Rate limiting and anti-spam / abuse protection**.
 
 ### P1 — full MVP
@@ -63,7 +68,7 @@ antivirus operations/retention remain open operational items.
 | 5 | Registration: **email + password, email confirmation**. Phone and social login later. | **Implemented in P0-1:** email + password (BCrypt) with opaque 12-hour bearer sessions; registration creates an unverified account, queues a verification email in `email_outbox` (SMTP; Mailpit locally), and returns no session. Links are single-use, stored hashed and expire after 24 h; login before confirmation returns `403 email_not_verified`; the verification endpoint returns a normal session; resend is generic `202` with a 60 s cooldown. Production SMTP provider/sender domain/DNS is still open; phone/social login later. |
 | 6 | Russian language at launch. | API supports `ru` only; other locales are rejected. |
 | 7 | **No fabricated places in production**; only real objects. | Demo fixtures are gated by `DOG_PLACES_DEMO_FIXTURES`. The backend application default is now `false` (production-safe); local development opts in with `DOG_PLACES_DEMO_FIXTURES=true`; integration tests that need fixtures set the property explicitly. A verified real-place dataset (Novosibirsk) is still content/ops work. |
-| 8 | Ability to **delete the account and download one's data**. Personal data deleted within 30 days, except what must be retained by law. | Not implemented yet (P0). Current account pages have no export or deletion flow. |
+| 8 | Ability to **delete the account and download one's data**. Personal data deleted within 30 days, except what must be retained by law. | **P0-4 implemented:** `GET /api/v1/me/export` downloads own JSON data with temporary signed attachment links; `POST /api/v1/me/delete` requires current password + `УДАЛИТЬ`, erases owned rows and private S3 objects immediately, revokes sessions, frees the email and keeps only an anonymized `deleted+<uuid>@deleted.invalid` tombstone id for referential integrity of audit/moderation history; admin projections hide tombstoned emails. Open: 30-day grace period vs immediate deletion, exact legal retention list, orphan-object reconciliation after failed post-commit S3 deletion. |
 | 9 | S3-compatible cloud storage with private files and backups. | S3 SDK v2, private objects, 5-minute signed URLs; local dev uses MinIO. Production cloud provider, backup and restore policy are not configured yet. |
 | 10 | Family access: invite family members; roles **owner, family admin, member**; owner manages access. | Owner-only access is implemented. Invitations, roles/scopes and family UI are not implemented (P1). |
 | 11 | Photos: up to 10 MB, format checks, antivirus, EXIF location stripping; medical documents private. | **P0-3 implemented:** files are scanned before storage by ClamAV INSTREAM (`DOG_FILES_ANTIVIRUS_MODE=clamav`, fail-closed → `503 file_scan_unavailable`); infected uploads are rejected (`422 file_infected`) and isolated in a private quarantine prefix with admin-only metadata list/purge; JPEG/PNG/WebP are structurally validated and stripped of EXIF/GPS/XMP/comments/unknown ancillary/trailing data before the sanitized bytes are stored; PDFs are kept byte-for-byte but scanned and owner-private; 10 MB limit, magic-byte checks, private signed URLs and cleanup remain. Remaining: production AV engine/host operations, signature updates/monitoring, quarantine auto-retention policy and a human media-moderation queue. |
@@ -102,8 +107,12 @@ before or during the relevant slice:
   stripping details beyond the implemented lossless JPEG/PNG/WebP defaults
   (e.g. re-encoding/ICC retention choices), and a human media-moderation queue/scan
   policy for health documents beyond automated scanning and private storage.
-- **Account deletion/export (P0-4):** immediate deletion vs 30-day grace period,
-  exact legal retention list, export format and delivered fields.
+- **Account deletion/export (P0-4 follow-ups):** immediate deletion is the
+  technical default (no 30-day recovery grace period); the exact legal
+  retention list must be confirmed by the product owner/legal counsel. Currently
+  only idempotent non-personal tombstone ids and anonymized audit/moderation
+  rows (ids, action codes, timestamps) are kept; no background job reconciles
+  orphaned S3 objects if deletion fails after commit.
 - **Rate limiting/anti-spam (P0-5):** thresholds per action/user/IP, response
   codes/headers, CAPTCHA vs throttling, report/block tooling.
 - **Maps (P1):** OSM tile provider/usage policy and attribution details,
@@ -415,6 +424,78 @@ replaces them. They do not override the product decisions above.
   (clean JPEG/PNG/WebP metadata stripped, PDF unchanged, EICAR-in-PDF detected
   and purged, broken JPEG rejected, ClamAV stop → 503 then restart → recovery,
   no PII/tokens/EICAR/secrets in backend logs).
+
+### P0-4 account deletion and data export defaults
+
+- **Immediate deletion (technical default, no grace period):**
+  `POST /api/v1/me/delete` requires an authenticated session and
+  `{password, confirmation}`. `confirmation` must equal `УДАЛИТЬ` after trimming;
+  blank fields → `400 validation_error`, wrong phrase → `400
+  confirmation_mismatch`, wrong password → `403 invalid_password`, unauthenticated
+  → `401`. The password is re-verified and the account is processed under a
+  pessimistic row lock (`findByIdForUpdate`). Success returns `204`; sessions and
+  tokens are revoked immediately and no recovery window exists yet.
+- **Erased owned data:** owner profile, auth sessions, verification tokens, dogs
+  (cascading attachments, health events, reminders/completion history), owned
+  attachments and quarantine rows, place suggestions (and the generated place
+  cards only while no other owner has reviewed them; a card reviewed by other
+  users stays as shared non-personal data while the suggestion row is removed),
+  own reviews, lost-pet reports, community posts, own appeals, own reports, and
+  `email_outbox` rows whose recipient email matches. Private S3 objects for
+  owned attachments and quarantined uploads are enumerated before deletion and
+  removed after commit through the retrying `deleteQuietly` helper (failures are
+  logged without PII; an orphan-reconciliation job is an operational follow-up).
+- **Tombstone / retained anonymized data:** the `app_users` row is not
+  hard-deleted; it becomes a non-personal tombstone with the same id, email
+  `deleted+<uuid>@deleted.invalid`, a random unguessable BCrypt hash, role
+  `USER`, `enabled=false`, `deleted_at`, and block fields pointing to
+  `account_deleted`. This preserves foreign keys for other users' reports/posts
+  and moderation history while making login/session use impossible; the original
+  email is freed for a fresh registration. `V14__account_lifecycle.sql` adds
+  `app_users.deleted_at` with `deleted` consistency/email checks, an active
+  account index and extends `moderation_actions.action` with
+  `ACCOUNT_DELETED` (details `NULL`, target `USER` with the same id, no email).
+  Admin projections (`AdminReadRepository` and blocked-by lookups) replace
+  tombstoned emails with `NULL`, exclude tombstones from user search/list and
+  blocked counters, and reject role/block changes on deleted targets as
+  `409 admin_conflict`.
+- **Export:** `GET /api/v1/me/export` returns `200 application/json`,
+  `Content-Disposition: attachment; filename="doghood-export-YYYY-MM-DD.json"`
+  (UTC date), `Cache-Control: no-store`, `Pragma: no-cache`; CORS exposes
+  `Content-Disposition`. `exportVersion: 1`, `generatedAt`, `notice`, `account`
+  (id, email, role, emailVerified, createdAt, onboardingCompleted, locale,
+  city), `dogs`, `attachments` (id, dogId, purpose, mimeType, sizeBytes,
+  metadataStripped, createdAt, antivirusCheckedAt, `downloadUrl`,
+  `downloadUrlExpiresAt`; no storage key field), `healthEvents`, `reminders`
+  with `history`, `placeSuggestions`, `placeReviews`, `lostPetReports`,
+  `communityPosts`, `appeals`, `reportsSubmitted`. Attachment links are
+  presigned GET URLs valid for `DOG_ACCOUNT_EXPORT_FILE_LINK_TTL` (default
+  `PT1H`, enforced 5 minutes..24 hours). Passwords/hashes, sessions, tokens,
+  other users' data/emails, storage keys as fields, quarantine rows and
+  quarantined uploads are never included. Exporting a tombstoned account is
+  impossible (no valid session); all reads are owner-scoped through
+  `AccountExportRepository`.
+- **V14 migration:** `V14__account_lifecycle.sql` adds `deleted_at` and its
+  checks/index, and the `ACCOUNT_DELETED` audit action.
+- **Frontend:** `/profile` adds an «Экспорт данных» card (authenticated fetch,
+  blob download, success notice, error alert, disabled/loading state) and an
+  «Удаление аккаунта» danger zone (current password + `УДАЛИТЬ`, client
+  validation, server errors, cancel, disabled state). After a successful delete
+  the auth store clears the in-memory token/profile, the page shows «Аккаунт
+  удалён» with a link to registration, and no session data remains in memory.
+- **Tests/live:** `AccountLifecycleIntegrationTest` (3 tests: export
+  coverage/headers/temp links/secrets; deletion validation, tombstone, S3
+  attachment + quarantine object cleanup, audit/admin hiding, freed email reuse;
+  shared place preservation). Full `mvnw verify` passes 51 tests. Playwright
+  `tests/account.spec.ts` covers export retry/download and deletion validation/
+  server error/cancel/success on mobile and desktop; full suite passes 72 tests.
+  Live check ran real backend + PostgreSQL + MinIO + ClamAV: 163 assertions
+  (full footprint export, temporary links, invalid deletes, tombstone, MinIO
+  object removal, admin/audit hiding, email reuse, clean logs).
+- **Open:** 30-day grace/recovery period vs immediate deletion, exact legal
+  retention list, orphan-object reconciliation after failed post-commit S3
+  deletes, deletion/audit export notifications, and whether anonymized
+  moderation/audit history should ever be physically purged.
 
 Per `Doghood_OpenCode_Master_Prompt_2026.md`: if requirements conflict, stop and
 ask; unresolved product details are recorded here as `OPEN QUESTION`.

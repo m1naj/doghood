@@ -9,12 +9,14 @@ attributes, filters and PostGIS nearby search), slice 6 (Russian city
 directory with profile search and city change, place suggestions, reviews and
 the moderation queue) and slice 7 (lost/found pet reports with approximate
 zones, expiry, status and moderation), slice 8 (city-local community feed:
-text posts with pre-moderation, own-post statuses and deletion), and the first
-three P0 slices: **P0-1 (email confirmation with a transactional email outbox and
+text posts with pre-moderation, own-post statuses and deletion), and four of
+five P0 slices: **P0-1 (email confirmation with a transactional email outbox and
 Mailpit locally)**, **P0-2 (moderation SLA/rejection reasons/appeals, user
-reports, account blocks and the admin panel with an audit journal)** and
+reports, account blocks and the admin panel with an audit journal)**,
 **P0-3 (ClamAV scanning before storage, EXIF/GPS metadata stripping and a
-private quarantine for infected uploads)**. See
+private quarantine for infected uploads)** and **P0-4 (irreversible account
+deletion with an anonymized tombstone and a JSON data export with temporary
+attachment links)**. See
 `Doghood_Full_TZ_Superapp_2026.docx`
 (source of truth) and `Doghood_OpenCode_Master_Prompt_2026.md` (working rules).
 Product decisions that are not made yet are listed in
@@ -61,13 +63,15 @@ community comments/reactions/photos/author profiles/blocking/reports; place
 photos/comments; more cities.
 
 The repository currently implements the technical baseline through slice 8 and
-**P0-1 email confirmation**, **P0-2 moderation/admin panel** and **P0-3 file
-security**. The remaining P0 items (account deletion/export, rate limiting/
-anti-spam and public read access) are not implemented yet and are scheduled next
-in priority order. Production email provider/sender domain/DNS configuration,
-operational assignment of `ADMIN` accounts, SLA escalation notifications
-(push/email, P1), production antivirus operations/signature monitoring, media
-moderation workflow and quarantine retention policy remain open items.
+**P0-1 email confirmation**, **P0-2 moderation/admin panel**, **P0-3 file
+security** and **P0-4 account deletion/data export**. The remaining P0 item
+(rate limiting/anti-spam and public read access) is not implemented yet and is
+scheduled next in priority order. Production email provider/sender domain/DNS
+configuration, operational assignment of `ADMIN` accounts, SLA escalation
+notifications (push/email, P1), production antivirus operations/signature
+monitoring, media moderation workflow, quarantine retention policy and the
+final legal retention/grace-period policy for deleted accounts remain open
+items.
 
 ## Prerequisites
 
@@ -125,6 +129,10 @@ operationally via SQL (for example
 remove `ADMIN`.
 `DOG_LOST_PETS_EXPIRY_DAYS` (default `30`, range 1..365) is the technical
 default for how many days an approved lost-pet report stays active.
+`DOG_ACCOUNT_EXPORT_FILE_LINK_TTL` (default `PT1H`, allowed range 5 minutes to
+24 hours) sets the lifetime of temporary attachment links inside the JSON data
+export; the export itself contains no storage keys and never exposes quarantined
+files.
 
 ## Implemented API
 
@@ -140,6 +148,8 @@ default for how many days an approved lost-pet report stays active.
 | GET | `/api/v1/me` | yes | Current owner profile (includes role and city/region) |
 | PATCH | `/api/v1/me/onboarding` | yes | Save city and locale |
 | PATCH | `/api/v1/me/city` | yes | Change the owner's city (`{cityId}`) after onboarding |
+| GET | `/api/v1/me/export` | yes | Download own data as JSON (`Content-Disposition: attachment`, `Cache-Control: no-store`, temporary signed attachment links, no secrets/other users) |
+| POST | `/api/v1/me/delete` | yes | Irreversibly delete the account (`{password, confirmation:"УДАЛИТЬ"}`) and revoke all sessions; `204` |
 | POST | `/api/v1/dogs` | yes | Create a dog profile for the current owner |
 | GET | `/api/v1/dogs` | yes | List the current owner's dog profiles |
 | GET | `/api/v1/dogs/{id}` | yes | Read one dog profile (owner-only) |
@@ -187,7 +197,7 @@ default for how many days an approved lost-pet report stays active.
 | POST | `/api/v1/appeals` | yes | Author appeals a rejected publication (`{targetType, targetId, text}`); once per publication within 14 days |
 | GET | `/api/v1/appeals/mine` | yes | Current author's appeals with status and decision note |
 | POST | `/api/v1/reports` | yes | Report a published review, lost-pet report or community post (`{targetType, targetId, reason, comment?}`) |
-| GET | `/api/v1/admin/overview` | admin | Counters: pending/overdue publications, open reports, submitted appeals, blocked users |
+| GET | `/api/v1/admin/overview` | admin | Counters: pending/overdue publications, open reports, submitted appeals, blocked users (deleted tombstones excluded), quarantined files |
 | GET | `/api/v1/admin/publications?type=&state=&limit=&offset=` | admin | All publications with author email, status, rejection reason and SLA fields |
 | GET | `/api/v1/admin/reports?status=&limit=&offset=` | admin | Reports queue with previews/emails (default `OPEN`; `status=ALL`) |
 | POST | `/api/v1/admin/reports/{id}/resolve` | admin | Close report as `RESOLVED` with optional `{note}` |
@@ -201,7 +211,7 @@ default for how many days an approved lost-pet report stays active.
 | POST | `/api/v1/admin/users/{id}/unblock` | admin | Unblock account |
 | GET | `/api/v1/admin/quarantine?status=&limit=&offset=` | admin | Quarantine metadata list (`QUARANTINED` default / `PURGED` / `ALL`; no storage keys or download URLs) |
 | POST | `/api/v1/admin/quarantine/{id}/purge` | admin | Mark quarantined file purged, delete its private object, audit `QUARANTINE_PURGED` |
-| GET | `/api/v1/admin/audit?limit=&offset=` | admin | Audit journal newest first (actor, action, target ids/emails, structured details) |
+| GET | `/api/v1/admin/audit?limit=&offset=` | admin | Append-only audit journal newest first (actor, action, target ids, structured details); tombstoned actors/targets have emails hidden |
 
 Example:
 
@@ -412,6 +422,84 @@ until the product auth decision is made.
   quarantined bytes (only purge), human media-moderation queue for photos/health
   documents beyond automated scanning and privacy, and PDF metadata rewriting
   remain open.
+
+### Account deletion and data export (P0-4)
+
+- **Export endpoint:** `GET /api/v1/me/export` requires authentication and
+  returns `200 application/json` with `Content-Disposition: attachment;
+  filename="doghood-export-YYYY-MM-DD.json"` (UTC date), `Cache-Control:
+  no-store` and CORS `Access-Control-Expose-Headers: Content-Disposition` so the
+  browser can save the server-named file. `exportVersion` is `1`; the JSON
+  contains `generatedAt`, a `notice`, `account` (id, email, role,
+  emailVerified, createdAt, onboardingCompleted, locale, city), `dogs`,
+  `attachments`, `healthEvents`, `reminders` (with completion history),
+  `placeSuggestions`, `placeReviews`, `lostPetReports`, `communityPosts`,
+  `appeals` and `reportsSubmitted`. Each attachment includes a temporary signed
+  `downloadUrl` + `downloadUrlExpiresAt` (`DOG_ACCOUNT_EXPORT_FILE_LINK_TTL`,
+  default 1 hour, range 5 minutes..24 hours) and never a `storageKey`.
+- **Never exported:** password hashes, sessions/tokens, verification tokens,
+  other users' personal data, emails/previews of other authors, quarantine rows
+  or quarantined/infected uploads. Export responses are read directly from the
+  caller's own rows through `AccountExportRepository`; rejected own
+  publications are included with their rejection reason/comment for transparency.
+- **Deletion endpoint:** `POST /api/v1/me/delete` with `{password,
+  confirmation}` where `confirmation` must equal `УДАЛИТЬ` after trimming.
+  Missing/blank fields → `400 validation_error`; wrong phrase → `400
+  confirmation_mismatch`; wrong password → `403 invalid_password`; unauthenticated
+  → `401`. The current password is re-verified before any change. Success is
+  `204 No Content`; the account and sessions are gone immediately (no 30-day
+  grace period in this technical default).
+- **What is erased in the same transaction:** owner profile, auth sessions,
+  email verification tokens, dogs (cascading attachments, health events,
+  reminders and completion history), owned attachments and quarantine rows,
+  place suggestions (and their created place cards only when no other owner has
+  reviewed that place — a card reviewed by other users stays as shared,
+  non-personal data while the suggestion row is removed), own reviews, lost-pet
+  reports, community posts, own appeals, own reports, and queued `email_outbox`
+  rows for that recipient email. Private S3 objects (attachments and quarantined
+  uploads) are deleted after commit; deletion is best-effort with transient
+  retries and gaps are logged without PII (an orphan-object reconciliation job is
+  an operational follow-up).
+- **Tombstone / retention:** the `app_users` row is replaced by a non-personal
+  tombstone (same id for referential integrity, email
+  `deleted+<uuid>@deleted.invalid`, random unguessable BCrypt hash, role `USER`,
+  `enabled=false`, `deleted_at`, block fields `account_deleted`). The original
+  email is freed and can be registered again as a completely new account, while
+  old credentials/sessions/reset links cannot authenticate. `V14__account_lifecycle.sql`
+  adds `app_users.deleted_at` with consistency checks and extends the audit
+  action list with `ACCOUNT_DELETED`; audit rows for the deletion and for
+  retained moderation/report history keep only ids, action codes and timestamps.
+  Admin projections hide tombstoned emails (`NULL` instead of the placeholder)
+  and exclude tombstones from user search/lists, blocked counters and
+  role/block mutations; other users' rows referencing the deleted account remain
+  intact. The exact legal retention list and any future grace period remain
+  open product/legal questions; currently no personal data beyond the anonymized
+  technical ids is retained.
+- **Storage/transaction details:** erasure SQL lives in
+  `AccountErasureRepository` (owner-scoped deletes), the export projection in
+  `AccountExportRepository`, orchestration in `AccountDeletionService` /
+  `AccountExportService`; `S3StorageService.deleteQuietly` retries transient
+  `SdkException`s for object deletion.
+- **Frontend:** `/profile` has an «Экспорт данных» card (button with
+  loading/disabled/success/error states that downloads the JSON via an
+  authenticated fetch and blob save) and an «Удаление аккаунта» danger zone with
+  current-password + `УДАЛИТЬ` confirmation form, client validation, server
+  errors (`invalid_password`, `confirmation_mismatch`), cancel, disabled state
+  and a final «Аккаунт удалён» screen clearing the in-memory session.
+- **Tests/live:** `AccountLifecycleIntegrationTest` (3 Testcontainers
+  Postgres+MinIO tests: export coverage/headers/temporary links/no secrets,
+  deletion/validation/tombstone/S3 cleanup/audit/admin hiding/email reuse with a
+  quarantined object, shared place preservation); Playwright
+  `tests/account.spec.ts` covers export retry/download and deletion validation/
+  server error/cancel/success on mobile+desktop. Live check against real
+  backend+PostgreSQL+MinIO+ClamAV passed 163 assertions (full owner footprint
+  export, real temporary links, invalid delete requests, tombstone, S3 object
+  removal, admin projections/audit, email reuse and clean backend logs).
+- **Limits / not in this slice:** no 30-day recovery/grace period, no physical
+  purge of anonymized audit/moderation history beyond keeping only ids (legal
+  retention policy open), no background reconciliation for orphaned S3 objects
+  after a failed post-commit delete, no email notification about deletion, and
+  no self-service email/audit export beyond the account data export.
 
 ### Dog photo and public card
 
@@ -703,7 +791,10 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   append-only audit journal (P0-2), pre-storage ClamAV scanning with fail-closed
   outages, lossless EXIF/GPS/XMP/comment/trailing-data stripping for
   JPEG/PNG/WebP, byte-for-byte scanned private PDFs and a private quarantine
-  with ADMIN metadata list/purge + audit (P0-3),
+  with ADMIN metadata list/purge + audit (P0-3), irreversible account deletion
+  with password + phrase confirmation, tombstoned anonymized audit references,
+  S3/attachment cleanup and a JSON data export with temporary signed attachment
+  links (P0-4),
   owner profile with city/locale onboarding and later city change, searchable
   directory of Russian cities (four featured test cities), owner-only dog
   profiles CRUD, optional dog profile photo, opt-in public dog card, private
@@ -723,26 +814,28 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   `/lost-pets/new`, the city feed on `/community` with `/community/new` post
   form and report forms, author rejection notices with appeal forms/statuses,
   the moderator queue on `/moderation` with SLA text and a reject-reason form,
-  upload security hints/errors on dog photo and health pages, and the ADMIN-only
-  panel on `/admin` (overview, reports, appeals, publications, users/blocks,
-  quarantine, audit journal). All pages cover loading, empty, error, success and
-  disabled states.
+  upload security hints/errors on dog photo and health pages, profile data
+  export and irreversible account deletion (password + `УДАЛИТЬ`, success
+  screen), and the ADMIN-only panel on `/admin` (overview, reports, appeals,
+  publications, users/blocks, quarantine, audit journal). All pages cover
+  loading, empty, error, success and disabled states.
 - Household access is not implemented: dog profiles, health records and
   reminders are visible only to their owner. Another owner receives the same
   `404 dog_not_found` as for a missing dog, which prevents IDOR and pet-id
   enumeration.
-- Not implemented yet (ordered by the agreed priorities): **P0** account
-  deletion/data export, rate limiting/anti-spam and public read access; **P1**
+- Not implemented yet (ordered by the agreed priorities): **P0** rate
+  limiting/anti-spam and public read access; **P1**
   OpenStreetMap tiles and geocoder, family access, push+email notifications and
   preferences, lost-pet extension/photos for found dogs/nearby alerts/reports,
   public card discovery/anti-scraping; **P2** community comments/reactions/photos/
   author profiles/reports, place photos/comments. Also not implemented:
   notification delivery beyond verification email, automatic SLA escalation,
   content takedown after a report (publications decisions cover pending items),
-  billing, audit journal export/retention policy, API role management for
-  `ADMIN`, production AV operations/signature monitoring, quarantine
-  auto-retention and any release of quarantined bytes, a human media-moderation
-  queue, PDF metadata rewriting, and a production email provider choice.
+  billing, audit journal export/retention policy, a grace period/legal retention
+  policy for deleted accounts, production AV operations/signature monitoring,
+  quarantine auto-retention and any release of quarantined bytes, a human
+  media-moderation queue, PDF metadata rewriting, and a production email
+  provider choice.
 - No real places, clinics, reviews, ratings, opening hours or real-user activity
   are seeded. The city directory is real reference data (see attribution above);
   the five demo places are explicitly `demo=true`, labelled as demo and

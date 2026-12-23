@@ -65,8 +65,12 @@ public class S3StorageService {
     }
 
     public PresignedDownload presignGet(String key) {
+        return presignGet(key, signedUrlTtl);
+    }
+
+    public PresignedDownload presignGet(String key, Duration ttl) {
         GetObjectPresignRequest request = GetObjectPresignRequest.builder()
-                .signatureDuration(signedUrlTtl)
+                .signatureDuration(ttl)
                 .getObjectRequest(builder -> builder.bucket(bucket).key(key))
                 .build();
         PresignedGetObjectRequest presigned = presigner.presignGetObject(request);
@@ -75,7 +79,10 @@ public class S3StorageService {
 
     public void deleteQuietly(String key) {
         try {
-            client.deleteObject(builder -> builder.bucket(bucket).key(key));
+            withTransientRetry(() -> {
+                client.deleteObject(builder -> builder.bucket(bucket).key(key));
+                return null;
+            });
         } catch (RuntimeException exception) {
             // Storage keys are random identifiers; do not log object contents or request data.
             log.warn("Failed to delete a private attachment object from storage");

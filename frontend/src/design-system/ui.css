@@ -2166,3 +2166,24 @@ a {
     width: 100%;
   }
 }
+
+/* P0-4: account data export and irreversible deletion */
+
+.profile-lifecycle,
+.profile-danger,
+.profile-delete-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.profile-danger {
+  border-color: var(--color-danger);
+}
+
+.profile-danger .form-hint {
+  max-width: 720px;
+}
+
+.profile-lifecycle .form-hint {
+  max-width: 720px;
+}

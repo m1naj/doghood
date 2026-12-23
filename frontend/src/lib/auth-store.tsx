@@ -26,6 +26,7 @@ type AuthContextValue = {
   refreshProfile: () => Promise<OwnerProfile>;
   completeOnboarding: (cityId: string, locale: string) => Promise<OwnerProfile>;
   changeCity: (cityId: string) => Promise<OwnerProfile>;
+  deleteAccount: (password: string, confirmation: string) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -90,6 +91,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return next;
   }, [token]);
 
+  const deleteAccount = useCallback(async (password: string, confirmation: string) => {
+    if (!token) throw unauthenticated();
+    await api.deleteAccount(token, password, confirmation);
+    // The server has already revoked all sessions; drop the in-memory token too.
+    setToken(null);
+    setProfile(null);
+  }, [token]);
+
   const value = useMemo<AuthContextValue>(() => ({
     token,
     profile,
@@ -100,7 +109,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refreshProfile,
     completeOnboarding,
     changeCity,
-  }), [token, profile, signIn, signUp, verifyEmail, signOut, refreshProfile, completeOnboarding, changeCity]);
+    deleteAccount,
+  }), [token, profile, signIn, signUp, verifyEmail, signOut, refreshProfile, completeOnboarding, changeCity, deleteAccount]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

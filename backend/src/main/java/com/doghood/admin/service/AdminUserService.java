@@ -111,7 +111,7 @@ public class AdminUserService {
         if (target.getId().equals(adminId)) {
             throw new AdminConflictException();
         }
-        if (target.getRole() == UserRole.ADMIN) {
+        if (target.getRole() == UserRole.ADMIN || target.isDeleted()) {
             throw new AdminConflictException();
         }
         return target;
@@ -121,6 +121,7 @@ public class AdminUserService {
         String blockedByEmail = null;
         if (user.getBlockedBy() != null) {
             blockedByEmail = users.findById(user.getBlockedBy())
+                    .filter(blocker -> !blocker.isDeleted())
                     .map(AppUser::getEmail)
                     .orElse(null);
         }

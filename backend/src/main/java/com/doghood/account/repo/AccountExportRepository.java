@@ -1,0 +1,495 @@
+package com.doghood.account.repo;
+
+import com.doghood.account.api.exception.AccountNotFoundException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Read-only projections for the owner's data export. Cross-table reads live
+ * here; no API DTO contains storage keys or other users' personal data.
+ */
+@Repository
+public class AccountExportRepository {
+
+    public record CityRow(
+            UUID id,
+            String name,
+            String region,
+            String countryCode,
+            String timeZone,
+            boolean demo,
+            Double centerLat,
+            Double centerLon
+    ) {
+    }
+
+    public record AccountRow(
+            UUID id,
+            String email,
+            String role,
+            boolean emailVerified,
+            Instant createdAt,
+            boolean onboardingCompleted,
+            String locale,
+            CityRow city
+    ) {
+    }
+
+    public record DogRow(
+            UUID id,
+            String name,
+            String breed,
+            LocalDate birthDate,
+            String sex,
+            String notes,
+            boolean publicProfile,
+            UUID photoAttachmentId,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
+    }
+
+    public record AttachmentRow(
+            UUID id,
+            UUID dogId,
+            String purpose,
+            String mimeType,
+            long sizeBytes,
+            boolean metadataStripped,
+            Instant createdAt,
+            Instant antivirusCheckedAt,
+            String storageKey
+    ) {
+    }
+
+    public record HealthEventRow(
+            UUID id,
+            UUID dogId,
+            String type,
+            LocalDate eventDate,
+            String notes,
+            Integer weightGrams,
+            UUID attachmentId,
+            Instant createdAt
+    ) {
+    }
+
+    public record ReminderRow(
+            UUID id,
+            UUID dogId,
+            String title,
+            Instant dueAt,
+            String timeZone,
+            String recurrence,
+            String status,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
+    }
+
+    public record CompletionRow(
+            UUID reminderId,
+            Instant dueAt,
+            Instant completedAt,
+            Instant nextDueAt
+    ) {
+    }
+
+    public record SuggestionRow(
+            UUID id,
+            UUID placeId,
+            String status,
+            String name,
+            String categorySlug,
+            String categoryName,
+            String address,
+            double lat,
+            double lon,
+            Instant createdAt,
+            Instant updatedAt,
+            Instant moderatedAt,
+            String rejectionReason,
+            String rejectionComment
+    ) {
+    }
+
+    public record ReviewRow(
+            UUID id,
+            UUID placeId,
+            String placeName,
+            int rating,
+            String text,
+            String moderationStatus,
+            Instant createdAt,
+            Instant updatedAt,
+            String rejectionReason,
+            String rejectionComment
+    ) {
+    }
+
+    public record LostPetRow(
+            UUID id,
+            UUID dogId,
+            String reportType,
+            String status,
+            String petName,
+            String description,
+            String approximateArea,
+            Double approxLat,
+            Double approxLon,
+            UUID cityId,
+            String cityName,
+            Instant createdAt,
+            Instant updatedAt,
+            Instant publishedAt,
+            Instant expiresAt,
+            Instant closedAt,
+            Instant moderatedAt,
+            String rejectionReason,
+            String rejectionComment
+    ) {
+    }
+
+    public record PostRow(
+            UUID id,
+            String body,
+            UUID cityId,
+            String cityName,
+            String status,
+            Instant createdAt,
+            Instant updatedAt,
+            Instant publishedAt,
+            Instant moderatedAt,
+            String rejectionReason,
+            String rejectionComment
+    ) {
+    }
+
+    public record AppealRow(
+            UUID id,
+            String targetType,
+            UUID targetId,
+            String status,
+            String text,
+            Instant createdAt,
+            Instant decidedAt,
+            String decisionNote
+    ) {
+    }
+
+    public record ReportRow(
+            UUID id,
+            String targetType,
+            UUID targetId,
+            String reason,
+            String comment,
+            String status,
+            Instant createdAt,
+            Instant resolvedAt,
+            String resolutionNote
+    ) {
+    }
+
+    public record ExportData(
+            AccountRow account,
+            List<DogRow> dogs,
+            List<AttachmentRow> attachments,
+            List<HealthEventRow> healthEvents,
+            List<ReminderRow> reminders,
+            List<CompletionRow> completions,
+            List<SuggestionRow> suggestions,
+            List<ReviewRow> reviews,
+            List<LostPetRow> lostPets,
+            List<PostRow> posts,
+            List<AppealRow> appeals,
+            List<ReportRow> reports
+    ) {
+    }
+
+    private final JdbcTemplate jdbc;
+
+    public AccountExportRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public ExportData load(UUID userId) {
+        AccountRow account = jdbc.query("""
+                SELECT u.id, u.email, u.role, u.email_verified_at, u.created_at,
+                       p.locale, p.onboarding_completed_at,
+                       c.id AS city_id, c.name AS city_name, c.region AS city_region,
+                       c.country_code AS city_country_code, c.time_zone AS city_time_zone,
+                       c.is_demo AS city_demo, c.center_lat AS city_center_lat,
+                       c.center_lon AS city_center_lon
+                FROM app_users u
+                LEFT JOIN owner_profiles p ON p.user_id = u.id
+                LEFT JOIN cities c ON c.id = p.city_id
+                WHERE u.id = ? AND u.deleted_at IS NULL
+                """, (row, rowNum) -> {
+            UUID cityId = uuid(row, "city_id");
+            CityRow city = cityId == null ? null : new CityRow(
+                    cityId,
+                    row.getString("city_name"),
+                    row.getString("city_region"),
+                    row.getString("city_country_code"),
+                    row.getString("city_time_zone"),
+                    row.getBoolean("city_demo"),
+                    nullableDouble(row, "city_center_lat"),
+                    nullableDouble(row, "city_center_lon")
+            );
+            return new AccountRow(
+                    uuid(row, "id"),
+                    row.getString("email"),
+                    row.getString("role"),
+                    instant(row, "email_verified_at") != null,
+                    instant(row, "created_at"),
+                    instant(row, "onboarding_completed_at") != null,
+                    row.getString("locale"),
+                    city
+            );
+        }, userId).stream().findFirst().orElseThrow(AccountNotFoundException::new);
+
+        List<DogRow> dogs = jdbc.query("""
+                SELECT id, name, breed, birth_date, sex, notes, public_profile,
+                       photo_attachment_id, created_at, updated_at
+                FROM dogs WHERE owner_id = ? ORDER BY created_at ASC, id ASC
+                """, (row, rowNum) -> new DogRow(
+                uuid(row, "id"),
+                row.getString("name"),
+                row.getString("breed"),
+                row.getObject("birth_date", LocalDate.class),
+                row.getString("sex"),
+                row.getString("notes"),
+                row.getBoolean("public_profile"),
+                uuid(row, "photo_attachment_id"),
+                instant(row, "created_at"),
+                instant(row, "updated_at")
+        ), userId);
+
+        List<AttachmentRow> attachments = jdbc.query("""
+                SELECT id, dog_id, purpose, mime_type, size_bytes, metadata_stripped,
+                       created_at, antivirus_checked_at, storage_key
+                FROM attachments WHERE owner_id = ? ORDER BY created_at ASC, id ASC
+                """, (row, rowNum) -> new AttachmentRow(
+                uuid(row, "id"),
+                uuid(row, "dog_id"),
+                row.getString("purpose"),
+                row.getString("mime_type"),
+                row.getLong("size_bytes"),
+                row.getBoolean("metadata_stripped"),
+                instant(row, "created_at"),
+                instant(row, "antivirus_checked_at"),
+                row.getString("storage_key")
+        ), userId);
+
+        List<HealthEventRow> healthEvents = jdbc.query("""
+                SELECT h.id, h.dog_id, h.event_type, h.event_date, h.notes, h.weight_grams,
+                       h.attachment_id, h.created_at
+                FROM health_events h JOIN dogs d ON d.id = h.dog_id
+                WHERE d.owner_id = ? ORDER BY h.created_at ASC, h.id ASC
+                """, (row, rowNum) -> new HealthEventRow(
+                uuid(row, "id"),
+                uuid(row, "dog_id"),
+                row.getString("event_type"),
+                row.getObject("event_date", LocalDate.class),
+                row.getString("notes"),
+                nullableInteger(row, "weight_grams"),
+                uuid(row, "attachment_id"),
+                instant(row, "created_at")
+        ), userId);
+
+        List<ReminderRow> reminders = jdbc.query("""
+                SELECT r.id, r.dog_id, r.title, r.due_at, r.time_zone, r.recurrence,
+                       r.status, r.created_at, r.updated_at
+                FROM reminders r JOIN dogs d ON d.id = r.dog_id
+                WHERE d.owner_id = ? ORDER BY r.created_at ASC, r.id ASC
+                """, (row, rowNum) -> new ReminderRow(
+                uuid(row, "id"),
+                uuid(row, "dog_id"),
+                row.getString("title"),
+                instant(row, "due_at"),
+                row.getString("time_zone"),
+                row.getString("recurrence"),
+                row.getString("status"),
+                instant(row, "created_at"),
+                instant(row, "updated_at")
+        ), userId);
+
+        List<CompletionRow> completions = jdbc.query("""
+                SELECT c.reminder_id, c.due_at, c.completed_at, c.next_due_at
+                FROM reminder_completions c
+                JOIN reminders r ON r.id = c.reminder_id
+                JOIN dogs d ON d.id = r.dog_id
+                WHERE d.owner_id = ? ORDER BY c.completed_at ASC, c.id ASC
+                """, (row, rowNum) -> new CompletionRow(
+                uuid(row, "reminder_id"),
+                instant(row, "due_at"),
+                instant(row, "completed_at"),
+                instant(row, "next_due_at")
+        ), userId);
+
+        List<SuggestionRow> suggestions = jdbc.query("""
+                SELECT s.id, s.place_id, s.status, p.name, cat.slug AS category_slug,
+                       cat.name AS category_name, p.address, p.lat, p.lon,
+                       s.created_at, s.updated_at, s.moderated_at,
+                       s.rejection_reason, s.rejection_comment
+                FROM place_suggestions s
+                JOIN places p ON p.id = s.place_id
+                JOIN place_categories cat ON cat.id = p.category_id
+                WHERE s.suggested_by = ? ORDER BY s.created_at ASC, s.id ASC
+                """, (row, rowNum) -> new SuggestionRow(
+                uuid(row, "id"),
+                uuid(row, "place_id"),
+                row.getString("status"),
+                row.getString("name"),
+                row.getString("category_slug"),
+                row.getString("category_name"),
+                row.getString("address"),
+                row.getDouble("lat"),
+                row.getDouble("lon"),
+                instant(row, "created_at"),
+                instant(row, "updated_at"),
+                instant(row, "moderated_at"),
+                row.getString("rejection_reason"),
+                row.getString("rejection_comment")
+        ), userId);
+
+        List<ReviewRow> reviews = jdbc.query("""
+                SELECT r.id, r.place_id, p.name AS place_name, r.rating, r.text,
+                       r.moderation_status, r.created_at, r.updated_at,
+                       r.rejection_reason, r.rejection_comment
+                FROM place_reviews r JOIN places p ON p.id = r.place_id
+                WHERE r.user_id = ? ORDER BY r.created_at ASC, r.id ASC
+                """, (row, rowNum) -> new ReviewRow(
+                uuid(row, "id"),
+                uuid(row, "place_id"),
+                row.getString("place_name"),
+                row.getInt("rating"),
+                row.getString("text"),
+                row.getString("moderation_status"),
+                instant(row, "created_at"),
+                instant(row, "updated_at"),
+                row.getString("rejection_reason"),
+                row.getString("rejection_comment")
+        ), userId);
+
+        List<LostPetRow> lostPets = jdbc.query("""
+                SELECT l.id, l.dog_id, l.report_type, l.status, l.pet_name, l.description,
+                       l.approximate_area, l.approx_lat, l.approx_lon, l.city_id, c.name AS city_name,
+                       l.created_at, l.updated_at, l.published_at, l.expires_at, l.closed_at,
+                       l.moderated_at, l.rejection_reason, l.rejection_comment
+                FROM lost_pet_reports l JOIN cities c ON c.id = l.city_id
+                WHERE l.author_id = ? ORDER BY l.created_at ASC, l.id ASC
+                """, (row, rowNum) -> new LostPetRow(
+                uuid(row, "id"),
+                uuid(row, "dog_id"),
+                row.getString("report_type"),
+                row.getString("status"),
+                row.getString("pet_name"),
+                row.getString("description"),
+                row.getString("approximate_area"),
+                nullableDouble(row, "approx_lat"),
+                nullableDouble(row, "approx_lon"),
+                uuid(row, "city_id"),
+                row.getString("city_name"),
+                instant(row, "created_at"),
+                instant(row, "updated_at"),
+                instant(row, "published_at"),
+                instant(row, "expires_at"),
+                instant(row, "closed_at"),
+                instant(row, "moderated_at"),
+                row.getString("rejection_reason"),
+                row.getString("rejection_comment")
+        ), userId);
+
+        List<PostRow> posts = jdbc.query("""
+                SELECT p.id, p.body, p.city_id, c.name AS city_name, p.status,
+                       p.created_at, p.updated_at, p.published_at, p.moderated_at,
+                       p.rejection_reason, p.rejection_comment
+                FROM community_posts p JOIN cities c ON c.id = p.city_id
+                WHERE p.author_id = ? ORDER BY p.created_at ASC, p.id ASC
+                """, (row, rowNum) -> new PostRow(
+                uuid(row, "id"),
+                row.getString("body"),
+                uuid(row, "city_id"),
+                row.getString("city_name"),
+                row.getString("status"),
+                instant(row, "created_at"),
+                instant(row, "updated_at"),
+                instant(row, "published_at"),
+                instant(row, "moderated_at"),
+                row.getString("rejection_reason"),
+                row.getString("rejection_comment")
+        ), userId);
+
+        List<AppealRow> appeals = jdbc.query("""
+                SELECT id, target_type, target_id, status, text, created_at, decided_at, decision_note
+                FROM moderation_appeals WHERE appellant_id = ? ORDER BY created_at ASC, id ASC
+                """, (row, rowNum) -> new AppealRow(
+                uuid(row, "id"),
+                row.getString("target_type"),
+                uuid(row, "target_id"),
+                row.getString("status"),
+                row.getString("text"),
+                instant(row, "created_at"),
+                instant(row, "decided_at"),
+                row.getString("decision_note")
+        ), userId);
+
+        List<ReportRow> reports = jdbc.query("""
+                SELECT id, target_type, target_id, reason, comment, status,
+                       created_at, resolved_at, resolution_note
+                FROM content_reports WHERE reporter_id = ? ORDER BY created_at ASC, id ASC
+                """, (row, rowNum) -> new ReportRow(
+                uuid(row, "id"),
+                row.getString("target_type"),
+                uuid(row, "target_id"),
+                row.getString("reason"),
+                row.getString("comment"),
+                row.getString("status"),
+                instant(row, "created_at"),
+                instant(row, "resolved_at"),
+                row.getString("resolution_note")
+        ), userId);
+
+        return new ExportData(
+                account,
+                dogs,
+                attachments,
+                healthEvents,
+                reminders,
+                completions,
+                suggestions,
+                reviews,
+                lostPets,
+                posts,
+                appeals,
+                reports
+        );
+    }
+
+    private static UUID uuid(ResultSet row, String column) throws SQLException {
+        return row.getObject(column, UUID.class);
+    }
+
+    private static Instant instant(ResultSet row, String column) throws SQLException {
+        java.sql.Timestamp value = row.getTimestamp(column);
+        return value == null ? null : value.toInstant();
+    }
+
+    private static Double nullableDouble(ResultSet row, String column) throws SQLException {
+        double value = row.getDouble(column);
+        return row.wasNull() ? null : value;
+    }
+
+    private static Integer nullableInteger(ResultSet row, String column) throws SQLException {
+        int value = row.getInt(column);
+        return row.wasNull() ? null : value;
+    }
+}

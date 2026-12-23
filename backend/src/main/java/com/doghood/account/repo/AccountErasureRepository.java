@@ -1,0 +1,63 @@
+package com.doghood.account.repo;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Transactional erasure statements for an account. The caller owns the
+ * transaction and tombstones the app_users row afterwards (keeping only a
+ * non-personal id for anonymized audit references).
+ */
+@Repository
+public class AccountErasureRepository {
+
+    private final JdbcTemplate jdbc;
+
+    public AccountErasureRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public List<String> findStorageKeys(UUID userId) {
+        return jdbc.queryForList("""
+                SELECT storage_key FROM attachments WHERE owner_id = ?
+                UNION
+                SELECT storage_key FROM quarantined_files WHERE owner_id = ?
+                """, String.class, userId, userId);
+    }
+
+    public void eraseOwnedContent(UUID userId, String email) {
+        List<UUID> suggestedPlaceIds = jdbc.queryForList(
+                "SELECT place_id FROM place_suggestions WHERE suggested_by = ?",
+                UUID.class,
+                userId
+        );
+
+        jdbc.update("DELETE FROM place_reviews WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM place_suggestions WHERE suggested_by = ?", userId);
+        for (UUID placeId : suggestedPlaceIds) {
+            // A card that other owners already reviewed stays as shared, non-personal place data.
+            jdbc.update("""
+                    DELETE FROM places p
+                    WHERE p.id = ?
+                      AND NOT EXISTS (SELECT 1 FROM place_reviews pr WHERE pr.place_id = p.id)
+                    """, placeId);
+        }
+        jdbc.update("DELETE FROM lost_pet_reports WHERE author_id = ?", userId);
+        jdbc.update("DELETE FROM community_posts WHERE author_id = ?", userId);
+        jdbc.update("DELETE FROM moderation_appeals WHERE appellant_id = ?", userId);
+        jdbc.update("DELETE FROM content_reports WHERE reporter_id = ?", userId);
+
+        // Dogs cascade attachments, health journal, reminders/completions and quarantine rows.
+        jdbc.update("DELETE FROM dogs WHERE owner_id = ?", userId);
+        jdbc.update("DELETE FROM attachments WHERE owner_id = ?", userId);
+        jdbc.update("DELETE FROM quarantined_files WHERE owner_id = ?", userId);
+
+        jdbc.update("DELETE FROM owner_profiles WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM auth_sessions WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM email_verification_tokens WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM email_outbox WHERE lower(recipient_email) = lower(?)", email);
+    }
+}

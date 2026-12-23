@@ -59,7 +59,13 @@ mobile/desktop layouts.
 
 Profile shows a moderation entry point only for users with the `MODERATOR`/`ADMIN`
 role and an admin-panel entry only for `ADMIN`; both roles are enforced again on
-the server for every request (and `/admin` itself re-checks the role).
+the server for every request (and `/admin` itself re-checks the role). Every
+owner also has a profile data-export card («Скачать мои данные»: authenticated
+JSON download with retry/error/success states and a notice about 1-hour file
+links) and an account-deletion danger zone (current password + `УДАЛИТЬ`,
+client validation, server errors for `invalid_password`/`confirmation_mismatch`,
+cancel, disabled/loading states, cleared in-memory session and an «Аккаунт
+удалён» screen with a fresh-registration link).
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community MVP is a text-only city feed with

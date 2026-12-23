@@ -2,22 +2,46 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { CityPicker } from "@/components/CityPicker";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
-import { errorMessage, type City } from "@/lib/api";
+import { api, errorMessage, type City } from "@/lib/api";
 import { useAuth } from "@/lib/auth-store";
+
+const DELETE_CONFIRMATION = "УДАЛИТЬ";
 
 export default function ProfilePage() {
   const router = useRouter();
-  const { token, profile, signOut, changeCity } = useAuth();
+  const { token, profile, signOut, changeCity, deleteAccount } = useAuth();
   const [pending, setPending] = useState(false);
   const [editingCity, setEditingCity] = useState(false);
   const [selectedCity, setSelectedCity] = useState<City | null>(null);
   const [cityPending, setCityPending] = useState(false);
   const [cityError, setCityError] = useState<string | null>(null);
   const [citySuccess, setCitySuccess] = useState<string | null>(null);
+  const [exportPending, setExportPending] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteConfirmation, setDeleteConfirmation] = useState("");
+  const [deletePending, setDeletePending] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState(false);
+
+  if (deleted) {
+    return (
+      <Screen title="Профиль" subtitle="Аккаунт, семья и приватность">
+        <StatePanel
+          kind="empty"
+          title="Аккаунт удалён"
+          description="Профиль, собаки, файлы, записи и публикации удалены. Исходный email снова можно использовать для новой регистрации."
+          action={{ href: "/register", label: "Создать новый аккаунт" }}
+        />
+      </Screen>
+    );
+  }
 
   if (!token) {
     return (
@@ -104,6 +128,69 @@ export default function ProfilePage() {
       setCityError(errorMessage(cause));
     } finally {
       setCityPending(false);
+    }
+  }
+
+  async function onExport() {
+    setExportPending(true);
+    setExportError(null);
+    setExportNotice(null);
+    try {
+      const { blob, filename } = await api.downloadAccountExport(authToken);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      link.rel = "noopener";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      setExportNotice(
+        `Файл ${filename} сохранён в загрузки. Ссылки на вложения внутри него действуют 1 час.`,
+      );
+    } catch (cause) {
+      setExportError(errorMessage(cause));
+    } finally {
+      setExportPending(false);
+    }
+  }
+
+  function openDeleteForm() {
+    setDeletePassword("");
+    setDeleteConfirmation("");
+    setDeleteError(null);
+    setDeleteOpen(true);
+  }
+
+  function closeDeleteForm() {
+    if (deletePending) return;
+    setDeleteOpen(false);
+    setDeletePassword("");
+    setDeleteConfirmation("");
+    setDeleteError(null);
+  }
+
+  async function onDeleteAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (deletePending) return;
+    if (!deletePassword) {
+      setDeleteError("Введите текущий пароль аккаунта.");
+      return;
+    }
+    if (deleteConfirmation.trim() !== DELETE_CONFIRMATION) {
+      setDeleteError("Для подтверждения введите слово УДАЛИТЬ заглавными буквами.");
+      return;
+    }
+    setDeletePending(true);
+    setDeleteError(null);
+    try {
+      await deleteAccount(deletePassword, deleteConfirmation.trim());
+      setDeleted(true);
+    } catch (cause) {
+      setDeleteError(errorMessage(cause));
+    } finally {
+      setDeletePending(false);
     }
   }
 
@@ -209,6 +296,39 @@ export default function ProfilePage() {
           </section>
         ) : null}
 
+        <section className="card profile-lifecycle" aria-labelledby="profile-export-title">
+          <div>
+            <h2 className="section-title" id="profile-export-title">
+              Экспорт данных
+            </h2>
+            <p className="form-hint">
+              Скачайте копию своих данных в формате JSON: профиль, собаки, вложения,
+              медкарта, напоминания, публикации, отзывы, жалобы и апелляции. Пароли,
+              сессии и данные других пользователей в файл не попадают.
+            </p>
+          </div>
+          <div className="form-actions">
+            <button
+              className="button button--secondary"
+              type="button"
+              onClick={onExport}
+              disabled={exportPending || deletePending}
+            >
+              {exportPending ? "Готовим файл…" : "Скачать мои данные"}
+            </button>
+          </div>
+          {exportNotice ? (
+            <p className="success-note" role="status">
+              {exportNotice}
+            </p>
+          ) : null}
+          {exportError ? (
+            <p className="form-error" role="alert">
+              {exportError}
+            </p>
+          ) : null}
+        </section>
+
         {canModerate ? (
           <section className="card profile-moderation-entry" aria-labelledby="profile-moderation-title">
             <div>
@@ -241,6 +361,92 @@ export default function ProfilePage() {
             </Link>
           </section>
         ) : null}
+
+        <section className="card profile-danger" aria-labelledby="profile-danger-title">
+          <div>
+            <h2 className="section-title" id="profile-danger-title">
+              Удаление аккаунта
+            </h2>
+            <p className="form-hint">
+              Действие необратимо. Профиль, собаки, фото и медкарта, напоминания,
+              публикации, отзывы, жалобы и апелляции удаляются сразу. Исходный email
+              освобождается, войти в старый аккаунт больше нельзя.
+            </p>
+          </div>
+          {deleteOpen ? (
+            <form className="profile-delete-form" onSubmit={onDeleteAccount} noValidate>
+              <div className="form-field">
+                <label htmlFor="delete-account-password">Текущий пароль</label>
+                <input
+                  id="delete-account-password"
+                  name="delete-password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={deletePassword}
+                  onChange={(event) => {
+                    setDeletePassword(event.target.value);
+                    setDeleteError(null);
+                  }}
+                  disabled={deletePending}
+                  required
+                />
+              </div>
+              <div className="form-field">
+                <label htmlFor="delete-account-confirmation">
+                  Для подтверждения введите слово УДАЛИТЬ
+                </label>
+                <input
+                  id="delete-account-confirmation"
+                  name="delete-confirmation"
+                  type="text"
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  value={deleteConfirmation}
+                  onChange={(event) => {
+                    setDeleteConfirmation(event.target.value);
+                    setDeleteError(null);
+                  }}
+                  disabled={deletePending}
+                  required
+                />
+              </div>
+              {deleteError ? (
+                <p className="form-error" role="alert">
+                  {deleteError}
+                </p>
+              ) : null}
+              <div className="form-actions">
+                <button
+                  className="button button--danger"
+                  type="submit"
+                  disabled={deletePending || exportPending}
+                >
+                  {deletePending ? "Удаляем аккаунт…" : "Удалить аккаунт навсегда"}
+                </button>
+                <button
+                  className="button button--secondary"
+                  type="button"
+                  onClick={closeDeleteForm}
+                  disabled={deletePending}
+                >
+                  Отмена
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="form-actions">
+              <button
+                className="button button--danger"
+                type="button"
+                onClick={openDeleteForm}
+                disabled={pending || exportPending}
+              >
+                Удалить аккаунт
+              </button>
+            </div>
+          )}
+        </section>
       </div>
     </Screen>
   );

@@ -119,7 +119,7 @@ public class AdminReadRepository {
             SELECT r.id, r.reporter_id, r.target_type, r.target_id, r.reason, r.comment, r.status,
                    r.created_at, r.resolved_at, r.resolution_note,
                    reporter.email AS reporter_email,
-                   resolver.email AS resolved_by_email,
+                   CASE WHEN resolver.deleted_at IS NULL THEN resolver.email ELSE NULL END AS resolved_by_email,
                    CASE r.target_type
                        WHEN 'PLACE_REVIEW' THEN (
                            SELECT p.name FROM place_reviews pr JOIN places p ON p.id = pr.place_id
@@ -140,13 +140,16 @@ public class AdminReadRepository {
                    END AS target_preview,
                    CASE r.target_type
                        WHEN 'PLACE_REVIEW' THEN (
-                           SELECT au.email FROM place_reviews pr JOIN app_users au ON au.id = pr.user_id
+                           SELECT CASE WHEN au.deleted_at IS NULL THEN au.email ELSE NULL END
+                           FROM place_reviews pr JOIN app_users au ON au.id = pr.user_id
                            WHERE pr.id = r.target_id)
                        WHEN 'LOST_PET_REPORT' THEN (
-                           SELECT au.email FROM lost_pet_reports lr JOIN app_users au ON au.id = lr.author_id
+                           SELECT CASE WHEN au.deleted_at IS NULL THEN au.email ELSE NULL END
+                           FROM lost_pet_reports lr JOIN app_users au ON au.id = lr.author_id
                            WHERE lr.id = r.target_id)
                        WHEN 'COMMUNITY_POST' THEN (
-                           SELECT au.email FROM community_posts cp JOIN app_users au ON au.id = cp.author_id
+                           SELECT CASE WHEN au.deleted_at IS NULL THEN au.email ELSE NULL END
+                           FROM community_posts cp JOIN app_users au ON au.id = cp.author_id
                            WHERE cp.id = r.target_id)
                    END AS target_author_email
             FROM content_reports r
@@ -158,7 +161,7 @@ public class AdminReadRepository {
             SELECT a.id, a.target_type, a.target_id, a.appellant_id, a.status, a.text,
                    a.created_at, a.decided_at, a.decision_note,
                    appellant.email AS appellant_email,
-                   decider.email AS decided_by_email,
+                   CASE WHEN decider.deleted_at IS NULL THEN decider.email ELSE NULL END AS decided_by_email,
                    CASE a.target_type
                        WHEN 'PLACE_SUGGESTION' THEN (
                            SELECT p.name FROM place_suggestions ps JOIN places p ON p.id = ps.place_id
@@ -221,7 +224,7 @@ public class AdminReadRepository {
                 Timestamp.from(overdueThreshold), Timestamp.from(overdueThreshold));
         long openReports = count("SELECT count(*) FROM content_reports WHERE status = 'OPEN'");
         long submittedAppeals = count("SELECT count(*) FROM moderation_appeals WHERE status = 'SUBMITTED'");
-        long blockedUsers = count("SELECT count(*) FROM app_users WHERE enabled = false");
+        long blockedUsers = count("SELECT count(*) FROM app_users WHERE enabled = false AND deleted_at IS NULL");
         long quarantinedFiles = count("SELECT count(*) FROM quarantined_files WHERE status = 'QUARANTINED'");
         return new AdminOverviewResponse(
                 pending, overdue, openReports, submittedAppeals, blockedUsers, quarantinedFiles);
@@ -368,20 +371,19 @@ public class AdminReadRepository {
             int limit,
             int offset
     ) {
-        StringBuilder where = new StringBuilder();
+        StringBuilder where = new StringBuilder(" WHERE u.deleted_at IS NULL");
         List<Object> args = new ArrayList<>();
         if (emailQuery != null && !emailQuery.isBlank()) {
-            where.append(where.length() == 0 ? " WHERE " : " AND ")
-                    .append("u.email ILIKE ? ESCAPE '\\'");
+            where.append(" AND u.email ILIKE ? ESCAPE '\\'");
             args.add("%" + escapeLike(emailQuery.trim()) + "%");
         }
         if ("BLOCKED".equals(status)) {
-            where.append(where.length() == 0 ? " WHERE " : " AND ").append("u.enabled = false");
+            where.append(" AND u.enabled = false");
         } else if ("ACTIVE".equals(status)) {
-            where.append(where.length() == 0 ? " WHERE " : " AND ").append("u.enabled = true");
+            where.append(" AND u.enabled = true");
         }
         if (role != null) {
-            where.append(where.length() == 0 ? " WHERE " : " AND ").append("u.role = ?");
+            where.append(" AND u.role = ?");
             args.add(role);
         }
         long total = count("SELECT count(*) " + USERS_FROM + where, args.toArray());
@@ -404,7 +406,8 @@ public class AdminReadRepository {
         };
         List<AdminUserItem> items = jdbc.query(
                 "SELECT u.id, u.email, u.role, u.enabled, u.email_verified_at, u.created_at, "
-                        + "u.blocked_at, u.block_reason, blocker.email AS blocked_by_email "
+                        + "u.blocked_at, u.block_reason, "
+                        + "CASE WHEN blocker.deleted_at IS NULL THEN blocker.email ELSE NULL END AS blocked_by_email "
                         + USERS_FROM + where + " ORDER BY u.created_at DESC, u.id DESC LIMIT ? OFFSET ?",
                 mapper,
                 pageArgs.toArray()
@@ -441,9 +444,10 @@ public class AdminReadRepository {
                 row.getString("purged_by_email")
         );
         List<AdminQuarantineItem> items = jdbc.query(
-                "SELECT q.id, q.owner_id, owner.email AS owner_email, q.dog_id, q.mime_type, "
-                        + "q.size_bytes, q.signature, q.status, q.created_at, q.purged_at, "
-                        + "purger.email AS purged_by_email "
+                "SELECT q.id, q.owner_id, "
+                        + "CASE WHEN owner.deleted_at IS NULL THEN owner.email ELSE NULL END AS owner_email, "
+                        + "q.dog_id, q.mime_type, q.size_bytes, q.signature, q.status, q.created_at, q.purged_at, "
+                        + "CASE WHEN purger.deleted_at IS NULL THEN purger.email ELSE NULL END AS purged_by_email "
                         + from + where + " ORDER BY q.created_at ASC, q.id ASC LIMIT ? OFFSET ?",
                 mapper,
                 pageArgs.toArray()
@@ -466,10 +470,13 @@ public class AdminReadRepository {
                 instant(row, "created_at")
         );
         List<AdminAuditItem> items = jdbc.query(
-                "SELECT a.id, a.moderator_id, actor.email AS actor_email, actor.role AS actor_role, "
+                "SELECT a.id, a.moderator_id, "
+                        + "CASE WHEN actor.deleted_at IS NULL THEN actor.email ELSE NULL END AS actor_email, "
+                        + "actor.role AS actor_role, "
                         + "a.action, a.target_type, a.target_id, a.details, a.created_at, "
                         + "CASE WHEN a.target_type = 'USER' THEN "
-                        + "(SELECT tu.email FROM app_users tu WHERE tu.id = a.target_id) ELSE NULL END AS target_email "
+                        + "(SELECT CASE WHEN tu.deleted_at IS NULL THEN tu.email ELSE NULL END "
+                        + "FROM app_users tu WHERE tu.id = a.target_id) ELSE NULL END AS target_email "
                         + AUDIT_FROM + " ORDER BY a.created_at DESC, a.id DESC LIMIT ? OFFSET ?",
                 mapper,
                 limit,

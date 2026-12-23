@@ -644,6 +644,9 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   email_already_used: "Этот email уже зарегистрирован",
   email_not_verified: "Подтвердите email — мы отправили ссылку на вашу почту.",
   account_blocked: "Аккаунт заблокирован администратором. Обратитесь в поддержку.",
+  invalid_password: "Неверный пароль. Введите текущий пароль аккаунта.",
+  confirmation_mismatch: "Для подтверждения введите слово УДАЛИТЬ заглавными буквами.",
+  account_not_found: "Аккаунт не найден или уже удалён.",
   invalid_verification_token:
     "Ссылка подтверждения недействительна или истекла. Запросите новое письмо.",
   unauthenticated: "Войдите в аккаунт",
@@ -796,6 +799,37 @@ export const api = {
 
   getMe(token: string) {
     return request<OwnerProfile>("/api/v1/me", { method: "GET" }, token);
+  },
+
+  async downloadAccountExport(token: string): Promise<{ blob: Blob; filename: string }> {
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE}/api/v1/me/export`, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    } catch {
+      throw new ApiError(0, "network_error", "Не удалось связаться с сервером.");
+    }
+    if (!response.ok) {
+      throw await toApiError(response);
+    }
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const match = /filename\*?=(?:UTF-8''|")?([^";]+)"?/i.exec(disposition);
+    const rawName = match?.[1]?.trim() || "doghood-export.json";
+    const filename = rawName.replace(/[^a-zA-Z0-9._-]/g, "_") || "doghood-export.json";
+    return { blob: await response.blob(), filename };
+  },
+
+  deleteAccount(token: string, password: string, confirmation: string) {
+    return request<void>(
+      "/api/v1/me/delete",
+      {
+        method: "POST",
+        body: JSON.stringify({ password, confirmation }),
+      },
+      token,
+    );
   },
 
   getCities(token: string, params?: { q?: string; limit?: number }) {

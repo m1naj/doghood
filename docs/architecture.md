@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P0-3)
+# Architecture (ADR-0001, accepted for slice 0; updated for P0-4)
 
 ## Shape
 
@@ -43,9 +43,10 @@ access, push+email notifications, improved lost-pet reports, public card
 discovery; **P2** community comments/reactions/photos/author profiles/blocking/
 reports, place photos/comments, more cities. P0-1 (email confirmation + email
 outbox), P0-2 (moderation SLA/reasons/appeals, reports, account blocks and
-the admin panel with audit journal) and P0-3 (pre-storage ClamAV scanning,
-EXIF/GPS metadata stripping and private quarantine) are implemented; P0-4..P0-5
-and later items remain pending.
+the admin panel with audit journal), P0-3 (pre-storage ClamAV scanning,
+EXIF/GPS metadata stripping and private quarantine) and P0-4 (irreversible
+account deletion with anonymized tombstones and JSON data export with temporary
+attachment links) are implemented; P0-5 and later items remain pending.
 
 ## Boundaries
 
@@ -69,7 +70,12 @@ Implemented:
   accounts (`enabled=false`) are rejected by session lookup, login returns
   `403 account_blocked` after a correct password, and blocking revokes all
   sessions (`AuthSessionRepository.revokeAllForUser`). `ADMIN` role stays
-  non-assignable via API.
+  non-assignable via API. P0-4 (`V14__account_lifecycle.sql`) adds
+  `app_users.deleted_at`: deleted accounts become non-personal tombstones
+  (`deleted+<uuid>@deleted.invalid`, random BCrypt hash, role `USER`,
+  `enabled=false`, block fields `account_deleted`) while keeping the row id for
+  foreign keys and anonymized audit/moderation history; the original email is
+  freed for registration.
   `V7__russian_cities.sql` seeds the four featured test cities
   (Москва, Санкт-Петербург, Новосибирск, Красноярск) plus all 1116 cities of
   Russia from `hflabs/city` (Wikipedia list, CC BY-SA 4.0), with normalized
@@ -155,9 +161,24 @@ Implemented:
   `ModerationService`. `moderation` owns audit records; `admin` has no duplicate
   audit repository. `GET /api/v1/admin/quarantine` projects metadata without
   storage keys/download URLs; `POST /api/v1/admin/quarantine/{id}/purge` delegates
-  to `QuarantineService`; `overview` includes `quarantinedFiles`.
+  to `QuarantineService`; `overview` includes `quarantinedFiles`. After P0-4,
+  admin projections replace tombstoned user emails with `NULL`, hide deleted
+  accounts from user lists/search and blocked counters, and reject role/block
+  changes on deleted targets (`409 admin_conflict`).
+- `account` — owner-scoped account lifecycle (P0-4). `AccountExportService` /
+  `AccountExportRepository` build a JSON export from the caller's own rows and
+  presign attachment GET URLs with the configured export TTL (no storage-key
+  fields, secrets, other users' data or quarantined files).
+  `AccountDeletionService` verifies the current password + `УДАЛИТЬ`, erases
+  owned rows via `AccountErasureRepository` (keeping a place card if another
+  owner already reviewed it), tombstones `app_users` through `AppUser.tombstone`
+  and records `ACCOUNT_DELETED` via `AuditLogService`; private S3 objects are
+  deleted after commit through `S3StorageService.deleteQuietly` (transient
+  retries, no PII logs).
 - `frontend-admin` — `/admin` page (ADMIN-only) with overview and tabs for
-  reports/appeals/publications/users/quarantine/audit.
+  reports/appeals/publications/users/quarantine/audit. `/profile` (any owner)
+  also hosts the data-export card and the account-deletion danger zone with an
+  «Аккаунт удалён» success screen.
 - `lostpets` — `LostPetReport` (`LOST`/`FOUND`, approximate area, optional coarse
   coordinates rounded to two decimals, optional linked own dog, statuses
   `NEEDS_REVIEW`/`ACTIVE`/`CLOSED`/`REJECTED` plus read-time `EXPIRED`;
@@ -209,7 +230,11 @@ Implemented:
   properties); `filesecurity` depends on `attachments.storage.S3StorageService`
   for private objects, on `AuditLogService` for quarantine purge and listens to
   `pets.DogDeletingEvent` for cleanup. `admin` delegates quarantine purge to
-  `QuarantineService`.
+  `QuarantineService`. `account` depends on `identity` (`AppUser` tombstone,
+  password encoder), `AccountErasureRepository` for owner-scoped SQL,
+  `attachments.storage.S3StorageService` for post-commit object deletion and
+  `AuditLogService` for `ACCOUNT_DELETED`; it exposes no foreign-module write
+  methods and is the only module that tombstones accounts.
 - `lostpets` depends on `OwnerProfileRepository` (author's city), `CityRepository`
   (city names), `DogAccessService` (ownership check and report previews) and
   `DogPhotoGateway` (5-minute signed photo for the explicitly linked dog); it
@@ -225,8 +250,8 @@ Implemented:
   photos and health attachments are distinguished by `AttachmentPurpose` so one
   purpose cannot be used in the other flow.
 
-Planned, not yet implemented (in agreed priority order): **P0** account
-deletion/data export, rate limiting/anti-spam and public read scope; **P1**
+Planned, not yet implemented (in agreed priority order): **P0** rate
+limiting/anti-spam and public read scope; **P1**
 OpenStreetMap tiles + geocoder adapters, `household` family access and roles,
 push+email notifications with topic preferences (beyond the P0-1 verification
 mail port and P0-2 audit/journal), lost-pet extension/found-dog photos/nearby
@@ -235,9 +260,10 @@ comments/reactions/photos/author profiles/user-level blocking/reports, place
 photos/comments, additional cities. `billing` is later only; a production SMTP
 provider/sender domain/DNS, operational ADMIN assignment, automatic SLA
 escalation, post-report takedown of published content, audit export/retention,
-production antivirus operations/signature monitoring, quarantine
-auto-retention/release policy, human media-moderation queue and PDF metadata
-rewriting remain open. The domain model will not depend on a map vendor.
+the final legal-retention/grace-period policy for deleted accounts, orphan S3
+object reconciliation, production antivirus operations/signature monitoring,
+quarantine auto-retention/release policy, human media-moderation queue and PDF
+metadata rewriting remain open. The domain model will not depend on a map vendor.
 Future household sharing must extend the same server-side access checks instead
 of adding client-side visibility rules.
 
@@ -255,6 +281,7 @@ of adding client-side visibility rules.
 | Transactional email | Spring Mail SMTP + `email_outbox` dispatcher; Mailpit locally | Provider-agnostic SMTP; registration stays atomic and independent from SMTP availability |
 | Moderation/admin | Spring MVC services + append-only audit table + JDBC read model (`AdminReadRepository`) | Unified queue/appeals/reports/blocks; admin projections read-only, every write goes through the owning service |
 | File security | ClamAV daemon over TCP INSTREAM (Compose locally) + `FileMetadataSanitizer` + private `quarantined_files` metadata | Pre-storage fail-closed antivirus scan, lossless EXIF/GPS/XMP stripping, metadata-only quarantine; no extra media library |
+| Account lifecycle (P0-4) | Owner-scoped JDBC export/erasure repositories + `AppUser` tombstone with anonymized id + post-commit S3 cleanup | Immediate personal-data erasure within the ACID transaction while foreign keys and anonymized moderation/audit history stay valid without PII |
 | CI | GitHub Actions | Lint/test/build on every PR |
 | City reference data | `hflabs/city` (Wikipedia city list), CC BY-SA 4.0 | Full Russian city directory with coordinates; attribution recorded in README/migration |
 
@@ -296,6 +323,20 @@ of adding client-side visibility rules.
   coordinates and never stored or logged. Places are visible only in public
   statuses; `NEEDS_REVIEW` and `REJECTED` (and disabled demo rows) return the
   same `404 place_not_found`.
+- Account lifecycle (P0-4): `GET /api/v1/me/export` is available only to the
+  authenticated owner (no valid session for a deleted account), returns
+  `Cache-Control: no-store` and `Content-Disposition: attachment` and includes
+  only own rows plus temporary signed attachment URLs (no password hashes,
+  sessions, tokens, other users' data, storage-key fields or quarantined
+  uploads). `POST /api/v1/me/delete` requires the current password and the
+  exact confirmation phrase `УДАЛИТЬ`; owned rows are erased in one transaction
+  with the tombstone, sessions are revoked, the original email is freed for a
+  fresh account, and S3 attachment/quarantine objects are deleted after commit
+  with retries (failures logged without keys/PII). The tombstone uses
+  `deleted+<uuid>@deleted.invalid` and a random unguessable hash; admin
+  projections hide tombstoned emails and exclude tombstones from lists,
+  blocked counters and mutations. Audit entries retain only ids/codes/timestamps;
+  the 30-day grace/legal-retention policy remains open.
 - `/api/v1/moderation/**` requires `MODERATOR` or `ADMIN`; `/api/v1/admin/**`
   requires `ADMIN` (checked on the server per request; roles are not
   self-assignable, `ADMIN` is SQL-only). Queue responses omit author/submitter
