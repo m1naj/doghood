@@ -14,6 +14,7 @@ public record AdminQuarantineItem(
         UUID ownerId,
         String ownerEmail,
         UUID dogId,
+        UUID lostPetReportId,
         String mimeType,
         long sizeBytes,
         String signature,

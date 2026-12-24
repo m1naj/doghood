@@ -758,6 +758,14 @@ test("moderator approves a lost-pet report and filters the queue by its type", a
       approxLat: 55.12,
       approxLon: 37.65,
       cityName: "Москва",
+      photo: {
+        id: "report-photo-moderation-1",
+        mimeType: "image/jpeg",
+        sizeBytes: 2048,
+        createdAt: "2026-12-22T11:25:00Z",
+        downloadUrl: "https://storage.example.test/quarantine-safe/photo.jpg?X-Amz-Expires=300",
+        downloadUrlExpiresAt: "2026-12-22T11:35:00Z",
+      },
     },
   };
   const queueRequests: URL[] = [];
@@ -805,6 +813,8 @@ test("moderator approves a lost-pet report and filters the queue by its type", a
   await expect(card).toContainText("Приблизительная зона: Район Сокол, у парка");
   await expect(card).toContainText("Координаты (округлены до ~1 км): 55.12, 37.65");
   await expect(card).toContainText(lostPetItem.lostPet.description);
+  await expect(card.getByAltText("Фото из объявления: Бим")).toBeVisible();
+  await expect(card).toContainText("проверено антивирусом, метаданные EXIF/GPS");
 
   await card.getByRole("button", { name: "Опубликовать объявление" }).click();
   await expect(

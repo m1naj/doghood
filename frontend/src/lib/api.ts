@@ -447,11 +447,13 @@ export type LostPetReport = {
   cityId: string;
   cityName: string;
   dog: LostPetDogPreview | null;
+  photo: Attachment | null;
   createdAt: string;
   updatedAt: string;
   publishedAt: string | null;
   expiresAt: string | null;
   closedAt: string | null;
+  extendedAt: string | null;
   moderatedAt: string | null;
   rejectionReason: string | null;
   rejectionComment: string | null;
@@ -483,6 +485,7 @@ export type ModerationLostPet = {
   approxLat: number | null;
   approxLon: number | null;
   cityName: string;
+  photo: Attachment | null;
 };
 
 export type ModerationPlace = {
@@ -599,7 +602,8 @@ export type AdminQuarantineItem = {
   id: string;
   ownerId: string;
   ownerEmail: string;
-  dogId: string;
+  dogId: string | null;
+  lostPetReportId: string | null;
   mimeType: string;
   sizeBytes: number;
   signature: string | null;
@@ -801,6 +805,12 @@ const PUBLIC_MESSAGES: Record<string, string> = {
     "Достигнут лимит push-подписок (10). Удалите лишние устройства.",
   lost_pet_report_not_found: "Объявление не найдено",
   report_not_active: "Объявление уже закрыто или срок действия истёк",
+  report_already_extended:
+    "Объявление уже продлевалось — повторное продление недоступно.",
+  report_photo_locked:
+    "Фото можно загрузить или изменить только пока объявление на модерации.",
+  report_photo_not_allowed:
+    "В объявлении с профилем собаки используется фото из её профиля.",
   post_not_found: "Публикация не найдена",
   timezone_unavailable:
     "Сначала укажите город в профиле — от него зависит часовой пояс напоминаний",
@@ -1397,6 +1407,33 @@ export const api = {
     return request<LostPetReport>(
       `/api/v1/lost-pet-reports/${reportId}/close`,
       { method: "POST" },
+      token,
+    );
+  },
+
+  extendLostPetReport(token: string, reportId: string) {
+    return request<LostPetReport>(
+      `/api/v1/lost-pet-reports/${reportId}/extend`,
+      { method: "POST" },
+      token,
+    );
+  },
+
+  uploadLostPetReportPhoto(token: string, reportId: string, file: File) {
+    return request<LostPetReport>(
+      `/api/v1/lost-pet-reports/${reportId}/photo`,
+      {
+        method: "PUT",
+        body: uploadForm(file),
+      },
+      token,
+    );
+  },
+
+  deleteLostPetReportPhoto(token: string, reportId: string) {
+    return request<void>(
+      `/api/v1/lost-pet-reports/${reportId}/photo`,
+      { method: "DELETE" },
       token,
     );
   },

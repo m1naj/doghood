@@ -1,6 +1,7 @@
 package com.doghood.moderation.api.dto;
 
 import com.doghood.lostpets.domain.LostPetReportType;
+import com.doghood.pets.api.dto.DogPhotoResponse;
 
 import java.util.UUID;
 
@@ -12,6 +13,7 @@ public record ModerationLostPetView(
         String approximateArea,
         Double approxLat,
         Double approxLon,
-        String cityName
+        String cityName,
+        DogPhotoResponse photo
 ) {
 }

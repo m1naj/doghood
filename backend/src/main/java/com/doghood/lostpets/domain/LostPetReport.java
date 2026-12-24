@@ -65,6 +65,9 @@ public class LostPetReport {
     @Column(name = "closed_at")
     private Instant closedAt;
 
+    @Column(name = "extended_at")
+    private Instant extendedAt;
+
     @Column(name = "moderated_by")
     private UUID moderatedBy;
 
@@ -171,6 +174,29 @@ public class LostPetReport {
 
     public Instant getClosedAt() {
         return closedAt;
+    }
+
+    public Instant getExtendedAt() {
+        return extendedAt;
+    }
+
+    public void photoChanged(Instant at) {
+        this.updatedAt = at;
+    }
+
+    public void extend(Instant at, int extensionDays) {
+        if (status != LostPetReportStatus.ACTIVE || !isActiveAt(at)) {
+            throw new IllegalStateException("Only an active non-expired report can be extended");
+        }
+        if (extendedAt != null) {
+            throw new IllegalStateException("A lost-pet report can be extended only once");
+        }
+        if (extensionDays < 1 || extensionDays > 365) {
+            throw new IllegalArgumentException("Extension days must be between 1 and 365");
+        }
+        this.expiresAt = this.expiresAt.plus(extensionDays, java.time.temporal.ChronoUnit.DAYS);
+        this.extendedAt = at;
+        this.updatedAt = at;
     }
 
     public Instant getModeratedAt() {

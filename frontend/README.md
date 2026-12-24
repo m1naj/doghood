@@ -119,6 +119,18 @@ dirty/saving/saved/reset/error states and localized `push_unavailable`,
 relative URLs, generic fallback) and `notificationclick` (focus/navigate an
 existing same-origin window or open one). Service-worker registration remains
 production-only; enabling push in development registers `/sw.js` on demand.
+Lost-pet improvements (P1-4): `/lost-pets` shows report photos (signed URL,
+AV/EXIF note) or linked-dog preview, a one-time «Продлить на 30 дней» action on
+active non-extended own reports (notice + `Продлено` fact, error handling),
+closing after found, and `LostPetPhotoControl` on pending reports without a
+linked dog (file input for JPEG/PNG/WebP ≤10 MB, upload/replace/delete with
+loading/error/success states, signed preview). `/lost-pets/new` offers an
+optional photo for `FOUND`/no-profile reports, uploads it right after creating
+the report, and keeps the created report with a clear fallback error if the
+photo fails scanning/upload; linked-dog reports hide the separate photo field.
+`/moderation` lost-pet cards show the signed report photo when present; `/admin`
+quarantine shows either the dog id or lost-pet report id. Localized errors:
+`report_already_extended`, `report_photo_locked`, `report_photo_not_allowed`.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community MVP is a text-only city feed with
@@ -126,8 +138,9 @@ pre-moderation; comments, reactions, groups, media and author display names are
 not implemented. Automatic SLA escalation notifications, post-report takedown
 of published content, audit export, production AV operations/signature
 monitoring, quarantine retention/release policy, human media moderation, PDF
-metadata rewriting, reports photos for found or
-no-profile dogs, and place photos/comments are not implemented. Maps use
+metadata rewriting, public dog card discovery/anti-scraping, radius-based
+lost-pet alerts (current alerts are city-local), post-publication report photo
+editing and place photos/comments are not implemented. Maps use
 configurable public OSM tiles and a Nominatim-compatible proxy; the production
 provider choice, SLA-dependent self-hosting/commercial option and Новосибирск
 coverage review remain open. Family access uses owner-managed invitations and

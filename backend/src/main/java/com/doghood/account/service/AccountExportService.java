@@ -10,6 +10,7 @@ import com.doghood.account.api.dto.AccountExportResponse.CommunityPostExport;
 import com.doghood.account.api.dto.AccountExportResponse.DogExport;
 import com.doghood.account.api.dto.AccountExportResponse.HealthEventExport;
 import com.doghood.account.api.dto.AccountExportResponse.LostPetReportExport;
+import com.doghood.account.api.dto.AccountExportResponse.LostPetReportPhotoExport;
 import com.doghood.account.api.dto.AccountExportResponse.NotificationPreferencesExport;
 import com.doghood.account.api.dto.AccountExportResponse.PlaceReviewExport;
 import com.doghood.account.api.dto.AccountExportResponse.PlaceSuggestionExport;
@@ -24,6 +25,7 @@ import com.doghood.account.repo.AccountExportRepository.CityRow;
 import com.doghood.account.repo.AccountExportRepository.CompletionRow;
 import com.doghood.account.repo.AccountExportRepository.DogRow;
 import com.doghood.account.repo.AccountExportRepository.HealthEventRow;
+import com.doghood.account.repo.AccountExportRepository.LostPetReportPhotoRow;
 import com.doghood.account.repo.AccountExportRepository.LostPetRow;
 import com.doghood.account.repo.AccountExportRepository.NotificationPreferenceRow;
 import com.doghood.account.repo.AccountExportRepository.PostRow;
@@ -93,6 +95,21 @@ public class AccountExportService {
             ));
         }
 
+        List<LostPetReportPhotoExport> lostPetPhotos = new ArrayList<>(data.lostPetReportPhotos().size());
+        for (LostPetReportPhotoRow row : data.lostPetReportPhotos()) {
+            S3StorageService.PresignedDownload download = storage.presignGet(row.storageKey(), fileLinkTtl);
+            lostPetPhotos.add(new LostPetReportPhotoExport(
+                    row.reportId(),
+                    row.mimeType(),
+                    row.sizeBytes(),
+                    row.metadataStripped(),
+                    row.createdAt(),
+                    row.antivirusCheckedAt(),
+                    download.url(),
+                    download.expiresAt()
+            ));
+        }
+
         Map<UUID, List<ReminderCompletionExport>> completionsByReminder = new HashMap<>();
         for (CompletionRow completion : data.completions()) {
             completionsByReminder.computeIfAbsent(completion.reminderId(), key -> new ArrayList<>())
@@ -118,6 +135,7 @@ public class AccountExportService {
                 data.suggestions().stream().map(this::toSuggestion).toList(),
                 data.reviews().stream().map(this::toReview).toList(),
                 data.lostPets().stream().map(this::toLostPet).toList(),
+                lostPetPhotos,
                 data.posts().stream().map(this::toPost).toList(),
                 data.appeals().stream().map(this::toAppeal).toList(),
                 data.reports().stream().map(this::toReport).toList(),
@@ -268,6 +286,7 @@ public class AccountExportService {
                 row.publishedAt(),
                 row.expiresAt(),
                 row.closedAt(),
+                row.extendedAt(),
                 row.moderatedAt(),
                 row.rejectionReason(),
                 row.rejectionComment()

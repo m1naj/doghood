@@ -16,6 +16,9 @@ import com.doghood.lostpets.api.dto.LostPetReportPageResponse;
 import com.doghood.lostpets.api.dto.LostPetReportRequest;
 import com.doghood.lostpets.api.dto.LostPetReportResponse;
 import com.doghood.lostpets.api.exception.InvalidLostPetFilterException;
+import com.doghood.lostpets.api.exception.LostPetPhotoLockedException;
+import com.doghood.lostpets.api.exception.LostPetPhotoNotAllowedException;
+import com.doghood.lostpets.api.exception.LostPetReportAlreadyExtendedException;
 import com.doghood.lostpets.api.exception.LostPetReportConflictException;
 import com.doghood.lostpets.api.exception.LostPetReportContextException;
 import com.doghood.lostpets.api.exception.LostPetReportNotActiveException;
@@ -38,6 +41,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -66,7 +70,9 @@ public class LostPetReportService {
     private final DogPhotoGateway photos;
     private final RateLimitService rateLimits;
     private final NotificationService notifications;
+    private final LostPetReportPhotoService reportPhotos;
     private final long expiryDays;
+    private final long extensionDays;
 
     public LostPetReportService(
             LostPetReportRepository reports,
@@ -76,10 +82,15 @@ public class LostPetReportService {
             DogPhotoGateway photos,
             RateLimitService rateLimits,
             NotificationService notifications,
-            @Value("${doghood.lost-pets.expiry-days:30}") long expiryDays
+            LostPetReportPhotoService reportPhotos,
+            @Value("${doghood.lost-pets.expiry-days:30}") long expiryDays,
+            @Value("${doghood.lost-pets.extension-days:30}") long extensionDays
     ) {
         if (expiryDays < 1 || expiryDays > 365) {
             throw new IllegalArgumentException("doghood.lost-pets.expiry-days must be between 1 and 365");
+        }
+        if (extensionDays < 1 || extensionDays > 365) {
+            throw new IllegalArgumentException("doghood.lost-pets.extension-days must be between 1 and 365");
         }
         this.reports = reports;
         this.profiles = profiles;
@@ -88,7 +99,9 @@ public class LostPetReportService {
         this.photos = photos;
         this.rateLimits = rateLimits;
         this.notifications = notifications;
+        this.reportPhotos = reportPhotos;
         this.expiryDays = expiryDays;
+        this.extensionDays = extensionDays;
     }
 
     @Transactional
@@ -220,6 +233,63 @@ public class LostPetReportService {
         return toResponses(List.of(report), now).get(0);
     }
 
+    /** One-time +30-day (configurable) extension of an active non-expired report. */
+    @Transactional
+    public LostPetReportResponse extend(AuthenticatedUser author, UUID reportId) {
+        LostPetReport report = reports.findForUpdate(reportId)
+                .filter(candidate -> candidate.getAuthorId().equals(author.userId()))
+                .orElseThrow(LostPetReportNotFoundException::new);
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        if (!report.isActiveAt(now)) {
+            throw new LostPetReportNotActiveException();
+        }
+        if (report.getExtendedAt() != null) {
+            throw new LostPetReportAlreadyExtendedException();
+        }
+        report.extend(now, Math.toIntExact(extensionDays));
+        reports.saveAndFlush(report);
+        return toResponses(List.of(report), now).get(0);
+    }
+
+    /**
+     * Uploads/replaces the optional photo of a pending report without a linked
+     * dog profile (FOUND reports and LOST reports without a profile dog).
+     */
+    @Transactional
+    public LostPetReportResponse uploadPhoto(
+            AuthenticatedUser author,
+            UUID reportId,
+            MultipartFile file
+    ) {
+        LostPetReport report = requireEditableOwnReportForPhoto(author, reportId);
+        reportPhotos.storePhoto(author.userId(), reportId, file);
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        report.photoChanged(now);
+        reports.saveAndFlush(report);
+        return toResponses(List.of(report), now).get(0);
+    }
+
+    @Transactional
+    public void removePhoto(AuthenticatedUser author, UUID reportId) {
+        LostPetReport report = requireEditableOwnReportForPhoto(author, reportId);
+        reportPhotos.deletePhoto(reportId);
+        report.photoChanged(Instant.now().truncatedTo(ChronoUnit.MICROS));
+        reports.saveAndFlush(report);
+    }
+
+    private LostPetReport requireEditableOwnReportForPhoto(AuthenticatedUser author, UUID reportId) {
+        LostPetReport report = reports.findForUpdate(reportId)
+                .filter(candidate -> candidate.getAuthorId().equals(author.userId()))
+                .orElseThrow(LostPetReportNotFoundException::new);
+        if (report.getDogId() != null) {
+            throw new LostPetPhotoNotAllowedException();
+        }
+        if (report.getStatus() != LostPetReportStatus.NEEDS_REVIEW) {
+            throw new LostPetPhotoLockedException();
+        }
+        return report;
+    }
+
     @Transactional(readOnly = true)
     public Map<UUID, LostPetModerationItem> getModerationItems(Collection<UUID> reportIds) {
         if (reportIds.isEmpty()) {
@@ -231,6 +301,8 @@ public class LostPetReportService {
         }
         Map<UUID, String> cityNames = cityNames(
                 found.stream().map(LostPetReport::getCityId).distinct().toList());
+        Map<UUID, DogPhotoResponse> photoByReport = reportPhotos.findPhotos(
+                found.stream().map(LostPetReport::getId).toList());
         Map<UUID, LostPetModerationItem> result = new HashMap<>();
         for (LostPetReport report : found) {
             result.put(report.getId(), new LostPetModerationItem(
@@ -243,7 +315,8 @@ public class LostPetReportService {
                     report.getApproxLat(),
                     report.getApproxLon(),
                     cityNames.getOrDefault(report.getCityId(), "Город не указан"),
-                    report.getCreatedAt()
+                    report.getCreatedAt(),
+                    photoByReport.get(report.getId())
             ));
         }
         return result;
@@ -367,6 +440,8 @@ public class LostPetReportService {
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
         Map<UUID, DogReportPreview> dogsById = dogs.findReportPreviews(dogIds);
+        Map<UUID, DogPhotoResponse> reportPhotosById = reportPhotos.findPhotos(
+                rows.stream().map(LostPetReport::getId).toList());
 
         List<LostPetReportResponse> result = new ArrayList<>(rows.size());
         for (LostPetReport report : rows) {
@@ -393,11 +468,13 @@ public class LostPetReportService {
                     report.getCityId(),
                     cityNames.getOrDefault(report.getCityId(), "Город не указан"),
                     dogPreview,
+                    reportPhotosById.get(report.getId()),
                     report.getCreatedAt(),
                     report.getUpdatedAt(),
                     report.getPublishedAt(),
                     report.getExpiresAt(),
                     report.getClosedAt(),
+                    report.getExtendedAt(),
                     report.getModeratedAt(),
                     report.getRejectionReason(),
                     report.getRejectionComment()

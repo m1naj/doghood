@@ -439,6 +439,24 @@ export default function ModerationPage() {
                             : "Координаты не указаны"}
                         </p>
                         <p className="moderation-card__text">{item.lostPet.description}</p>
+                        {item.lostPet.photo ? (
+                          <div className="moderation-lost-pet-photo">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              className="moderation-lost-pet-photo__image"
+                              src={item.lostPet.photo.downloadUrl}
+                              alt={
+                                item.lostPet.petName
+                                  ? `Фото из объявления: ${item.lostPet.petName}`
+                                  : "Фото из объявления о потеряшке"
+                              }
+                            />
+                            <p className="form-hint">
+                              Фото из объявления: проверено антивирусом, метаданные EXIF/GPS
+                              удалены. До решения видно только автору и модераторам.
+                            </p>
+                          </div>
+                        ) : null}
                         <p className="form-hint">
                           Одобрение опубликует объявление в ленте города на срок действия
                           (по умолчанию 30 дней). Отклонение скроет его. Контакты автора в

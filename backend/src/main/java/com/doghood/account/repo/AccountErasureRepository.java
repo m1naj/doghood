@@ -24,8 +24,10 @@ public class AccountErasureRepository {
         return jdbc.queryForList("""
                 SELECT storage_key FROM attachments WHERE owner_id = ?
                 UNION
+                SELECT storage_key FROM lost_pet_report_photos WHERE owner_id = ?
+                UNION
                 SELECT storage_key FROM quarantined_files WHERE owner_id = ?
-                """, String.class, userId, userId);
+                """, String.class, userId, userId, userId);
     }
 
     public void eraseOwnedContent(UUID userId, String email) {
@@ -45,6 +47,7 @@ public class AccountErasureRepository {
                       AND NOT EXISTS (SELECT 1 FROM place_reviews pr WHERE pr.place_id = p.id)
                     """, placeId);
         }
+        jdbc.update("DELETE FROM lost_pet_report_photos WHERE owner_id = ?", userId);
         jdbc.update("DELETE FROM lost_pet_reports WHERE author_id = ?", userId);
         jdbc.update("DELETE FROM community_posts WHERE author_id = ?", userId);
         jdbc.update("DELETE FROM moderation_appeals WHERE appellant_id = ?", userId);

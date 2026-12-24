@@ -151,9 +151,21 @@ public class AccountExportRepository {
             Instant publishedAt,
             Instant expiresAt,
             Instant closedAt,
+            Instant extendedAt,
             Instant moderatedAt,
             String rejectionReason,
             String rejectionComment
+    ) {
+    }
+
+    public record LostPetReportPhotoRow(
+            UUID reportId,
+            String mimeType,
+            long sizeBytes,
+            boolean metadataStripped,
+            Instant createdAt,
+            Instant antivirusCheckedAt,
+            String storageKey
     ) {
     }
 
@@ -219,6 +231,7 @@ public class AccountExportRepository {
             List<SuggestionRow> suggestions,
             List<ReviewRow> reviews,
             List<LostPetRow> lostPets,
+            List<LostPetReportPhotoRow> lostPetReportPhotos,
             List<PostRow> posts,
             List<AppealRow> appeals,
             List<ReportRow> reports,
@@ -395,7 +408,7 @@ public class AccountExportRepository {
         List<LostPetRow> lostPets = jdbc.query("""
                 SELECT l.id, l.dog_id, l.report_type, l.status, l.pet_name, l.description,
                        l.approximate_area, l.approx_lat, l.approx_lon, l.city_id, c.name AS city_name,
-                       l.created_at, l.updated_at, l.published_at, l.expires_at, l.closed_at,
+                       l.created_at, l.updated_at, l.published_at, l.expires_at, l.closed_at, l.extended_at,
                        l.moderated_at, l.rejection_reason, l.rejection_comment
                 FROM lost_pet_reports l JOIN cities c ON c.id = l.city_id
                 WHERE l.author_id = ? ORDER BY l.created_at ASC, l.id ASC
@@ -416,9 +429,26 @@ public class AccountExportRepository {
                 instant(row, "published_at"),
                 instant(row, "expires_at"),
                 instant(row, "closed_at"),
+                instant(row, "extended_at"),
                 instant(row, "moderated_at"),
                 row.getString("rejection_reason"),
                 row.getString("rejection_comment")
+        ), userId);
+
+        List<LostPetReportPhotoRow> lostPetReportPhotos = jdbc.query("""
+                SELECT p.report_id, p.mime_type, p.size_bytes, p.metadata_stripped,
+                       p.created_at, p.antivirus_checked_at, p.storage_key
+                FROM lost_pet_report_photos p
+                JOIN lost_pet_reports l ON l.id = p.report_id
+                WHERE l.author_id = ? ORDER BY p.created_at ASC, p.report_id ASC
+                """, (row, rowNum) -> new LostPetReportPhotoRow(
+                uuid(row, "report_id"),
+                row.getString("mime_type"),
+                row.getLong("size_bytes"),
+                row.getBoolean("metadata_stripped"),
+                instant(row, "created_at"),
+                instant(row, "antivirus_checked_at"),
+                row.getString("storage_key")
         ), userId);
 
         List<PostRow> posts = jdbc.query("""
@@ -496,6 +526,7 @@ public class AccountExportRepository {
                 suggestions,
                 reviews,
                 lostPets,
+                lostPetReportPhotos,
                 posts,
                 appeals,
                 reports,

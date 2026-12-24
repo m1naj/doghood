@@ -25,8 +25,11 @@ public class QuarantinedFile {
     @Column(name = "owner_id", nullable = false, updatable = false)
     private UUID ownerId;
 
-    @Column(name = "dog_id", nullable = false, updatable = false)
+    @Column(name = "dog_id", updatable = false)
     private UUID dogId;
+
+    @Column(name = "lost_pet_report_id", updatable = false)
+    private UUID lostPetReportId;
 
     @Column(name = "storage_key", nullable = false, unique = true, updatable = false)
     private String storageKey;
@@ -66,9 +69,24 @@ public class QuarantinedFile {
             String signature,
             Instant createdAt
     ) {
+        this(id, ownerId, dogId, null, storageKey, mimeType, sizeBytes, signature, createdAt);
+    }
+
+    public QuarantinedFile(
+            UUID id,
+            UUID ownerId,
+            UUID dogId,
+            UUID lostPetReportId,
+            String storageKey,
+            String mimeType,
+            long sizeBytes,
+            String signature,
+            Instant createdAt
+    ) {
         this.id = id;
         this.ownerId = ownerId;
         this.dogId = dogId;
+        this.lostPetReportId = lostPetReportId;
         this.storageKey = storageKey;
         this.mimeType = mimeType;
         this.sizeBytes = sizeBytes;
@@ -87,6 +105,10 @@ public class QuarantinedFile {
 
     public UUID getDogId() {
         return dogId;
+    }
+
+    public UUID getLostPetReportId() {
+        return lostPetReportId;
     }
 
     public String getStorageKey() {

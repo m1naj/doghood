@@ -73,10 +73,13 @@ The repository currently implements the technical baseline through slice 8,
 P0-3 file security, P0-4 account deletion/data export, P0-5 rate
 limiting/anti-spam with public read access), **P1-1 maps** (OpenStreetMap
 tiles + geocoder proxy/UI), **P1-2 family access** (invitations, roles and
-shared pet permissions) and **P1-3 notifications** (per-topic email/Web Push
+shared pet permissions), **P1-3 notifications** (per-topic email/Web Push
 preferences, VAPID push subscriptions/outbox and reminder/moderation/lost-pet/
-community notifications). Next P1 items: improved lost-pet reports, public card
-discovery/anti-scraping. Production email provider/sender domain/DNS
+community notifications) and **P1-4 improved lost-pet reports** (one-time
++30-day extension, photos for found/no-profile dogs through AV/EXIF stripping and
+quarantine, complaints, closing after found and city-local notifications). Next
+P1 item: public card discovery/anti-scraping. Production email provider/sender
+domain/DNS
 configuration, production VAPID key/contact setup and operational
 assignment of `ADMIN` accounts, automatic SLA escalation notifications (author
 moderation/appeal notifications exist in P1-3; escalation is still open),
@@ -241,6 +244,9 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | GET | `/api/v1/lost-pet-reports/mine` | yes | Caller's own reports with statuses (incl. `EXPIRED`/`CLOSED`) and rejection reason |
 | GET | `/api/v1/lost-pet-reports/{id}` | no | Public read: report detail while active, closed or expired; hidden/pending ones return 404 |
 | POST | `/api/v1/lost-pet-reports/{id}/close` | yes | Author closes an active report (resolved/owner found) |
+| POST | `/api/v1/lost-pet-reports/{id}/extend` | yes | Author extends an active non-expired report once by +30 days (`DOG_LOST_PETS_EXTENSION_DAYS`); `409 report_already_extended`/`report_not_active`, foreign/missing `404` |
+| PUT | `/api/v1/lost-pet-reports/{id}/photo` | yes | Author uploads/replaces the optional photo of a pending `FOUND`/no-profile report (JPEG/PNG/WebP ≤10 MB, ClamAV fail-closed, EXIF/GPS stripping, private signed URL; `409 report_photo_not_allowed` for linked dog, `409 report_photo_locked` after publication) |
+| DELETE | `/api/v1/lost-pet-reports/{id}/photo` | yes | Author removes the pending report photo and its private object; `204` idempotent, locked/foreign rules as above |
 | POST | `/api/v1/moderation/lost-pet-reports/{id}/approve` | moderator/admin | Publish the report as `ACTIVE` with `publishedAt`/`expiresAt` |
 | POST | `/api/v1/moderation/lost-pet-reports/{id}/reject` | moderator/admin | Reject a pending report with `{reason, comment?}` |
 | POST | `/api/v1/community/posts` | yes | Create a text post in the owner's city feed (goes to moderation) |
@@ -1180,6 +1186,47 @@ until the product auth decision is made.
   `POST /api/v1/lost-pet-reports/{id}/close` (→ `CLOSED`, `closedAt` set; foreign
   or missing reports return the same `404 lost_pet_report_not_found`; other
   states return `409 report_not_active`).
+- **One-time extension (P1-4):** `POST /api/v1/lost-pet-reports/{id}/extend`
+  (author only) adds `doghood.lost-pets.extension-days` (default 30, env
+  `DOG_LOST_PETS_EXTENSION_DAYS`, 1..365) to `expiresAt` while the report is
+  `ACTIVE` and not expired, and sets `extendedAt`. It is allowed once:
+  a second active extension returns `409 report_already_extended`; pending,
+  rejected, closed or effectively expired reports return `409 report_not_active`;
+  foreign/missing report returns the same `404 lost_pet_report_not_found`.
+  `extendedAt` is included in report responses and the JSON export; extension
+  does not re-broadcast a notification.
+- **Report photos (P1-4):** `V18__lost_pet_improvements.sql` adds
+  `lost_pet_report_photos` (one private photo per report, owner, storage key,
+  MIME, size, AV time, `metadata_stripped`, created_at) and widens
+  `quarantined_files` with nullable `dog_id` + `lost_pet_report_id` so infected
+  report uploads are quarantined without inventing a dog profile.
+  `PUT /api/v1/lost-pet-reports/{id}/photo` (multipart `file`) is author-only,
+  allowed only while the report is `NEEDS_REVIEW` and has no linked dog profile
+  (so `FOUND` reports and `LOST` reports without a profile dog can carry a
+  photo; linked-dog reports use the profile photo and return `409
+  report_photo_not_allowed`). JPEG/PNG/WebP only (≤10 MB, magic bytes, no trust
+  in filename/client MIME); `503 file_scan_unavailable` on scanner outage,
+  `422 file_infected` with private quarantine metadata (admin list shows
+  `lostPetReportId`, no storage key/URL), `400 empty_file`/`file_too_large`/
+  `unsupported_file_type`; sanitized bytes are stored privately with EXIF/GPS/
+  comments stripped and length/type validation. Replacing a pending photo stores
+  a new object and deletes the old one after commit; `DELETE .../photo` (same
+  ownership/state rules, idempotent `204`) removes metadata and object. After
+  approval the photo is locked (`409 report_photo_locked`), exposed as a
+  short-lived signed URL in public feed/detail and in the author's own list;
+  pending/rejected reports never expose it publicly. The moderation queue
+  includes the signed photo URL for moderators (`lostPet.photo`), with no author
+  identity. Photos are included in account export (`lostPetReportPhotos` with
+  signed URL, no storage key); account deletion removes metadata and S3 objects.
+- **Reports/closing/nearby notifications:** content complaints about active
+  lost-pet publications use the existing P0-2 reports flow
+  (`POST /api/v1/reports` with `targetType=LOST_PET_REPORT`) and the feed's
+  «Пожаловаться» form; closing after the dog is found remains the author-only
+  close action (and is now covered together with extension/photos). Newly
+  published reports notify active verified residents of the same city through
+  the P1-3 `LOST_PETS` email/Web Push topic (excluding the author, respecting
+  opt-out). Radius-based nearby targeting remains open because the product stores
+  only a city (not user coordinates): see open question #17.
 - **Reads:** `GET /api/v1/lost-pet-reports` returns only `ACTIVE`, non-expired
   reports from the caller's profile city, newest published first, with optional
   `type=LOST|FOUND`, `limit` (default 20, 1..50) and `offset` (0..10000); invalid
@@ -1189,17 +1236,51 @@ until the product auth decision is made.
   return `404 lost_pet_report_not_found`. Responses never include the author id
   or email.
 - **Frontend:** `/lost-pets` shows the local active feed (type filter, load more,
-  empty/loading/error states), the owner's reports with honest statuses and a
-  close action for active ones; `/lost-pets/new` has the LOST/FOUND form, own-dog
-  select for LOST, opt-in geolocation or manual approximate coordinates with
-  validation and a moderation-pending success state. `/community` is now a hub
-  linking to the board, and the home screen has a lost-pets entry. `/moderation`
-  includes lost-pet cards, `LOST_PET_REPORT` filter and approve/reject actions.
-- **Not in this slice:** email/push "local notifications" about new reports,
-  report photos for `FOUND` or no-profile dogs (only a linked own dog's photo is
-  shown), comments/chat, editing or renewing reports, generic reports/abuse
-  tooling and rate limiting. Expiry duration/renewal and notification policy
-  remain open questions (#12, #14, #17).
+  empty/loading/error states, report photo / linked dog preview, complaint
+  form), the owner's reports with honest statuses, a one-time «Продлить на 30
+  дней» action on active reports without `extendedAt` (shows `Продлено` date and
+  disables after extension), close action after found, and pending-report photo
+  controls (upload/replace/delete with file validation, AV/EXIF hints, signed
+  image preview and per-card errors). `/lost-pets/new` has the LOST/FOUND form,
+  own-dog select for LOST, optional photo upload for FOUND/no-profile reports
+  (create-then-upload with a clear fallback if photo upload fails while keeping
+  the created report), opt-in geolocation or manual approximate coordinates with
+  validation and a moderation-pending success state. `/community` links to the
+  board, and the home screen has a lost-pets entry. `/moderation` lost-pet cards
+  show the signed report photo when present; `/admin` quarantine shows either
+  the dog profile or lost-pet report id for each quarantined file.
+- **Tests/live (P1-4):** `LostPetImprovementsIntegrationTest` (3 Testcontainers
+  Postgres+MinIO tests with a stub scanner: extension once/foreign/pending/
+  expired/closed + complaint + close after found + export `extendedAt`; pending
+  found-report photo upload with EXIF strip, private signed URL, moderation
+  queue photo, PNG replacement removing old object, publication lock, linked-dog
+  409, delete, export signed link without storage key, account deletion cleanup;
+  infected photo quarantine fail-closed/outage, admin metadata list with
+  `lostPetReportId` and purge). Existing lost-pet/account/file-security/admin
+  suites remain green. Playwright `tests/lost-pets-improvements.spec.ts` (2
+  scenarios ×2: extend + pending photo upload/replace/delete; create found report
+  with photo + upload failure fallback) and full suite **94 tests**;
+  lint/typecheck/build 0. Live check (real backend + PostgreSQL V18 + MinIO +
+  ClamAV + Mailpit) passed **127 assertions** (one-time +30-day extension/
+  conflicts/export, complaint on active lost pet, close after found; clean
+  found-report photo through real ClamAV with EXIF/GPS strip + signed download,
+  moderation queue photo, PNG replace removing old object, publication lock,
+  linked-dog 409, delete, export signed link, account deletion removing metadata/
+  S3 objects; real ClamAV container stopped → `503 file_scan_unavailable` with no
+  stored row, restarted → clean upload/approval; clean logs with no PII/tokens/
+  filenames/EXIF/storage/quarantine keys; backend stopped, port 8080 free,
+  synthetic rows and rate-limit buckets cleaned). Infected report-photo
+  quarantine + admin `lostPetReportId` list/purge is verified by the integration
+  test with a stub scanner; real ClamAV in this container did not flag EICAR
+  inside JPEG bytes, so live focused on fail-closed outage + clean scan.
+- **Limits / not in this slice:** report photo upload/replace/delete is allowed
+  only while pending (editing published reports/photos is not supported); there
+  is no report edit or renewal beyond one +30-day extension; nearby alerts are
+  city-local via P1-3 because no user coordinates are stored (radius/frequency
+  remain open question #17); content reports remain post-publication complaint
+  handling (no takedown workflow beyond existing moderation); human media
+  moderation of photos is not a separate queue (automated AV/EXIF checks +
+  moderator sees the photo in the report queue).
 
 ### Community feed (chosen MVP social scenario)
 
@@ -1284,9 +1365,12 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   and opt-in dog cards (P0-5), Leaflet/OpenStreetMap map with address geocoder
   proxy and attribution (P1-1), household invitations and owner/FAMILY_ADMIN/
   MEMBER permissions for shared dogs, photos, health journal, attachments and
-  reminders (P1-2), and per-topic email/Web Push notification preferences,
+  reminders (P1-2), per-topic email/Web Push notification preferences,
   VAPID subscription management, push outbox/dispatcher and reminder/
-  moderation/lost-pet/community notifications (P1-3),
+  moderation/lost-pet/community notifications (P1-3), and improved lost-pet
+  reports: one-time +30-day extension, private AV/EXIF-stripped found/no-profile
+  report photos with quarantine + admin target metadata, complaints, closing
+  after found and city-local notifications (P1-4),
   owner profile with city/locale onboarding and later city change, searchable
   directory of Russian cities (four featured test cities), dog
   profiles CRUD (own dogs plus household-shared read/write rules), optional dog
@@ -1304,7 +1388,9 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   nearest reminders, public map/place search on `/map` and place detail on
   `/places/{id}` with published reviews (login CTA for write/report actions),
   place suggestion form on `/places/suggest`, profile city change, the public
-  lost-pet board and creation form on `/lost-pets` and `/lost-pets/new`, the
+  lost-pet board and creation form on `/lost-pets` and `/lost-pets/new` (report
+  photo/linked-dog preview, optional photo upload, +30-day extension, close
+  after found), the
   public city feed on `/community` with `/community/new` post form and report
   forms, a guest city chooser for map/city feeds, author rejection notices with
   appeal forms/statuses, the moderator queue on `/moderation` with SLA text and
@@ -1331,9 +1417,9 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   IDOR and pet-id enumeration; shared-dog insufficient role returns `403
   forbidden`.
 - Not implemented yet (ordered by the agreed priorities): **P1**
-  lost-pet extension/photos for found dogs/nearby radius alerts/reports, public
-  card discovery/anti-scraping; **P2** community comments/reactions/photos/
-  author profiles/reports, place photos/comments. Also not implemented:
+  public card discovery/anti-scraping and radius-based lost-pet alerts (current
+  nearby notifications are city-local); **P2** community comments/reactions/
+  photos/author profiles/reports, place photos/comments. Also not implemented:
   automatic SLA escalation notifications to moderators, content takedown after a
   report (publications decisions cover pending items),
   billing, audit journal export/retention policy, a grace period/legal retention

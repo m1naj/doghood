@@ -1912,10 +1912,17 @@ function QuarantinePanel({ token, onChanged }: { token: string; onChanged: () =>
                       <dt>Владелец</dt>
                       <dd>{item.ownerEmail}</dd>
                     </div>
-                    <div className="moderation-facts__row">
-                      <dt>Профиль собаки</dt>
-                      <dd>{item.dogId}</dd>
-                    </div>
+                    {item.dogId ? (
+                      <div className="moderation-facts__row">
+                        <dt>Профиль собаки</dt>
+                        <dd>{item.dogId}</dd>
+                      </div>
+                    ) : item.lostPetReportId ? (
+                      <div className="moderation-facts__row">
+                        <dt>Объявление о потеряшке</dt>
+                        <dd>{item.lostPetReportId}</dd>
+                      </div>
+                    ) : null}
                     <div className="moderation-facts__row">
                       <dt>Тип и размер</dt>
                       <dd>

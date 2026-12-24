@@ -43,6 +43,8 @@ export default function NewLostPetReportPage() {
   const [approximateArea, setApproximateArea] = useState("");
   const [approxLat, setApproxLat] = useState("");
   const [approxLon, setApproxLon] = useState("");
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
 
   const [geoState, setGeoState] = useState<GeoState>("idle");
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
@@ -52,6 +54,7 @@ export default function NewLostPetReportPage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState<LostPetReport | null>(null);
+  const [createdPhotoError, setCreatedPhotoError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!token || !canLoad) return;
@@ -164,9 +167,12 @@ export default function NewLostPetReportPage() {
     setApproxLon("");
     setGeoState("idle");
     setGeoMessage(null);
+    setPhotoFile(null);
+    if (photoInputRef.current) photoInputRef.current.value = "";
     setFormError(null);
     setSubmitError(null);
     setCreated(null);
+    setCreatedPhotoError(null);
   }
 
   function handleGeolocate(): void {
@@ -255,6 +261,11 @@ export default function NewLostPetReportPage() {
     }
 
     const linkedDogId = reportType === "LOST" && dogId ? dogId : null;
+    if (!linkedDogId && photoFile && photoFile.size > 10 * 1024 * 1024) {
+      setFormError("Фото больше 10 МБ. Выберите файл меньшего размера.");
+      setSubmitError(null);
+      return;
+    }
     const payload: LostPetReportInput = {
       reportType,
       description: trimmedDescription,
@@ -267,12 +278,27 @@ export default function NewLostPetReportPage() {
     setSubmitting(true);
     setFormError(null);
     setSubmitError(null);
+    setCreatedPhotoError(null);
     try {
       const report = await api.createLostPetReport(authToken, payload);
-      setCreated(report);
+      let finalReport = report;
+      let photoError: string | null = null;
+      if (!linkedDogId && photoFile) {
+        try {
+          finalReport = await api.uploadLostPetReportPhoto(authToken, report.id, photoFile);
+        } catch (cause) {
+          photoError = errorMessage(cause);
+        }
+      }
+      setCreated(finalReport);
+      setCreatedPhotoError(photoError);
       if (lat !== null && lon !== null) {
         setApproxLat(String(lat));
         setApproxLon(String(lon));
+      }
+      if (!photoError) {
+        setPhotoFile(null);
+        if (photoInputRef.current) photoInputRef.current.value = "";
       }
     } catch (cause) {
       setSubmitError(errorMessage(cause));
@@ -305,6 +331,17 @@ export default function NewLostPetReportPage() {
               пользователей города и будет действовать до указанной в объявлении даты
               окончания. Сейчас оно видно только вам в разделе «Мои объявления».
             </p>
+            {created.photo ? (
+              <p className="success-note" role="status">
+                Фото прикреплено: оно проверено антивирусом, а метаданные EXIF/GPS удалены.
+              </p>
+            ) : null}
+            {createdPhotoError ? (
+              <p className="form-error" role="alert">
+                Объявление создано, но фото не загрузилось: {createdPhotoError} Вы можете
+                повторить загрузку в разделе «Мои объявления», пока объявление на модерации.
+              </p>
+            ) : null}
             <div className="form-actions">
               <Link className="button button--primary" href="/lost-pets">
                 Перейти к объявлениям
@@ -403,6 +440,31 @@ export default function NewLostPetReportPage() {
                   placeholder="Например, Бим"
                   onChange={(event) => setPetName(event.target.value)}
                 />
+              </div>
+            ) : null}
+
+            {!(reportType === "LOST" && selectedDog) ? (
+              <div className="form-field">
+                <label htmlFor="lost-pet-photo">Фото (необязательно)</label>
+                <input
+                  ref={photoInputRef}
+                  id="lost-pet-photo"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  disabled={submitting}
+                  onChange={(event) => {
+                    setPhotoFile(event.target.files?.[0] ?? null);
+                    setFormError(null);
+                  }}
+                />
+                <p className="form-hint">
+                  JPEG, PNG или WebP до 10 МБ — особенно полезно для объявлений о найденной
+                  собаке. Фото проверяется антивирусом, EXIF/GPS и другие метаданные
+                  удаляются, а до одобрения объявления оно видно только вам и модератору.
+                  Можно добавить или заменить фото позже в «Моих объявлениях», пока
+                  объявление на модерации. Для объявления с профилем собаки используется
+                  фото из профиля.
+                </p>
               </div>
             ) : null}
 

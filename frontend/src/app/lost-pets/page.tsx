@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppealSection } from "@/components/AppealSection";
+import { LostPetPhotoControl } from "@/components/LostPetPhotoControl";
 import { PublicCityChooser } from "@/components/PublicCityChooser";
 import { ReportForm } from "@/components/ReportForm";
 import { Screen } from "@/components/Screen";
@@ -62,6 +63,23 @@ function ReportFacts({ report }: { report: LostPetReport }) {
             </p>
           </div>
         </div>
+      ) : report.photo ? (
+        <div className="lost-pet-dog lost-pet-dog--report-photo">
+          {/* Signed URLs are short-lived remote URLs on the storage host, so a plain
+              <img> is intentional instead of the Next.js image optimizer. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            className="lost-pet-dog__photo"
+            src={report.photo.downloadUrl}
+            alt={report.petName ? `Фото из объявления: ${report.petName}` : "Фото из объявления"}
+          />
+          <div className="lost-pet-dog__body">
+            <p className="lost-pet-dog__name">Фото из объявления</p>
+            <p className="form-hint">
+              Загружено автором, проверено антивирусом; метаданные EXIF/GPS удалены.
+            </p>
+          </div>
+        </div>
       ) : null}
 
       <p className="lost-pet-card__description">{report.description}</p>
@@ -104,6 +122,12 @@ function ReportFacts({ report }: { report: LostPetReport }) {
             <dd>{formatPlaceDate(report.closedAt)}</dd>
           </div>
         ) : null}
+        {report.extendedAt ? (
+          <div className="lost-pet-facts__row">
+            <dt>Продлено</dt>
+            <dd>{formatPlaceDate(report.extendedAt)}</dd>
+          </div>
+        ) : null}
       </dl>
       <p className="form-hint">
         Точное местоположение не публикуется и не сохраняется: координаты указаны с
@@ -140,6 +164,7 @@ export default function LostPetsPage() {
   const [mineReloadKey, setMineReloadKey] = useState(0);
 
   const [closingId, setClosingId] = useState<string | null>(null);
+  const [extendingId, setExtendingId] = useState<string | null>(null);
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [appeals, setAppeals] = useState<Appeal[]>([]);
@@ -316,6 +341,37 @@ export default function LostPetsPage() {
       setActionErrors((previous) => ({ ...previous, [reportId]: errorMessage(cause) }));
     } finally {
       setClosingId(null);
+    }
+  }
+
+  function replaceReport(updated: LostPetReport): void {
+    setMine((previous) =>
+      previous.map((item) => (item.id === updated.id ? updated : item)),
+    );
+    setFeedItems((previous) =>
+      previous.map((item) => (item.id === updated.id ? updated : item)),
+    );
+  }
+
+  async function handleExtend(reportId: string): Promise<void> {
+    if (!authToken) return;
+    setExtendingId(reportId);
+    setNotice(null);
+    setActionErrors((previous) => {
+      const next = { ...previous };
+      delete next[reportId];
+      return next;
+    });
+    try {
+      const extended = await api.extendLostPetReport(authToken, reportId);
+      replaceReport(extended);
+      setNotice(
+        `Объявление продлено на 30 дней — действует до ${formatPlaceDate(extended.expiresAt ?? extended.updatedAt)}.`,
+      );
+    } catch (cause) {
+      setActionErrors((previous) => ({ ...previous, [reportId]: errorMessage(cause) }));
+    } finally {
+      setExtendingId(null);
     }
   }
 
@@ -570,6 +626,22 @@ export default function LostPetsPage() {
                         Видно только вам, пока модератор не проверит объявление.
                       </p>
                     ) : null}
+                    {report.status === "NEEDS_REVIEW" && !report.dog && authToken ? (
+                      <LostPetPhotoControl
+                        token={authToken}
+                        report={report}
+                        onUpdated={replaceReport}
+                        onRemoved={replaceReport}
+                        onNotice={(message) => {
+                          setNotice(message);
+                          setActionErrors((previous) => {
+                            const next = { ...previous };
+                            delete next[report.id];
+                            return next;
+                          });
+                        }}
+                      />
+                    ) : null}
                     {report.status === "ACTIVE" ? (
                       <p className="form-hint">
                         Объявление опубликовано в ленте города {report.cityName}.
@@ -606,11 +678,23 @@ export default function LostPetsPage() {
 
                     {report.status === "ACTIVE" ? (
                       <div className="lost-pet-card__actions">
+                        {!report.extendedAt ? (
+                          <button
+                            type="button"
+                            className="button button--secondary"
+                            onClick={() => handleExtend(report.id)}
+                            disabled={extendingId !== null || closingId !== null}
+                          >
+                            {extendingId === report.id
+                              ? "Продлеваем…"
+                              : "Продлить на 30 дней"}
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           className="button button--secondary"
                           onClick={() => handleClose(report.id)}
-                          disabled={closingId !== null}
+                          disabled={closingId !== null || extendingId !== null}
                         >
                           {closing ? "Закрываем…" : "Закрыть объявление"}
                         </button>

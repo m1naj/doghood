@@ -184,7 +184,8 @@ public class ModerationService {
                             report.approximateArea(),
                             report.approxLat(),
                             report.approxLon(),
-                            report.cityName()
+                            report.cityName(),
+                            report.photo()
                     );
                     items.add(item(
                             ModerationTargetType.LOST_PET_REPORT,

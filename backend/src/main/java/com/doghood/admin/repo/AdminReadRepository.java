@@ -435,6 +435,7 @@ public class AdminReadRepository {
                 uuid(row, "owner_id"),
                 row.getString("owner_email"),
                 uuid(row, "dog_id"),
+                uuid(row, "lost_pet_report_id"),
                 row.getString("mime_type"),
                 row.getLong("size_bytes"),
                 row.getString("signature"),
@@ -446,7 +447,7 @@ public class AdminReadRepository {
         List<AdminQuarantineItem> items = jdbc.query(
                 "SELECT q.id, q.owner_id, "
                         + "CASE WHEN owner.deleted_at IS NULL THEN owner.email ELSE NULL END AS owner_email, "
-                        + "q.dog_id, q.mime_type, q.size_bytes, q.signature, q.status, q.created_at, q.purged_at, "
+                        + "q.dog_id, q.lost_pet_report_id, q.mime_type, q.size_bytes, q.signature, q.status, q.created_at, q.purged_at, "
                         + "CASE WHEN purger.deleted_at IS NULL THEN purger.email ELSE NULL END AS purged_by_email "
                         + from + where + " ORDER BY q.created_at ASC, q.id ASC LIMIT ? OFFSET ?",
                 mapper,

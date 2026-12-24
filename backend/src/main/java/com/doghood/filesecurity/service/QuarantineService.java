@@ -59,6 +59,34 @@ public class QuarantineService {
             String extension,
             String signature
     ) {
+        store(ownerId, dogId, null, rawBytes, mimeType, extension, signature);
+    }
+
+    /**
+     * Stores an infected report-photo upload (no dog profile is linked to FOUND
+     * reports or LOST reports without a profile). Never exposes a download URL.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void quarantineForLostPetReport(
+            UUID ownerId,
+            UUID lostPetReportId,
+            byte[] rawBytes,
+            String mimeType,
+            String extension,
+            String signature
+    ) {
+        store(ownerId, null, lostPetReportId, rawBytes, mimeType, extension, signature);
+    }
+
+    private void store(
+            UUID ownerId,
+            UUID dogId,
+            UUID lostPetReportId,
+            byte[] rawBytes,
+            String mimeType,
+            String extension,
+            String signature
+    ) {
         UUID id = UUID.randomUUID();
         String storageKey = KEY_PREFIX + id + "." + extension;
         storage.put(storageKey, rawBytes, mimeType);
@@ -67,6 +95,7 @@ public class QuarantineService {
                     id,
                     ownerId,
                     dogId,
+                    lostPetReportId,
                     storageKey,
                     mimeType,
                     rawBytes.length,

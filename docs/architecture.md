@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P1-3 notifications)
+# Architecture (ADR-0001, accepted for slice 0; updated for P1-4 lost-pet improvements)
 
 ## Shape
 
@@ -31,9 +31,11 @@ decision log is in [open-questions.md](open-questions.md). Architecture impact:
   permissions, reminder scheduler and moderation/appeal/lost-pet/community
   events; production VAPID contact/SMTP provider and automatic SLA escalation
   remain open.
-- **Lost pets (P1 evolution):** current 30-day expiry/close baseline; add
-  +30-day extension, photos for found dogs, nearby notifications, reports and
-  closing after found.
+- **Lost pets (P1 evolution):** implemented in P1-4: 30-day expiry + one-time
+  +30-day extension, private AV/EXIF-stripped photos for found/no-profile dogs
+  (moderator preview + quarantine), P0-2 complaints, author close after found and
+  city-local notifications; radius targeting remains open (no user coordinates
+  stored).
 - **Community (P2 evolution):** city text feed stays; next stage adds comments,
   reactions, photos, author profiles, blocking and reports; separate groups and
   private messages are not needed now.
@@ -55,9 +57,11 @@ implemented; all five P0 slices are complete, P1-1 maps (Leaflet + configurable
 OSM tile URL + cached/throttled Nominatim-compatible geocoder proxy), P1-2
 family access (email invitations + OWNER/FAMILY_ADMIN/MEMBER permissions on
 shared dogs) and P1-3 notifications (per-topic email/Web Push preferences,
-VAPID subscriptions/outbox, reminder/moderation/lost-pet/community events) are
-implemented, and the remaining P1/P2 items are pending (improved lost-pet
-reports and public dog card discovery remain P1).
+VAPID subscriptions/outbox, reminder/moderation/lost-pet/community events) and
+P1-4 lost-pet improvements (one-time +30-day extension, private report photos
+with AV/EXIF/quarantine, complaints, closing, city-local alerts) are implemented,
+and the remaining P1/P2 items are pending (public dog card discovery remains the
+last P1 item).
 
 ## Boundaries
 
@@ -283,13 +287,23 @@ Implemented:
 - `lostpets` — `LostPetReport` (`LOST`/`FOUND`, approximate area, optional coarse
   coordinates rounded to two decimals, optional linked own dog, statuses
   `NEEDS_REVIEW`/`ACTIVE`/`CLOSED`/`REJECTED` plus read-time `EXPIRED`;
-  `V8__lost_pet_reports.sql`). Reports belong to the author's profile city and
-  are created hidden; moderation publishes them as `ACTIVE` with
-  `publishedAt`/`expiresAt` (default 30 days, configurable 1..365 via
-  `doghood.lost-pets.expiry-days`). The feed lists only active, non-expired
-  reports of the caller's city; authors can close active reports. Responses
-  never expose the author identity or exact coordinates. Delete of a linked dog
-  sets `dog_id` to null while keeping the stored `petName` snapshot.
+  `V8__lost_pet_reports.sql`, extended by `V18__lost_pet_improvements.sql` with
+  `extended_at` and `lost_pet_report_photos`). Reports belong to the author's
+  profile city and are created hidden; moderation publishes them as `ACTIVE`
+  with `publishedAt`/`expiresAt` (default 30 days, configurable 1..365 via
+  `doghood.lost-pets.expiry-days`). The author can extend an active non-expired
+  report once by `extension-days` (default 30) and close it after found. The feed
+  lists only active, non-expired reports of the caller's city. Responses never
+  expose the author identity or exact coordinates. Delete of a linked dog sets
+  `dog_id` to null while keeping the stored `petName` snapshot.
+  `LostPetReportPhotoService` owns optional pending-report photos for reports
+  without a linked dog: JPEG/PNG/WebP signature checks, fail-closed antivirus,
+  `FileMetadataSanitizer` EXIF/GPS stripping, private S3 objects/signed URLs,
+  rollback/after-commit cleanup and quarantine on infection
+  (`quarantined_files.lost_pet_report_id`, nullable `dog_id`); photos lock after
+  approval and are returned in feed/detail/own list/moderation queue
+  (`lostPet.photo`). `AccountErasureRepository` captures and deletes their
+  storage keys; export adds `lostPetReportPhotos` and `extendedAt`.
 - `community` — chosen MVP social scenario (#3): one city-local text feed
   (`CommunityPost`, `V9__community_posts.sql`). Posts are trimmed 10–2000 chars,
   bound to the author's profile city, created `NEEDS_REVIEW` and pre-moderated
@@ -337,9 +351,11 @@ Implemented:
   `AuditLogService` for `ACCOUNT_DELETED`; it exposes no foreign-module write
   methods and is the only module that tombstones accounts.
 - `lostpets` depends on `OwnerProfileRepository` (author's city), `CityRepository`
-  (city names), `DogAccessService` (ownership check and report previews) and
-  `DogPhotoGateway` (5-minute signed photo for the explicitly linked dog); it
-  does not read dog or attachment repositories directly.
+  (city names), `DogAccessService` (ownership check and report previews),
+  `DogPhotoGateway` (5-minute signed photo for the explicitly linked dog),
+  `attachments.storage.S3StorageService`/`StorageProperties` and `filesecurity`
+  (`AntivirusScanner`, `FileMetadataSanitizer`, `QuarantineService`) for private
+  report photos; it does not read dog or attachment repositories directly.
 - `community` depends on `OwnerProfileRepository` (author's city) and
   `CityRepository` (city names); it owns posts and their moderation state and
   has no direct dependency on places, pets or attachments.
@@ -370,9 +386,10 @@ Implemented:
   photos and health attachments are distinguished by `AttachmentPurpose` so one
   purpose cannot be used in the other flow.
 
-Planned, not yet implemented (in agreed priority order): **P1**
-lost-pet extension/found-dog photos/nearby-radius alerts/reports, public dog
-card discovery and anti-scraping; **P2** community
+Planned, not yet implemented (in agreed priority order): **P1** public dog
+card discovery and anti-scraping, plus radius-based lost-pet alerts (current
+nearby notifications are city-local because no user coordinates are stored);
+**P2** community
 comments/reactions/photos/author profiles/user-level blocking/reports, place
 photos/comments, additional cities. `billing` is later only; a production SMTP
 provider/sender domain/DNS, operational ADMIN assignment, automatic SLA
@@ -409,6 +426,7 @@ extend these checks instead of adding client-side visibility rules.
 | Maps/geocoder (P1-1) | Leaflet 1.9.4 (BSD-2-Clause) + configurable OSM raster tiles; backend `NominatimGeocoder` proxy with 1 req/s throttle, bounded in-memory cache, identifying User-Agent | Interactive map + address search without tying `places` to a vendor, respecting OSM/Nominatim attribution/cache/no-autocomplete policies; provider can be switched via env |
 | Family access (P1-2) | `household_members` + hashed single-use email invitations (`V16`) + central `DogAccessService` read/write/owner roles | Owner-managed sharing without per-dog ACL tables; server-side role checks reused by pets/health/reminders/attachments/lost-pets; no client-only visibility rules |
 | Notifications (P1-3) | Per-topic `notification_preferences` + VAPID Web Push (`push_subscriptions`/`push_outbox`, JDK crypto RFC 8291/8188/8292) + transactional `email_outbox` + scheduled reminder/push dispatchers (`V17`) | Email and push independently configurable per topic; no third-party push library or vendor lock-in; fail-closed allowlist prevents SSRF; optional VAPID keys keep email working while push is disabled; transactional outbox avoids losing events |
+| Lost-pet improvements (P1-4) | `extended_at` + `lost_pet_report_photos` + report-target quarantine (`V18`) + existing `FileMetadataSanitizer`/`AntivirusScanner`/private S3/`QuarantineService` + P0-2 reports/P1-3 city notifications | One-time +30-day extension without re-moderation; photos for found/no-profile dogs reuse the same fail-closed AV/EXIF pipeline and signed URLs as dog photos; infected report uploads are quarantined without inventing dog profiles; complaints/closing/city alerts reuse existing flows; no fabricated nearby radius without user location |
 | CI | GitHub Actions | Lint/test/build on every PR |
 | City reference data | `hflabs/city` (Wikipedia city list), CC BY-SA 4.0 | Full Russian city directory with coordinates; attribution recorded in README/migration |
 
@@ -439,6 +457,10 @@ extend these checks instead of adding client-side visibility rules.
   filenames and client MIME types are never stored or returned; file bytes and
   scan signatures are never logged. Scanned-storage status and strip flag are
   recorded on each attachment; S3 bucket/put retries transient transport errors.
+  P1-4 report photos use the same pipeline and store metadata/objects in
+  `lost_pet_report_photos`; infected report uploads are quarantined via
+  `quarantined_files.lost_pet_report_id` (dog_id nullable, target-present check)
+  and shown to admins by report id only.
 - Objects are private; read access is granted only after server-side ownership
   and visibility checks, using signed URLs with a 5-minute TTL.
 - Public dog cards are opt-in; any visitor (including anonymous guests) can read
@@ -555,8 +577,14 @@ extend these checks instead of adding client-side visibility rules.
   birth date, health records and owner contacts stay private. Lost-pet reports
   are created hidden and require moderator approval; P1-3 notifies active
   verified city residents (excluding the author) about newly published reports
-  according to their `LOST_PETS` preferences. Nearby-radius alerts and report
-  management remain P1 follow-ups (open questions #12/#17).
+  according to their `LOST_PETS` preferences. P1-4 adds one-time +30-day
+  extension and optional report photos only while pending and only for reports
+  without a linked dog: files pass signature/size checks, fail-closed AV scan,
+  EXIF/GPS stripping, private storage and signed URLs; pending photos are never
+  public, infected uploads are quarantined by report target (no dog id invented),
+  and photos lock after publication. Complaints use P0-2 target
+  `LOST_PET_REPORT`; closing after found is author-only. Radius-based alerts and
+  post-publication photo editing remain open (open questions #12/#17).
 - The community feed is authenticated-only and city-local. Posts are pre-moderated
   before appearing in the city feed; pending and rejected posts are visible only
   to their author's own list. Post responses and moderation queue items expose no

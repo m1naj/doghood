@@ -2394,3 +2394,36 @@ a {
     width: 100%;
   }
 }
+
+/* P1-4: lost-pet extension, report photos and moderation/quarantine display */
+
+.lost-pet-photo-control {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.lost-pet-photo-control .form-actions {
+  margin-top: 0;
+}
+
+.lost-pet-dog--report-photo .lost-pet-dog__photo {
+  width: 96px;
+  height: 96px;
+}
+
+.moderation-lost-pet-photo {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.moderation-lost-pet-photo__image {
+  max-width: 100%;
+  max-height: 240px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  object-fit: contain;
+  background: var(--color-bg);
+}
