@@ -1,5 +1,6 @@
 package com.doghood.notifications.service;
 
+import com.doghood.blocks.service.BlockVisibilityService;
 import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.community.domain.CommunityPost;
 import com.doghood.identity.domain.AppUser;
@@ -42,6 +43,7 @@ public class NotificationService {
     private final AppUserRepository users;
     private final OwnerProfileRepository profiles;
     private final CityRepository cities;
+    private final BlockVisibilityService blockVisibility;
     private final String frontendBaseUrl;
     private final long appealWindowDays;
 
@@ -50,6 +52,7 @@ public class NotificationService {
             AppUserRepository users,
             OwnerProfileRepository profiles,
             CityRepository cities,
+            BlockVisibilityService blockVisibility,
             @Value("${doghood.notifications.frontend-base-url:http://localhost:3000}") String frontendBaseUrl,
             @Value("${doghood.moderation.appeal-window-days:14}") long appealWindowDays
     ) {
@@ -75,6 +78,7 @@ public class NotificationService {
         this.users = users;
         this.profiles = profiles;
         this.cities = cities;
+        this.blockVisibility = blockVisibility;
         this.frontendBaseUrl = base;
         this.appealWindowDays = appealWindowDays;
     }
@@ -227,7 +231,7 @@ public class NotificationService {
         if (city == null) {
             return;
         }
-        List<AppUser> recipients = cityResidents(city.getId(), report.getAuthorId());
+        List<AppUser> recipients = cityResidents(city.getId(), report.getAuthorId(), Set.of());
         if (recipients.isEmpty()) {
             return;
         }
@@ -270,7 +274,8 @@ public class NotificationService {
         if (city == null) {
             return;
         }
-        List<AppUser> recipients = cityResidents(city.getId(), post.getAuthorId());
+        Set<UUID> hiddenByBlock = blockVisibility.hiddenAuthorIds(post.getAuthorId());
+        List<AppUser> recipients = cityResidents(city.getId(), post.getAuthorId(), hiddenByBlock);
         if (recipients.isEmpty()) {
             return;
         }
@@ -304,7 +309,7 @@ public class NotificationService {
                 .orElse(null);
     }
 
-    private List<AppUser> cityResidents(UUID cityId, UUID excludeUserId) {
+    private List<AppUser> cityResidents(UUID cityId, UUID excludeUserId, Set<UUID> excludedUserIds) {
         List<UUID> ids = profiles.findOnboardedUserIdsByCityId(cityId);
         if (ids.isEmpty()) {
             return List.of();
@@ -313,6 +318,9 @@ public class NotificationService {
         List<AppUser> result = new ArrayList<>();
         for (AppUser user : users.findAllById(wanted)) {
             if (excludeUserId != null && excludeUserId.equals(user.getId())) {
+                continue;
+            }
+            if (excludedUserIds != null && excludedUserIds.contains(user.getId())) {
                 continue;
             }
             if (!user.isDeleted() && user.isEnabled() && user.isEmailVerified()) {

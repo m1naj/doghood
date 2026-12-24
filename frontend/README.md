@@ -142,11 +142,24 @@ directory visibility and links to the catalog, and `/admin` shows
 «Публичная карточка собаки» in the shared reports queue. Localized errors
 include `invalid_filter` and `rate_limited`; Playwright covers the directory,
 429 retry/load-more, reporting and admin safe preview.
+User-level blocking (P2-1): `/community` post cards for authenticated non-own
+posts show «Заблокировать автора» next to «Пожаловаться» with inline
+confirm/cancel, pending and inline error states; success shows a notice and
+reloads the feed from the server (the blocked author's posts disappear and the
+same applies in reverse). `/blocks` (linked from `/profile` as «Открыть
+блокировки») lists own blocked authors with source label/date and unblock with
+per-row error/success, loading/error/retry, empty and guest login states.
+Localized errors: `block_target_not_found`, `block_own_content`,
+`block_already_exists`, `block_not_found`. Playwright `tests/blocks.spec.ts`
+covers the inline flow and the blocks page; blocking applies only to the
+community feed.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
-never stored exactly). The community MVP is a text-only city feed with
-pre-moderation; comments, reactions, groups, media and author display names are
-not implemented. Automatic SLA escalation notifications, post-report takedown
+never stored exactly). The community is a text-only city feed with
+pre-moderation and P2-1 user-level blocking inside the feed; comments,
+reactions, groups, media, author display names, cross-section blocking (lost
+pets/reviews/public cards), admin block visibility and guest-visible blocking
+are not implemented. Automatic SLA escalation notifications, post-report takedown
 of published content, audit export, production AV operations/signature
 monitoring, quarantine retention/release policy, human media moderation, PDF
 metadata rewriting, ranked/fuzzy public card search, CAPTCHA/WAF anti-scraping

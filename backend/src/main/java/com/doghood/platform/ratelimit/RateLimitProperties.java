@@ -28,6 +28,7 @@ public record RateLimitProperties(
         Rule placeSuggestionUser,
         Rule reviewUser,
         Rule reportUser,
+        Rule blockUser,
         Rule appealUser,
         Rule uploadUser,
         Rule householdInviteUser,
@@ -56,6 +57,7 @@ public record RateLimitProperties(
         placeSuggestionUser = require(placeSuggestionUser, "place-suggestion-user");
         reviewUser = require(reviewUser, "review-user");
         reportUser = require(reportUser, "report-user");
+        blockUser = require(blockUser, "block-user");
         appealUser = require(appealUser, "appeal-user");
         uploadUser = require(uploadUser, "upload-user");
         householdInviteUser = require(householdInviteUser, "household-invite-user");
@@ -79,6 +81,7 @@ public record RateLimitProperties(
             case PLACE_SUGGESTION_USER -> placeSuggestionUser;
             case REVIEW_USER -> reviewUser;
             case REPORT_USER -> reportUser;
+            case BLOCK_USER -> blockUser;
             case APPEAL_USER -> appealUser;
             case UPLOAD_USER -> uploadUser;
             case HOUSEHOLD_INVITE_USER -> householdInviteUser;

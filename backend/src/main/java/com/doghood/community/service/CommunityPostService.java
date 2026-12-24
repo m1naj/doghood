@@ -1,9 +1,11 @@
 package com.doghood.community.service;
 
+import com.doghood.blocks.service.BlockVisibilityService;
 import com.doghood.common.api.CityRequiredException;
 import com.doghood.common.moderation.AppealTargetInfo;
 import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.common.moderation.ReportTargetInfo;
+import com.doghood.common.safety.BlockTargetInfo;
 import com.doghood.common.security.AuthenticatedUser;
 import com.doghood.moderation.domain.ModerationTargetType;
 import com.doghood.notifications.service.NotificationService;
@@ -37,6 +39,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -45,25 +48,30 @@ public class CommunityPostService {
     public static final int DEFAULT_LIMIT = 20;
     public static final int MAX_LIMIT = 50;
     private static final int MAX_OFFSET = 10_000;
+    private static final List<UUID> NO_HIDDEN_AUTHORS =
+            List.of(UUID.fromString("00000000-0000-0000-0000-000000000001"));
 
     private final CommunityPostRepository posts;
     private final OwnerProfileRepository profiles;
     private final CityRepository cities;
     private final RateLimitService rateLimits;
     private final NotificationService notifications;
+    private final BlockVisibilityService blockVisibility;
 
     public CommunityPostService(
             CommunityPostRepository posts,
             OwnerProfileRepository profiles,
             CityRepository cities,
             RateLimitService rateLimits,
-            NotificationService notifications
+            NotificationService notifications,
+            BlockVisibilityService blockVisibility
     ) {
         this.posts = posts;
         this.profiles = profiles;
         this.cities = cities;
         this.rateLimits = rateLimits;
         this.notifications = notifications;
+        this.blockVisibility = blockVisibility;
     }
 
     @Transactional
@@ -107,9 +115,14 @@ public class CommunityPostService {
                 offset + limit,
                 Sort.by(Sort.Order.desc("publishedAt"), Sort.Order.desc("id"))
         );
-        List<CommunityPost> rows = posts.findByCityIdAndStatus(
-                city.getId(), CommunityPostStatus.PUBLISHED, window);
-        long total = posts.countByCityIdAndStatus(city.getId(), CommunityPostStatus.PUBLISHED);
+        Set<UUID> hidden = viewer == null
+                ? Set.of()
+                : blockVisibility.hiddenAuthorIds(viewer.userId());
+        List<UUID> excludedAuthors = hidden.isEmpty() ? NO_HIDDEN_AUTHORS : new ArrayList<>(hidden);
+        List<CommunityPost> rows = posts.findVisibleFeed(
+                city.getId(), CommunityPostStatus.PUBLISHED, excludedAuthors, window);
+        long total = posts.countVisibleFeed(
+                city.getId(), CommunityPostStatus.PUBLISHED, excludedAuthors);
         List<CommunityPost> page = rows.stream().skip(offset).limit(limit).toList();
         return new CommunityPostPageResponse(
                 toResponses(page, Map.of(city.getId(), city.getName())),
@@ -239,6 +252,16 @@ public class CommunityPostService {
     public java.util.Optional<ReportTargetInfo> getReportTarget(UUID postId) {
         return posts.findById(postId)
                 .map(post -> new ReportTargetInfo(
+                        post.getId(),
+                        post.getAuthorId(),
+                        post.getStatus() == CommunityPostStatus.PUBLISHED
+                ));
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<BlockTargetInfo> getBlockTarget(UUID postId) {
+        return posts.findById(postId)
+                .map(post -> new BlockTargetInfo(
                         post.getId(),
                         post.getAuthorId(),
                         post.getStatus() == CommunityPostStatus.PUBLISHED

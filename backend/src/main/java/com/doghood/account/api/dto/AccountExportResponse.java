@@ -27,6 +27,7 @@ public record AccountExportResponse(
         List<CommunityPostExport> communityPosts,
         List<AppealExport> appeals,
         List<SubmittedReportExport> reportsSubmitted,
+        List<BlockedAuthorExport> blockedAuthors,
         NotificationPreferencesExport notificationPreferences
 ) {
 
@@ -231,6 +232,16 @@ public record AccountExportResponse(
             Instant createdAt,
             Instant resolvedAt,
             String resolutionNote
+    ) {
+    }
+
+    /**
+     * Own block record without the blocked user's id/email or the source post id.
+     */
+    public record BlockedAuthorExport(
+            UUID id,
+            String targetType,
+            Instant createdAt
     ) {
     }
 }

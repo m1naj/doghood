@@ -70,6 +70,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "doghood.rate-limit.review-user.window=PT1H",
         "doghood.rate-limit.report-user.limit=1",
         "doghood.rate-limit.report-user.window=PT1H",
+        "doghood.rate-limit.block-user.limit=1",
+        "doghood.rate-limit.block-user.window=PT1H",
         "doghood.rate-limit.appeal-user.limit=1",
         "doghood.rate-limit.appeal-user.window=PT1H",
         "doghood.rate-limit.upload-user.limit=1",
@@ -416,6 +418,43 @@ class RateLimitIntegrationTest {
         expectRateLimited(postJson("/api/v1/household/invitations",
                 Map.of("email", uniqueEmail("invitee-3"), "role", "MEMBER"),
                 owner.token(), null), 2, 3600);
+    }
+
+    @Test
+    void userBlocksAreRateLimitedPerBlocker() throws Exception {
+        String cityId = jdbcTemplate.queryForObject(
+                "SELECT id::text FROM cities ORDER BY featured_order ASC NULLS LAST, name ASC, id ASC LIMIT 1",
+                String.class);
+        VerifiedUser blocker = registerVerified(uniqueEmail("blocker"));
+        VerifiedUser author1 = registerVerified(uniqueEmail("blocked-author1"));
+        VerifiedUser author2 = registerVerified(uniqueEmail("blocked-author2"));
+        VerifiedUser moderator = registerVerified(uniqueEmail("block-moderator"));
+        jdbcTemplate.update("UPDATE app_users SET role = 'MODERATOR' WHERE id = ?",
+                UUID.fromString(moderator.id()));
+        onboard(blocker.token(), cityId);
+        onboard(author1.token(), cityId);
+        onboard(author2.token(), cityId);
+        String post1 = readJson(postJson("/api/v1/community/posts",
+                Map.of("body", "Пост первого автора для проверки блокировок."),
+                author1.token(), null)).get("id").asText();
+        String post2 = readJson(postJson("/api/v1/community/posts",
+                Map.of("body", "Пост второго автора для проверки блокировок."),
+                author2.token(), null)).get("id").asText();
+        assertThat(postJson("/api/v1/moderation/community-posts/" + post1 + "/approve",
+                null, moderator.token(), null).getResponse().getStatus()).isEqualTo(200);
+        assertThat(postJson("/api/v1/moderation/community-posts/" + post2 + "/approve",
+                null, moderator.token(), null).getResponse().getStatus()).isEqualTo(200);
+
+        MvcResult first = postJson("/api/v1/blocks",
+                Map.of("targetType", "COMMUNITY_POST", "targetId", post1),
+                blocker.token(), null);
+        assertThat(first.getResponse().getStatus()).isEqualTo(201);
+        expectRateLimited(postJson("/api/v1/blocks",
+                Map.of("targetType", "COMMUNITY_POST", "targetId", post2),
+                blocker.token(), null), 1, 3600);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM user_blocks WHERE blocker_id = ?",
+                Long.class, UUID.fromString(blocker.id()))).isEqualTo(1L);
     }
 
     @Test

@@ -221,6 +221,13 @@ public class AccountExportRepository {
     ) {
     }
 
+    public record BlockRow(
+            UUID id,
+            String targetType,
+            Instant createdAt
+    ) {
+    }
+
     public record ExportData(
             AccountRow account,
             List<DogRow> dogs,
@@ -235,6 +242,7 @@ public class AccountExportRepository {
             List<PostRow> posts,
             List<AppealRow> appeals,
             List<ReportRow> reports,
+            List<BlockRow> blocks,
             NotificationPreferenceRow notificationPreferences
     ) {
     }
@@ -501,6 +509,15 @@ public class AccountExportRepository {
                 row.getString("resolution_note")
         ), userId);
 
+        List<BlockRow> blocks = jdbc.query("""
+                SELECT id, target_type, created_at
+                FROM user_blocks WHERE blocker_id = ? ORDER BY created_at ASC, id ASC
+                """, (row, rowNum) -> new BlockRow(
+                uuid(row, "id"),
+                row.getString("target_type"),
+                instant(row, "created_at")
+        ), userId);
+
         NotificationPreferenceRow notificationPreferences = jdbc.query("""
                 SELECT reminders_email, reminders_push, lost_pets_email, lost_pets_push,
                        moderation_email, moderation_push, community_email, community_push
@@ -530,6 +547,7 @@ public class AccountExportRepository {
                 posts,
                 appeals,
                 reports,
+                blocks,
                 notificationPreferences
         );
     }

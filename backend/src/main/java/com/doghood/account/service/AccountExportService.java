@@ -4,6 +4,7 @@ import com.doghood.account.api.dto.AccountExportResponse;
 import com.doghood.account.api.dto.AccountExportResponse.AccountInfo;
 import com.doghood.account.api.dto.AccountExportResponse.AppealExport;
 import com.doghood.account.api.dto.AccountExportResponse.AttachmentExport;
+import com.doghood.account.api.dto.AccountExportResponse.BlockedAuthorExport;
 import com.doghood.account.api.dto.AccountExportResponse.ChannelPreference;
 import com.doghood.account.api.dto.AccountExportResponse.CityInfo;
 import com.doghood.account.api.dto.AccountExportResponse.CommunityPostExport;
@@ -21,6 +22,7 @@ import com.doghood.account.repo.AccountExportRepository;
 import com.doghood.account.repo.AccountExportRepository.AccountRow;
 import com.doghood.account.repo.AccountExportRepository.AppealRow;
 import com.doghood.account.repo.AccountExportRepository.AttachmentRow;
+import com.doghood.account.repo.AccountExportRepository.BlockRow;
 import com.doghood.account.repo.AccountExportRepository.CityRow;
 import com.doghood.account.repo.AccountExportRepository.CompletionRow;
 import com.doghood.account.repo.AccountExportRepository.DogRow;
@@ -139,6 +141,7 @@ public class AccountExportService {
                 data.posts().stream().map(this::toPost).toList(),
                 data.appeals().stream().map(this::toAppeal).toList(),
                 data.reports().stream().map(this::toReport).toList(),
+                data.blocks().stream().map(this::toBlock).toList(),
                 toNotificationPreferences(data.notificationPreferences())
         );
     }
@@ -334,5 +337,9 @@ public class AccountExportService {
                 row.resolvedAt(),
                 row.resolutionNote()
         );
+    }
+
+    private BlockedAuthorExport toBlock(BlockRow row) {
+        return new BlockedAuthorExport(row.id(), row.targetType(), row.createdAt());
     }
 }

@@ -15,13 +15,30 @@ import java.util.UUID;
 
 public interface CommunityPostRepository extends JpaRepository<CommunityPost, UUID> {
 
-    List<CommunityPost> findByCityIdAndStatus(
-            UUID cityId,
-            CommunityPostStatus status,
+    @Query("""
+            select post from CommunityPost post
+            where post.cityId = :cityId
+              and post.status = :status
+              and post.authorId not in :excludedAuthorIds
+            """)
+    List<CommunityPost> findVisibleFeed(
+            @Param("cityId") UUID cityId,
+            @Param("status") CommunityPostStatus status,
+            @Param("excludedAuthorIds") List<UUID> excludedAuthorIds,
             Pageable pageable
     );
 
-    long countByCityIdAndStatus(UUID cityId, CommunityPostStatus status);
+    @Query("""
+            select count(post) from CommunityPost post
+            where post.cityId = :cityId
+              and post.status = :status
+              and post.authorId not in :excludedAuthorIds
+            """)
+    long countVisibleFeed(
+            @Param("cityId") UUID cityId,
+            @Param("status") CommunityPostStatus status,
+            @Param("excludedAuthorIds") List<UUID> excludedAuthorIds
+    );
 
     List<CommunityPost> findAllByAuthorIdOrderByCreatedAtDescIdDesc(UUID authorId);
 

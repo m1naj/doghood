@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppealSection } from "@/components/AppealSection";
+import { BlockAuthorAction } from "@/components/BlockAuthorAction";
 import { ReportForm } from "@/components/ReportForm";
 import { PublicCityChooser } from "@/components/PublicCityChooser";
 import { Screen } from "@/components/Screen";
@@ -164,6 +165,11 @@ export default function CommunityPage() {
     setMineStatus("loading");
     setMineError(null);
     setMineReloadKey((key) => key + 1);
+  }
+
+  function handleAuthorBlocked(message: string): void {
+    setNotice(message);
+    retryFeed();
   }
 
   async function handleLoadMore(): Promise<void> {
@@ -355,6 +361,11 @@ export default function CommunityPage() {
                           token={authToken}
                           targetType="COMMUNITY_POST"
                           targetId={post.id}
+                        />
+                        <BlockAuthorAction
+                          token={authToken}
+                          postId={post.id}
+                          onBlocked={handleAuthorBlocked}
                         />
                       </div>
                     ) : null}

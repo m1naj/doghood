@@ -420,6 +420,19 @@ export type CommunityPostInput = {
   body: string;
 };
 
+export type BlockTargetType = "COMMUNITY_POST";
+
+export type BlockedAuthor = {
+  id: string;
+  targetType: BlockTargetType;
+  createdAt: string;
+};
+
+export type BlockInput = {
+  targetType: BlockTargetType;
+  targetId: string;
+};
+
 export type ModerationCommunityPost = {
   postId: string;
   body: string;
@@ -823,6 +836,11 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   report_photo_not_allowed:
     "В объявлении с профилем собаки используется фото из её профиля.",
   post_not_found: "Публикация не найдена",
+  block_target_not_found:
+    "Публикация для блокировки не найдена или ещё не опубликована.",
+  block_own_content: "Нельзя заблокировать самого себя.",
+  block_already_exists: "Вы уже заблокировали этого автора.",
+  block_not_found: "Блокировка не найдена или уже снята.",
   timezone_unavailable:
     "Сначала укажите город в профиле — от него зависит часовой пояс напоминаний",
   unsupported_media_type: "Неподдерживаемый формат запроса",
@@ -1520,6 +1538,25 @@ export const api = {
 
   deleteCommunityPost(token: string, postId: string) {
     return request<void>(`/api/v1/community/posts/${postId}`, { method: "DELETE" }, token);
+  },
+
+  createBlock(token: string, input: BlockInput) {
+    return request<BlockedAuthor>(
+      "/api/v1/blocks",
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+      token,
+    );
+  },
+
+  getBlocks(token: string) {
+    return request<BlockedAuthor[]>("/api/v1/blocks", { method: "GET" }, token);
+  },
+
+  deleteBlock(token: string, blockId: string) {
+    return request<void>(`/api/v1/blocks/${blockId}`, { method: "DELETE" }, token);
   },
 
   createReport(token: string, input: ReportInput) {

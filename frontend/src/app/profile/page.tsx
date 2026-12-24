@@ -303,8 +303,9 @@ export default function ProfilePage() {
             </h2>
             <p className="form-hint">
               Скачайте копию своих данных в формате JSON: профиль, собаки, вложения,
-              медкарта, напоминания, публикации, отзывы, жалобы и апелляции. Пароли,
-              сессии и данные других пользователей в файл не попадают.
+              медкарта, напоминания, публикации, отзывы, жалобы, апелляции и
+              блокировки. Пароли, сессии и данные других пользователей в файл не
+              попадают.
             </p>
           </div>
           <div className="form-actions">
@@ -360,6 +361,21 @@ export default function ProfilePage() {
           </Link>
         </section>
 
+        <section className="card profile-moderation-entry" aria-labelledby="profile-blocks-title">
+          <div>
+            <h2 className="section-title" id="profile-blocks-title">
+              Заблокированные авторы
+            </h2>
+            <p className="form-hint">
+              Управляйте авторами, чьи публикации скрыты из вашей ленты сообщества.
+              Блокировка действует взаимно и только в сообществе.
+            </p>
+          </div>
+          <Link className="button button--secondary" href="/blocks">
+            Открыть блокировки
+          </Link>
+        </section>
+
         {canModerate ? (
           <section className="card profile-moderation-entry" aria-labelledby="profile-moderation-title">
             <div>
@@ -400,8 +416,8 @@ export default function ProfilePage() {
             </h2>
             <p className="form-hint">
               Действие необратимо. Профиль, собаки, фото и медкарта, напоминания,
-              публикации, отзывы, жалобы и апелляции удаляются сразу. Исходный email
-              освобождается, войти в старый аккаунт больше нельзя.
+              публикации, отзывы, жалобы, апелляции и блокировки удаляются сразу.
+              Исходный email освобождается, войти в старый аккаунт больше нельзя.
             </p>
           </div>
           {deleteOpen ? (

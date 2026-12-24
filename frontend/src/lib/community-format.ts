@@ -1,4 +1,4 @@
-import type { CommunityPostStatus } from "@/lib/api";
+import type { BlockTargetType, CommunityPostStatus } from "@/lib/api";
 
 export const COMMUNITY_POST_STATUS_LABELS: Record<CommunityPostStatus, string> = {
   NEEDS_REVIEW: "На модерации",
@@ -8,6 +8,14 @@ export const COMMUNITY_POST_STATUS_LABELS: Record<CommunityPostStatus, string> =
 
 /** Neutral public author label: owner profiles have no display name yet. */
 export const COMMUNITY_AUTHOR_LABEL = "Пользователь Doghood";
+
+export const BLOCK_TARGET_LABELS: Record<BlockTargetType, string> = {
+  COMMUNITY_POST: "Автор публикации в сообществе",
+};
+
+export function blockTargetLabel(type: string): string {
+  return BLOCK_TARGET_LABELS[type as BlockTargetType] ?? type;
+}
 
 export function communityPostStatusLabel(status: CommunityPostStatus): string {
   return COMMUNITY_POST_STATUS_LABELS[status] ?? status;

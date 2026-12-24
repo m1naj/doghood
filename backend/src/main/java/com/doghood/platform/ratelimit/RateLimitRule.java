@@ -16,6 +16,7 @@ public enum RateLimitRule {
     PLACE_SUGGESTION_USER("place-suggestion-user"),
     REVIEW_USER("review-user"),
     REPORT_USER("report-user"),
+    BLOCK_USER("block-user"),
     APPEAL_USER("appeal-user"),
     UPLOAD_USER("upload-user"),
     HOUSEHOLD_INVITE_USER("household-invite-user"),

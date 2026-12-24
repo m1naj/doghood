@@ -691,6 +691,47 @@ class NotificationsIntegrationTest {
         assertThat(freshPrefs.get("community").get("push").asBoolean()).isFalse();
     }
 
+    @Test
+    @Order(6)
+    void communityNotificationsSkipBlockedAuthorsInBothDirections() throws Exception {
+        Account author = register("block-note-author");
+        Account blocked = register("block-note-blocked");
+        Account fan = register("block-note-fan");
+        Account moderator = register("block-note-moderator");
+        onboard(author, MOSCOW_CITY_ID);
+        onboard(blocked, MOSCOW_CITY_ID);
+        onboard(fan, MOSCOW_CITY_ID);
+        jdbcTemplate.update("UPDATE app_users SET role = 'MODERATOR' WHERE id = ?", UUID.fromString(moderator.id()));
+        updatePreferences(author, true, true, true, true, true, true, true, true);
+        updatePreferences(blocked, true, true, true, true, true, true, true, true);
+        updatePreferences(fan, true, true, true, true, true, true, true, true);
+
+        String blockedPost = createCommunityPost(blocked, "Пост заблокированного автора до блокировки.");
+        assertThat(postJson("/api/v1/moderation/community-posts/" + blockedPost + "/approve", null, moderator.bearer())
+                .getResponse().getStatus()).isEqualTo(200);
+        assertThat(emailCount(author.email(), "Новое в сообществе — Москва", null)).isEqualTo(1);
+        assertThat(emailCount(fan.email(), "Новое в сообществе — Москва", null)).isEqualTo(1);
+        assertThat(emailCount(blocked.email(), "Новое в сообществе — Москва", null)).isZero();
+
+        MvcResult block = postJson("/api/v1/blocks",
+                Map.of("targetType", "COMMUNITY_POST", "targetId", blockedPost), author.bearer());
+        assertThat(block.getResponse().getStatus()).isEqualTo(201);
+
+        // Author's new post is not pushed/emailed to the blocked user.
+        String authorPost = createCommunityPost(author, "Пост автора после блокировки одного из соседей.");
+        assertThat(postJson("/api/v1/moderation/community-posts/" + authorPost + "/approve", null, moderator.bearer())
+                .getResponse().getStatus()).isEqualTo(200);
+        assertThat(emailCount(blocked.email(), "Новое в сообществе — Москва", null)).isZero();
+        assertThat(emailCount(fan.email(), "Новое в сообществе — Москва", null)).isEqualTo(2);
+
+        // Mutual: the blocker also does not receive notifications about the blocked author's new post.
+        String blockedPost2 = createCommunityPost(blocked, "Второй пост заблокированного автора после блокировки.");
+        assertThat(postJson("/api/v1/moderation/community-posts/" + blockedPost2 + "/approve", null, moderator.bearer())
+                .getResponse().getStatus()).isEqualTo(200);
+        assertThat(emailCount(author.email(), "Новое в сообществе — Москва", null)).isEqualTo(1);
+        assertThat(emailCount(fan.email(), "Новое в сообществе — Москва", null)).isEqualTo(3);
+    }
+
     // --- helpers ---
 
     private Account register(String prefix) throws Exception {
