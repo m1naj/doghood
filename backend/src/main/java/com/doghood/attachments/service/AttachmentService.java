@@ -22,6 +22,8 @@ import com.doghood.pets.api.dto.DogPhotoResponse;
 import com.doghood.pets.service.DogAccessService;
 import com.doghood.pets.service.DogDeletingEvent;
 import com.doghood.pets.service.DogPhotoGateway;
+import com.doghood.platform.ratelimit.RateLimitRule;
+import com.doghood.platform.ratelimit.RateLimitService;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,6 +55,7 @@ public class AttachmentService implements DogPhotoGateway {
     private final FileMetadataSanitizer metadataSanitizer;
     private final QuarantineService quarantine;
     private final FileSecurityProperties fileSecurity;
+    private final RateLimitService rateLimits;
     private final long maxFileSizeBytes;
 
     public AttachmentService(
@@ -63,7 +66,8 @@ public class AttachmentService implements DogPhotoGateway {
             AntivirusScanner antivirusScanner,
             FileMetadataSanitizer metadataSanitizer,
             QuarantineService quarantine,
-            FileSecurityProperties fileSecurity
+            FileSecurityProperties fileSecurity,
+            RateLimitService rateLimits
     ) {
         this.attachments = attachments;
         this.dogs = dogs;
@@ -72,6 +76,7 @@ public class AttachmentService implements DogPhotoGateway {
         this.metadataSanitizer = metadataSanitizer;
         this.quarantine = quarantine;
         this.fileSecurity = fileSecurity;
+        this.rateLimits = rateLimits;
         this.maxFileSizeBytes = properties.maxFileSize().toBytes();
     }
 
@@ -117,6 +122,7 @@ public class AttachmentService implements DogPhotoGateway {
             AttachmentPurpose purpose,
             MultipartFile file
     ) {
+        rateLimits.enforce(RateLimitRule.UPLOAD_USER, "user", owner.userId().toString());
         dogs.requireOwnedDog(owner, dogId);
 
         if (file == null || file.isEmpty()) {

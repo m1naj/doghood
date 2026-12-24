@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P0-4)
+# Architecture (ADR-0001, accepted for slice 0; updated for P0-5)
 
 ## Shape
 
@@ -44,9 +44,11 @@ discovery; **P2** community comments/reactions/photos/author profiles/blocking/
 reports, place photos/comments, more cities. P0-1 (email confirmation + email
 outbox), P0-2 (moderation SLA/reasons/appeals, reports, account blocks and
 the admin panel with audit journal), P0-3 (pre-storage ClamAV scanning,
-EXIF/GPS metadata stripping and private quarantine) and P0-4 (irreversible
+EXIF/GPS metadata stripping and private quarantine), P0-4 (irreversible
 account deletion with anonymized tombstones and JSON data export with temporary
-attachment links) are implemented; P0-5 and later items remain pending.
+attachment links) and P0-5 (PostgreSQL-backed fixed-window rate limiting with
+hashed identifiers and public read access to published/opt-in content) are
+implemented; all five P0 slices are complete and P1/P2 items remain pending.
 
 ## Boundaries
 
@@ -175,10 +177,27 @@ Implemented:
   and records `ACCOUNT_DELETED` via `AuditLogService`; private S3 objects are
   deleted after commit through `S3StorageService.deleteQuietly` (transient
   retries, no PII logs).
+- `platform.ratelimit` — P0-5 abuse protection. `RateLimitService` uses
+  `V15__rate_limiting.sql` (`rate_limit_buckets`) with an atomic PostgreSQL
+  fixed-window upsert; identifiers are stored only as
+  `rule:scope:HMAC-SHA256(pepper, value)` (no raw IP/email/user id), attempts
+  are counted in `REQUIRES_NEW` transactions so business rollbacks do not erase
+  them, and limit breaches throw `RateLimitedException` (429 + `Retry-After`,
+  `X-RateLimit-*`). `AuthController` enforces register/login/resend/verify
+  rules; content services enforce per-user publication/report/appeal/upload
+  rules before validation; `PublicReadRateLimitInterceptor` enforces
+  `public-read` on the public GET allowlist per anonymous socket IP or
+  authenticated user. `SecurityConfig` explicitly permits only those public
+  GET routes (with private matchers first for `/mine`, `/suggestions`), leaving
+  all writes/private routes authenticated. `ClientIpResolver` uses the socket
+  peer address; trusted proxy headers are an operational server setting.
+  `RateLimitWebConfig` registers the MVC interceptor on `/api/v1/**`.
 - `frontend-admin` — `/admin` page (ADMIN-only) with overview and tabs for
   reports/appeals/publications/users/quarantine/audit. `/profile` (any owner)
   also hosts the data-export card and the account-deletion danger zone with an
-  «Аккаунт удалён» success screen.
+  «Аккаунт удалён» success screen. Public `/map`, `/places/{id}`, `/community`,
+  `/lost-pets`, `/dogs/{id}` and `PublicCityChooser` allow guest read-only
+  browsing with login CTAs for write actions.
 - `lostpets` — `LostPetReport` (`LOST`/`FOUND`, approximate area, optional coarse
   coordinates rounded to two decimals, optional linked own dog, statuses
   `NEEDS_REVIEW`/`ACTIVE`/`CLOSED`/`REJECTED` plus read-time `EXPIRED`;
@@ -250,8 +269,7 @@ Implemented:
   photos and health attachments are distinguished by `AttachmentPurpose` so one
   purpose cannot be used in the other flow.
 
-Planned, not yet implemented (in agreed priority order): **P0** rate
-limiting/anti-spam and public read scope; **P1**
+Planned, not yet implemented (in agreed priority order): **P1**
 OpenStreetMap tiles + geocoder adapters, `household` family access and roles,
 push+email notifications with topic preferences (beyond the P0-1 verification
 mail port and P0-2 audit/journal), lost-pet extension/found-dog photos/nearby
@@ -262,8 +280,10 @@ provider/sender domain/DNS, operational ADMIN assignment, automatic SLA
 escalation, post-report takedown of published content, audit export/retention,
 the final legal-retention/grace-period policy for deleted accounts, orphan S3
 object reconciliation, production antivirus operations/signature monitoring,
-quarantine auto-retention/release policy, human media-moderation queue and PDF
-metadata rewriting remain open. The domain model will not depend on a map vendor.
+quarantine auto-retention/release policy, human media-moderation queue, PDF
+metadata rewriting, production rate-limit thresholds, CAPTCHA/spam scoring,
+edge/WAF anti-bot rules, trusted forward-header configuration and public read
+caching remain open. The domain model will not depend on a map vendor.
 Future household sharing must extend the same server-side access checks instead
 of adding client-side visibility rules.
 
@@ -282,6 +302,7 @@ of adding client-side visibility rules.
 | Moderation/admin | Spring MVC services + append-only audit table + JDBC read model (`AdminReadRepository`) | Unified queue/appeals/reports/blocks; admin projections read-only, every write goes through the owning service |
 | File security | ClamAV daemon over TCP INSTREAM (Compose locally) + `FileMetadataSanitizer` + private `quarantined_files` metadata | Pre-storage fail-closed antivirus scan, lossless EXIF/GPS/XMP stripping, metadata-only quarantine; no extra media library |
 | Account lifecycle (P0-4) | Owner-scoped JDBC export/erasure repositories + `AppUser` tombstone with anonymized id + post-commit S3 cleanup | Immediate personal-data erasure within the ACID transaction while foreign keys and anonymized moderation/audit history stay valid without PII |
+| Abuse protection (P0-5) | PostgreSQL `rate_limit_buckets` fixed windows + HMAC-hashed identifiers (`RateLimitService`) + MVC public-read interceptor | Shared across instances, no raw IP/email/user ids, fail-closed, one consistent `429 rate_limited` contract; no new runtime dependency (no Redis yet) |
 | CI | GitHub Actions | Lint/test/build on every PR |
 | City reference data | `hflabs/city` (Wikipedia city list), CC BY-SA 4.0 | Full Russian city directory with coordinates; attribution recorded in README/migration |
 
@@ -314,15 +335,32 @@ of adding client-side visibility rules.
   recorded on each attachment; S3 bucket/put retries transient transport errors.
 - Objects are private; read access is granted only after server-side ownership
   and visibility checks, using signed URLs with a 5-minute TTL.
-- Public dog cards are opt-in; the response contains only name, photo, breed,
-  sex and age in months. Missing and hidden cards both return `404 dog_not_found`.
+- Public dog cards are opt-in; any visitor (including anonymous guests) can read
+  the card by link under the public-read rate limit. The response contains only
+  name, photo, breed, sex and age in months. Missing and hidden cards both
+  return `404 dog_not_found`; private dog CRUD/health endpoints stay 401.
 - Health records are private to the owner and are not diagnoses or dosages.
-- Place, suggestion and review endpoints require authentication; anonymous public
-  read access and rate limiting remain open. Exact browser
+- P0-5 public read: only GET routes for cities, place categories/search/detail,
+  published reviews, active lost-pet feed/detail, published community feed and
+  opt-in dog cards are anonymous (`SecurityConfig` allowlist + public-read
+  rate limit per anonymous socket IP or authenticated user). Community/lost-pet
+  city feeds require `?cityId=` for guests (`400 city_required`; malformed or
+  unknown -> `400 invalid_filter`); authenticated callers keep the profile-city
+  fallback. Pending/rejected/hidden content and private lists stay 404/401 and
+  public responses carry no author ids/emails or storage keys. Exact browser
   geolocation is requested only on explicit click, sent only as search
   coordinates and never stored or logged. Places are visible only in public
   statuses; `NEEDS_REVIEW` and `REJECTED` (and disabled demo rows) return the
   same `404 place_not_found`.
+- Rate limiting/anti-spam (P0-5): DB-backed fixed windows with HMAC-hashed
+  identifiers (pepper configured via `DOG_RATE_LIMIT_PEPPER`, never raw
+  IP/email/user id in `rate_limit_buckets` or logs); attempts counted in a
+  separate `REQUIRES_NEW` transaction; auth (register/login/resend/verify),
+  per-user content/report/appeal/upload and public-read rules; violations return
+  `429 rate_limited` with `Retry-After`/`X-RateLimit-*`. Public read is only a
+  baseline per-IP/user limit — CAPTCHA/spam scoring, edge WAF/CDN anti-bot and
+  trusted forwarded-header configuration remain open. Existing pre-moderation,
+  validation and unique constraints remain the anti-spam baseline.
 - Account lifecycle (P0-4): `GET /api/v1/me/export` is available only to the
   authenticated owner (no valid session for a deleted account), returns
   `Cache-Control: no-store` and `Content-Disposition: attachment` and includes

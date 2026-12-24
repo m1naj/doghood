@@ -1,10 +1,13 @@
 package com.doghood.lostpets.service;
 
+import com.doghood.common.api.CityRequiredException;
 import com.doghood.common.moderation.AppealTargetInfo;
 import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.common.moderation.ReportTargetInfo;
 import com.doghood.common.security.AuthenticatedUser;
 import com.doghood.identity.domain.City;
+import com.doghood.platform.ratelimit.RateLimitRule;
+import com.doghood.platform.ratelimit.RateLimitService;
 import com.doghood.identity.repo.CityRepository;
 import com.doghood.lostpets.api.dto.LostPetDogPreview;
 import com.doghood.lostpets.api.dto.LostPetReportPageResponse;
@@ -59,6 +62,7 @@ public class LostPetReportService {
     private final CityRepository cities;
     private final DogAccessService dogs;
     private final DogPhotoGateway photos;
+    private final RateLimitService rateLimits;
     private final long expiryDays;
 
     public LostPetReportService(
@@ -67,6 +71,7 @@ public class LostPetReportService {
             CityRepository cities,
             DogAccessService dogs,
             DogPhotoGateway photos,
+            RateLimitService rateLimits,
             @Value("${doghood.lost-pets.expiry-days:30}") long expiryDays
     ) {
         if (expiryDays < 1 || expiryDays > 365) {
@@ -77,11 +82,13 @@ public class LostPetReportService {
         this.cities = cities;
         this.dogs = dogs;
         this.photos = photos;
+        this.rateLimits = rateLimits;
         this.expiryDays = expiryDays;
     }
 
     @Transactional
     public LostPetReportResponse create(AuthenticatedUser author, LostPetReportRequest request) {
+        rateLimits.enforce(RateLimitRule.LOST_PET_USER, "user", author.userId().toString());
         City city = requireCity(author.userId());
         LostPetReportType type = parseType(request.reportType());
         String description = requiredText(request.description(), 10, 2000);
@@ -137,16 +144,18 @@ public class LostPetReportService {
     }
 
     /**
-     * Active, non-expired reports for the viewer's profile city, newest first.
+     * Active, non-expired reports for the requested city, or the viewer's profile
+     * city when no cityId is given. Anonymous viewers must pass a public cityId.
      */
     @Transactional(readOnly = true)
     public LostPetReportPageResponse feed(
             AuthenticatedUser viewer,
+            String cityIdRaw,
             String typeRaw,
             String limitRaw,
             String offsetRaw
     ) {
-        City city = requireCity(viewer.userId());
+        City city = resolveFeedCity(viewer, cityIdRaw);
         LostPetReportType type = parseTypeFilter(typeRaw);
         int limit = parseLimit(limitRaw);
         int offset = parseOffset(offsetRaw);
@@ -186,7 +195,7 @@ public class LostPetReportService {
      * Pending and rejected reports look identical to missing ones (404).
      */
     @Transactional(readOnly = true)
-    public LostPetReportResponse get(AuthenticatedUser viewer, UUID reportId) {
+    public LostPetReportResponse get(UUID reportId) {
         LostPetReport report = reports.findById(reportId)
                 .filter(LostPetReport::isPubliclyReadable)
                 .orElseThrow(LostPetReportNotFoundException::new);
@@ -307,6 +316,23 @@ public class LostPetReportService {
                 .filter(OwnerProfile::isOnboardingCompleted)
                 .map(OwnerProfile::getCity)
                 .orElseThrow(LostPetReportContextException::new);
+    }
+
+    private City resolveFeedCity(AuthenticatedUser viewer, String cityIdRaw) {
+        if (cityIdRaw != null && !cityIdRaw.isBlank()) {
+            UUID cityId;
+            try {
+                cityId = UUID.fromString(cityIdRaw.trim());
+            } catch (IllegalArgumentException exception) {
+                throw new InvalidLostPetFilterException();
+            }
+            return cities.findById(cityId)
+                    .orElseThrow(InvalidLostPetFilterException::new);
+        }
+        if (viewer == null) {
+            throw new CityRequiredException();
+        }
+        return requireCity(viewer.userId());
     }
 
     private List<LostPetReportResponse> toResponses(List<LostPetReport> rows, Instant now) {

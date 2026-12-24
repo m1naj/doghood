@@ -76,6 +76,23 @@ public class SecurityConfig {
                                 "/api/v1/swagger-ui.html",
                                 "/api/v1/swagger-ui/**"
                         ).permitAll()
+                        // Public read is limited to published/opt-in content; own lists stay private.
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/v1/community/posts/mine",
+                                "/api/v1/lost-pet-reports/mine",
+                                "/api/v1/places/suggestions"
+                        ).authenticated()
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/v1/cities",
+                                "/api/v1/places/categories",
+                                "/api/v1/places/nearby",
+                                "/api/v1/places/*",
+                                "/api/v1/places/*/reviews",
+                                "/api/v1/public/dogs/*",
+                                "/api/v1/lost-pet-reports",
+                                "/api/v1/lost-pet-reports/*",
+                                "/api/v1/community/posts"
+                        ).permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/moderation/**").hasAnyRole("MODERATOR", "ADMIN")
                         .anyRequest().authenticated()

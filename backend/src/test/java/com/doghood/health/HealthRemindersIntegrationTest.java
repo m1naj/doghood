@@ -44,7 +44,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "doghood.notifications.scheduling-enabled=false",
-        "doghood.files.antivirus.mode=disabled"
+        "doghood.files.antivirus.mode=disabled",
+        "doghood.rate-limit.enabled=false"
 })
 @AutoConfigureMockMvc
 @Testcontainers
@@ -478,7 +479,8 @@ class HealthRemindersIntegrationTest {
         String publicUrl = "/api/v1/public/dogs/" + dogId;
 
         mockMvc.perform(get(publicUrl))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("dog_not_found"));
 
         mockMvc.perform(get(publicUrl).header("Authorization", viewerBearer))
                 .andExpect(status().isNotFound())

@@ -1,6 +1,7 @@
 package com.doghood.common.api;
 
 import jakarta.validation.ConstraintViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -22,6 +23,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ApiErrorResponse> onApiException(ApiException exception) {
         return ResponseEntity.status(exception.status())
+                .body(new ApiErrorResponse(exception.code(), exception.getMessage()));
+    }
+
+    @ExceptionHandler(RateLimitedException.class)
+    public ResponseEntity<ApiErrorResponse> onRateLimited(RateLimitedException exception) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(exception.retryAfterSeconds()))
+                .header("X-RateLimit-Limit", Integer.toString(exception.limit()))
+                .header("X-RateLimit-Remaining", "0")
+                .header("X-RateLimit-Reset", Long.toString(exception.resetEpochSeconds()))
                 .body(new ApiErrorResponse(exception.code(), exception.getMessage()));
     }
 

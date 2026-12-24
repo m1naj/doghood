@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppealSection } from "@/components/AppealSection";
 import { ReportForm } from "@/components/ReportForm";
+import { PublicCityChooser } from "@/components/PublicCityChooser";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
 import {
@@ -11,6 +12,7 @@ import {
   errorMessage,
   type Appeal,
   type AppealTargetType,
+  type City,
   type CommunityPost,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-store";
@@ -27,9 +29,12 @@ const PAGE_SIZE = 10;
 
 export default function CommunityPage() {
   const { token, profile } = useAuth();
+  const [publicCity, setPublicCity] = useState<City | null>(null);
   const needsOnboarding = Boolean(token && profile && (!profile.onboardingCompleted || !profile.city));
-  const canLoad = Boolean(token && !needsOnboarding && profile?.city);
-  const cityName = profile?.city?.name ?? "города";
+  const activeCity = token ? (profile?.city ?? null) : publicCity;
+  const activeCityId = activeCity?.id ?? null;
+  const canLoad = Boolean(!needsOnboarding && activeCity);
+  const cityName = activeCity?.name ?? "города";
 
   const [feedItems, setFeedItems] = useState<CommunityPost[]>([]);
   const [feedTotal, setFeedTotal] = useState(0);
@@ -41,7 +46,9 @@ export default function CommunityPage() {
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
 
   const [mine, setMine] = useState<CommunityPost[]>([]);
-  const [mineStatus, setMineStatus] = useState<LoadStatus>(canLoad ? "loading" : "idle");
+  const [mineStatus, setMineStatus] = useState<LoadStatus>(
+    token && canLoad ? "loading" : "idle",
+  );
   const [mineError, setMineError] = useState<string | null>(null);
   const [mineReloadKey, setMineReloadKey] = useState(0);
 
@@ -65,11 +72,13 @@ export default function CommunityPage() {
   }, [token, canLoad]);
 
   useEffect(() => {
-    if (!token || !canLoad) return;
+    if (!canLoad || !activeCityId) return;
 
     let cancelled = false;
+    setFeedStatus("loading");
+    setFeedError(null);
     api
-      .getCommunityPosts(token, { limit: PAGE_SIZE, offset: 0 })
+      .getCommunityPosts(token, { cityId: activeCityId, limit: PAGE_SIZE, offset: 0 })
       .then((response) => {
         if (cancelled) return;
         setFeedItems(response.items);
@@ -86,7 +95,7 @@ export default function CommunityPage() {
     return () => {
       cancelled = true;
     };
-  }, [token, canLoad, feedReloadKey]);
+  }, [token, canLoad, activeCityId, feedReloadKey]);
 
   useEffect(() => {
     if (!token || !canLoad) return;
@@ -110,20 +119,7 @@ export default function CommunityPage() {
     };
   }, [token, canLoad, mineReloadKey]);
 
-  if (!token) {
-    return (
-      <Screen title="Сообщество" subtitle="Лента вашего города">
-        <StatePanel
-          kind="empty"
-          title="Нужно войти в аккаунт"
-          description="Лента сообщества доступна авторизованным пользователям Doghood."
-          action={{ href: "/login", label: "Войти" }}
-        />
-      </Screen>
-    );
-  }
-
-  if (!profile) {
+  if (token && !profile) {
     return (
       <Screen title="Сообщество" subtitle="Лента вашего города">
         <StatePanel kind="loading" title="Загружаем профиль" description="Подождите немного." />
@@ -131,7 +127,7 @@ export default function CommunityPage() {
     );
   }
 
-  if (needsOnboarding || !profile.city) {
+  if (token && (needsOnboarding || !profile?.city)) {
     return (
       <Screen title="Сообщество" subtitle="Лента вашего города">
         <StatePanel
@@ -175,6 +171,7 @@ export default function CommunityPage() {
     setLoadMoreError(null);
     try {
       const response = await api.getCommunityPosts(authToken, {
+        cityId: activeCityId ?? undefined,
         limit: PAGE_SIZE,
         offset: feedFetched,
       });
@@ -189,6 +186,7 @@ export default function CommunityPage() {
   }
 
   async function handleDelete(postId: string): Promise<void> {
+    if (!authToken) return;
     setDeletingId(postId);
     setNotice(null);
     setActionErrors((previous) => {
@@ -224,14 +222,41 @@ export default function CommunityPage() {
       <div className="community-page">
         <div className="place-toolbar">
           <p className="form-hint">
-            Текстовые публикации жителей города <strong>{cityName}</strong> о жизни с собакой.
-            Пост появляется в ленте только после проверки модератором. Это не мессенджер:
-            личные сообщения, комментарии, реакции и вложения пока не входят в MVP.
+            {token ? (
+              <>
+                Текстовые публикации жителей города <strong>{cityName}</strong> о жизни с собакой.
+                Пост появляется в ленте только после проверки модератором. Это не мессенджер:
+                личные сообщения, комментарии, реакции и вложения пока не входят в MVP.
+              </>
+            ) : (
+              <>
+                Публичная лента сообщества Doghood: посты горожан о жизни с собакой после
+                проверки модератором. Выберите город ниже, чтобы читать публикации. Создавать
+                посты и жаловаться могут только авторизованные пользователи.
+              </>
+            )}
           </p>
-          <Link className="button button--primary" href="/community/new">
-            Написать пост
+          <Link
+            className="button button--primary"
+            href={token ? "/community/new" : "/login"}
+          >
+            {token ? "Написать пост" : "Войти, чтобы написать"}
           </Link>
         </div>
+
+        {!token ? (
+          <PublicCityChooser
+            titleId="community-public-city-title"
+            title="Город ленты"
+            description="Лента сообщества локальная: публикации показываются по выбранному городу. Войдите, чтобы публиковать посты, писать отзывы и отправлять жалобы."
+            selectedCity={publicCity}
+            onSelect={(nextCity) => {
+              setPublicCity(nextCity);
+              setNotice(null);
+              setActionErrors({});
+            }}
+          />
+        ) : null}
 
         <section className="card community-entry" aria-labelledby="community-lost-pets-title">
           <div>
@@ -265,7 +290,15 @@ export default function CommunityPage() {
             </p>
           </div>
 
-          {feedStatus === "idle" || feedStatus === "loading" ? (
+          {!canLoad ? (
+            <StatePanel
+              kind="disabled"
+              title="Выберите город"
+              description="Публичная лента сообщества показывается по выбранному городу. Выберите город в блоке выше."
+            />
+          ) : null}
+
+          {canLoad && (feedStatus === "idle" || feedStatus === "loading") ? (
             <StatePanel kind="loading" title="Загружаем ленту" description="Подождите немного." />
           ) : null}
 
@@ -289,7 +322,11 @@ export default function CommunityPage() {
               kind="empty"
               title="В ленте пока нет публикаций"
               description="Станьте первым: напишите пост о жизни с собакой в вашем городе — после проверки модератором он появится здесь."
-              action={{ href: "/community/new", label: "Написать первый пост" }}
+              action={
+                token
+                  ? { href: "/community/new", label: "Написать первый пост" }
+                  : { href: "/login", label: "Войти и написать пост" }
+              }
             />
           ) : null}
 
@@ -312,7 +349,7 @@ export default function CommunityPage() {
                       </span>
                     </div>
                     <p className="post-card__body">{post.body}</p>
-                    {!mine.some((own) => own.id === post.id) ? (
+                    {authToken && !mine.some((own) => own.id === post.id) ? (
                       <div className="post-card__actions">
                         <ReportForm
                           token={authToken}
@@ -345,6 +382,7 @@ export default function CommunityPage() {
           ) : null}
         </section>
 
+        {token ? (
         <section aria-labelledby="community-mine-title">
           <div className="section-header">
             <h2 className="section-title" id="community-mine-title">
@@ -422,7 +460,7 @@ export default function CommunityPage() {
                     ) : null}
                     {post.status === "REJECTED" ? (
                       <AppealSection
-                        token={authToken}
+                        token={authToken ?? ""}
                         targetType="COMMUNITY_POST"
                         targetId={post.id}
                         rejectionReason={post.rejectionReason ?? null}
@@ -455,6 +493,7 @@ export default function CommunityPage() {
             </div>
           ) : null}
         </section>
+        ) : null}
       </div>
     </Screen>
   );

@@ -3,6 +3,8 @@ package com.doghood.reviews.service;
 import com.doghood.common.moderation.AppealTargetInfo;
 import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.common.moderation.ReportTargetInfo;
+import com.doghood.platform.ratelimit.RateLimitRule;
+import com.doghood.platform.ratelimit.RateLimitService;
 import com.doghood.places.service.PlaceReviewTarget;
 import com.doghood.places.service.PlaceService;
 import com.doghood.reviews.api.dto.PlaceReviewPageResponse;
@@ -42,14 +44,21 @@ public class ReviewService {
 
     private final PlaceReviewRepository reviews;
     private final PlaceService places;
+    private final RateLimitService rateLimits;
 
-    public ReviewService(PlaceReviewRepository reviews, PlaceService places) {
+    public ReviewService(
+            PlaceReviewRepository reviews,
+            PlaceService places,
+            RateLimitService rateLimits
+    ) {
         this.reviews = reviews;
         this.places = places;
+        this.rateLimits = rateLimits;
     }
 
     @Transactional
     public PlaceReviewResponse create(UUID userId, UUID placeId, PlaceReviewRequest request) {
+        rateLimits.enforce(RateLimitRule.REVIEW_USER, "user", userId.toString());
         PlaceReviewTarget target = places.getReviewTarget(placeId);
         if (target.demo()) {
             throw new ReviewNotAllowedException();

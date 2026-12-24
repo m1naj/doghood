@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppealSection } from "@/components/AppealSection";
+import { PublicCityChooser } from "@/components/PublicCityChooser";
 import { ReportForm } from "@/components/ReportForm";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
@@ -11,6 +12,7 @@ import {
   errorMessage,
   type Appeal,
   type AppealTargetType,
+  type City,
   type LostPetReport,
   type LostPetReportType,
 } from "@/lib/api";
@@ -113,9 +115,12 @@ function ReportFacts({ report }: { report: LostPetReport }) {
 
 export default function LostPetsPage() {
   const { token, profile } = useAuth();
+  const [publicCity, setPublicCity] = useState<City | null>(null);
   const needsOnboarding = Boolean(token && profile && (!profile.onboardingCompleted || !profile.city));
-  const canLoad = Boolean(token && !needsOnboarding && profile?.city);
-  const cityName = profile?.city?.name ?? "города";
+  const activeCity = token ? (profile?.city ?? null) : publicCity;
+  const activeCityId = activeCity?.id ?? null;
+  const canLoad = Boolean(!needsOnboarding && activeCity);
+  const cityName = activeCity?.name ?? "города";
 
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("ALL");
   const [feedItems, setFeedItems] = useState<LostPetReport[]>([]);
@@ -128,7 +133,9 @@ export default function LostPetsPage() {
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
 
   const [mine, setMine] = useState<LostPetReport[]>([]);
-  const [mineStatus, setMineStatus] = useState<LoadStatus>(canLoad ? "loading" : "idle");
+  const [mineStatus, setMineStatus] = useState<LoadStatus>(
+    token && canLoad ? "loading" : "idle",
+  );
   const [mineError, setMineError] = useState<string | null>(null);
   const [mineReloadKey, setMineReloadKey] = useState(0);
 
@@ -152,12 +159,15 @@ export default function LostPetsPage() {
   }, [token, canLoad]);
 
   useEffect(() => {
-    if (!token || !canLoad) return;
+    if (!canLoad || !activeCityId) return;
 
     let cancelled = false;
+    setFeedStatus("loading");
+    setFeedError(null);
     api
       .getLostPetReports(token, {
         type: typeFilter === "ALL" ? undefined : typeFilter,
+        cityId: activeCityId,
         limit: PAGE_SIZE,
         offset: 0,
       })
@@ -177,7 +187,7 @@ export default function LostPetsPage() {
     return () => {
       cancelled = true;
     };
-  }, [token, canLoad, typeFilter, feedReloadKey]);
+  }, [token, canLoad, activeCityId, typeFilter, feedReloadKey]);
 
   useEffect(() => {
     if (!token || !canLoad) return;
@@ -201,20 +211,7 @@ export default function LostPetsPage() {
     };
   }, [token, canLoad, mineReloadKey]);
 
-  if (!token) {
-    return (
-      <Screen title="Потеряшки" subtitle="Пропавшие и найденные собаки">
-        <StatePanel
-          kind="empty"
-          title="Нужно войти в аккаунт"
-          description="Объявления о пропавших и найденных собаках доступны авторизованным пользователям Doghood."
-          action={{ href: "/login", label: "Войти" }}
-        />
-      </Screen>
-    );
-  }
-
-  if (!profile) {
+  if (token && !profile) {
     return (
       <Screen title="Потеряшки" subtitle="Пропавшие и найденные собаки">
         <StatePanel kind="loading" title="Загружаем профиль" description="Подождите немного." />
@@ -222,7 +219,7 @@ export default function LostPetsPage() {
     );
   }
 
-  if (needsOnboarding || !profile.city) {
+  if (token && (needsOnboarding || !profile?.city)) {
     return (
       <Screen title="Потеряшки" subtitle="Пропавшие и найденные собаки">
         <StatePanel
@@ -274,6 +271,7 @@ export default function LostPetsPage() {
     try {
       const response = await api.getLostPetReports(authToken, {
         type: typeFilter === "ALL" ? undefined : typeFilter,
+        cityId: activeCityId ?? undefined,
         limit: PAGE_SIZE,
         offset: feedFetched,
       });
@@ -288,6 +286,7 @@ export default function LostPetsPage() {
   }
 
   async function handleClose(reportId: string): Promise<void> {
+    if (!authToken) return;
     setClosingId(reportId);
     setNotice(null);
     setActionErrors((previous) => {
@@ -325,15 +324,43 @@ export default function LostPetsPage() {
       <div className="lost-pet-page">
         <div className="place-toolbar">
           <p className="form-hint">
-            Указывайте только приблизительную зону: район и ориентир. Точные координаты не
-            публикуются и не сохраняются — если указать их, они округляются примерно до 1 км.
-            Объявления города <strong>{cityName}</strong> появляются в ленте после проверки
-            модератором.
+            {token ? (
+              <>
+                Указывайте только приблизительную зону: район и ориентир. Точные координаты не
+                публикуются и не сохраняются — если указать их, они округляются примерно до 1 км.
+                Объявления города <strong>{cityName}</strong> появляются в ленте после проверки
+                модератором.
+              </>
+            ) : (
+              <>
+                Публичная доска потеряшек Doghood: активные объявления о пропавших и найденных
+                собаках с приблизительной зоной вместо точных координат. Выберите город ниже,
+                чтобы смотреть объявления. Подавать объявления и жаловаться могут только
+                авторизованные пользователи.
+              </>
+            )}
           </p>
-          <Link className="button button--primary" href="/lost-pets/new">
-            Подать объявление
+          <Link
+            className="button button--primary"
+            href={token ? "/lost-pets/new" : "/login"}
+          >
+            {token ? "Подать объявление" : "Войти, чтобы подать"}
           </Link>
         </div>
+
+        {!token ? (
+          <PublicCityChooser
+            titleId="lost-pets-public-city-title"
+            title="Город объявлений"
+            description="Объявления показываются локально по выбранному городу. Точное местоположение собаки не публикуется и не сохраняется."
+            selectedCity={publicCity}
+            onSelect={(nextCity) => {
+              setPublicCity(nextCity);
+              setNotice(null);
+              setActionErrors({});
+            }}
+          />
+        ) : null}
 
         {notice ? (
           <p className="success-banner" role="status">
@@ -365,7 +392,15 @@ export default function LostPetsPage() {
             </div>
           </div>
 
-          {feedStatus === "idle" || feedStatus === "loading" ? (
+          {!canLoad ? (
+            <StatePanel
+              kind="disabled"
+              title="Выберите город"
+              description="Публичная доска потеряшек показывается по выбранному городу. Выберите город в блоке выше."
+            />
+          ) : null}
+
+          {canLoad && (feedStatus === "idle" || feedStatus === "loading") ? (
             <StatePanel
               kind="loading"
               title="Загружаем объявления"
@@ -394,7 +429,7 @@ export default function LostPetsPage() {
               title="Активных объявлений нет"
               description={
                 typeFilter === "ALL"
-                  ? "В вашем городе сейчас нет активных объявлений о пропавших или найденных собаках. Если у вас потерялась собака, подайте объявление."
+                  ? "В выбранном городе сейчас нет активных объявлений о пропавших или найденных собаках. Если у вас потерялась собака, подайте объявление."
                   : "Сейчас нет активных объявлений этого типа. Попробуйте выбрать другой тип или загляните позже."
               }
             />
@@ -426,7 +461,7 @@ export default function LostPetsPage() {
                       {report.petName ?? "Кличка не указана"}
                     </h3>
                     <ReportFacts report={report} />
-                    {!mine.some((own) => own.id === report.id) ? (
+                    {authToken && !mine.some((own) => own.id === report.id) ? (
                       <div className="lost-pet-card__actions">
                         <ReportForm
                           token={authToken}
@@ -459,6 +494,7 @@ export default function LostPetsPage() {
           ) : null}
         </section>
 
+        {token ? (
         <section aria-labelledby="lost-pet-mine-title">
           <div className="section-header">
             <h2 className="section-title" id="lost-pet-mine-title">
@@ -541,7 +577,7 @@ export default function LostPetsPage() {
                     ) : null}
                     {report.status === "REJECTED" ? (
                       <AppealSection
-                        token={authToken}
+                        token={authToken ?? ""}
                         targetType="LOST_PET_REPORT"
                         targetId={report.id}
                         rejectionReason={report.rejectionReason ?? null}
@@ -586,6 +622,7 @@ export default function LostPetsPage() {
             </div>
           ) : null}
         </section>
+        ) : null}
       </div>
     </Screen>
   );

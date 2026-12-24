@@ -644,6 +644,8 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   email_already_used: "Этот email уже зарегистрирован",
   email_not_verified: "Подтвердите email — мы отправили ссылку на вашу почту.",
   account_blocked: "Аккаунт заблокирован администратором. Обратитесь в поддержку.",
+  rate_limited: "Слишком много запросов. Попробуйте чуть позже.",
+  city_required: "Выберите город, чтобы смотреть публичную ленту.",
   invalid_password: "Неверный пароль. Введите текущий пароль аккаунта.",
   confirmation_mismatch: "Для подтверждения введите слово УДАЛИТЬ заглавными буквами.",
   account_not_found: "Аккаунт не найден или уже удалён.",
@@ -832,7 +834,7 @@ export const api = {
     );
   },
 
-  getCities(token: string, params?: { q?: string; limit?: number }) {
+  getCities(token?: string | null, params?: { q?: string; limit?: number }) {
     const query = new URLSearchParams();
     if (params?.q?.trim()) query.set("q", params.q.trim());
     if (params?.limit !== undefined) query.set("limit", String(params.limit));
@@ -922,7 +924,7 @@ export const api = {
     return request<void>(`/api/v1/dogs/${dogId}/photo`, { method: "DELETE" }, token);
   },
 
-  getPublicDog(token: string, dogId: string) {
+  getPublicDog(token: string | null | undefined, dogId: string) {
     return request<PublicDogProfile>(`/api/v1/public/dogs/${dogId}`, { method: "GET" }, token);
   },
 
@@ -992,11 +994,11 @@ export const api = {
     return request<void>(`/api/v1/reminders/${reminderId}`, { method: "DELETE" }, token);
   },
 
-  getPlaceCategories(token: string) {
+  getPlaceCategories(token?: string | null) {
     return request<PlaceCategory[]>("/api/v1/places/categories", { method: "GET" }, token);
   },
 
-  searchPlaces(token: string, params: PlaceSearchParams) {
+  searchPlaces(token: string | null | undefined, params: PlaceSearchParams) {
     const query = new URLSearchParams();
     query.set("lat", String(params.lat));
     query.set("lon", String(params.lon));
@@ -1018,7 +1020,7 @@ export const api = {
     );
   },
 
-  getPlace(token: string, placeId: string) {
+  getPlace(token: string | null | undefined, placeId: string) {
     return request<PlaceDetail>(`/api/v1/places/${placeId}`, { method: "GET" }, token);
   },
 
@@ -1037,7 +1039,7 @@ export const api = {
     return request<PlaceSuggestion[]>("/api/v1/places/suggestions", { method: "GET" }, token);
   },
 
-  getPlaceReviews(token: string, placeId: string, limit = 10, offset = 0) {
+  getPlaceReviews(token: string | null | undefined, placeId: string, limit = 10, offset = 0) {
     const query = new URLSearchParams();
     query.set("limit", String(limit));
     query.set("offset", String(offset));
@@ -1140,11 +1142,12 @@ export const api = {
   },
 
   getLostPetReports(
-    token: string,
-    params?: { type?: LostPetReportType; limit?: number; offset?: number },
+    token?: string | null,
+    params?: { type?: LostPetReportType; cityId?: string; limit?: number; offset?: number },
   ) {
     const query = new URLSearchParams();
     if (params?.type) query.set("type", params.type);
+    if (params?.cityId) query.set("cityId", params.cityId);
     if (params?.limit !== undefined) query.set("limit", String(params.limit));
     if (params?.offset !== undefined) query.set("offset", String(params.offset));
     const suffix = query.toString() ? `?${query.toString()}` : "";
@@ -1159,7 +1162,7 @@ export const api = {
     return request<LostPetReport[]>("/api/v1/lost-pet-reports/mine", { method: "GET" }, token);
   },
 
-  getLostPetReport(token: string, reportId: string) {
+  getLostPetReport(token: string | null | undefined, reportId: string) {
     return request<LostPetReport>(
       `/api/v1/lost-pet-reports/${reportId}`,
       { method: "GET" },
@@ -1201,8 +1204,12 @@ export const api = {
     );
   },
 
-  getCommunityPosts(token: string, params?: { limit?: number; offset?: number }) {
+  getCommunityPosts(
+    token?: string | null,
+    params?: { cityId?: string; limit?: number; offset?: number },
+  ) {
     const query = new URLSearchParams();
+    if (params?.cityId) query.set("cityId", params.cityId);
     if (params?.limit !== undefined) query.set("limit", String(params.limit));
     if (params?.offset !== undefined) query.set("offset", String(params.offset));
     const suffix = query.toString() ? `?${query.toString()}` : "";

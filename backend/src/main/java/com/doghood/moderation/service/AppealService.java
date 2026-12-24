@@ -18,6 +18,8 @@ import com.doghood.moderation.domain.ModerationAppeal;
 import com.doghood.moderation.domain.ModerationTargetType;
 import com.doghood.moderation.repo.ModerationAppealRepository;
 import com.doghood.places.service.PlaceSuggestionService;
+import com.doghood.platform.ratelimit.RateLimitRule;
+import com.doghood.platform.ratelimit.RateLimitService;
 import com.doghood.reviews.service.ReviewService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -39,6 +41,7 @@ public class AppealService {
     private final LostPetReportService lostPetReports;
     private final CommunityPostService communityPosts;
     private final AuditLogService audit;
+    private final RateLimitService rateLimits;
     private final long windowDays;
 
     public AppealService(
@@ -48,6 +51,7 @@ public class AppealService {
             LostPetReportService lostPetReports,
             CommunityPostService communityPosts,
             AuditLogService audit,
+            RateLimitService rateLimits,
             @Value("${doghood.moderation.appeal-window-days:14}") long windowDays
     ) {
         if (windowDays < 1 || windowDays > 90) {
@@ -59,11 +63,13 @@ public class AppealService {
         this.lostPetReports = lostPetReports;
         this.communityPosts = communityPosts;
         this.audit = audit;
+        this.rateLimits = rateLimits;
         this.windowDays = windowDays;
     }
 
     @Transactional
     public AppealResponse submit(UUID userId, CreateAppealRequest request) {
+        rateLimits.enforce(RateLimitRule.APPEAL_USER, "user", userId.toString());
         ModerationTargetType targetType = requirePublicationType(request.targetType());
         UUID targetId = request.targetId();
         if (targetId == null) {

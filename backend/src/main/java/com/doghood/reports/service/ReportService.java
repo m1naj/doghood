@@ -6,6 +6,8 @@ import com.doghood.lostpets.service.LostPetReportService;
 import com.doghood.moderation.domain.ModerationActionType;
 import com.doghood.moderation.domain.ModerationTargetType;
 import com.doghood.moderation.service.AuditLogService;
+import com.doghood.platform.ratelimit.RateLimitRule;
+import com.doghood.platform.ratelimit.RateLimitService;
 import com.doghood.reports.api.dto.CreateReportRequest;
 import com.doghood.reports.api.dto.ReportDecisionResponse;
 import com.doghood.reports.api.dto.ReportResponse;
@@ -38,23 +40,27 @@ public class ReportService {
     private final LostPetReportService lostPetReports;
     private final CommunityPostService communityPosts;
     private final AuditLogService audit;
+    private final RateLimitService rateLimits;
 
     public ReportService(
             ContentReportRepository reports,
             ReviewService reviews,
             LostPetReportService lostPetReports,
             CommunityPostService communityPosts,
-            AuditLogService audit
+            AuditLogService audit,
+            RateLimitService rateLimits
     ) {
         this.reports = reports;
         this.reviews = reviews;
         this.lostPetReports = lostPetReports;
         this.communityPosts = communityPosts;
         this.audit = audit;
+        this.rateLimits = rateLimits;
     }
 
     @Transactional
     public ReportResponse submit(UUID reporterId, CreateReportRequest request) {
+        rateLimits.enforce(RateLimitRule.REPORT_USER, "user", reporterId.toString());
         if (request.targetType() == null || request.targetId() == null || request.reason() == null) {
             throw new InvalidReportRequestException();
         }

@@ -8,18 +8,16 @@ import { api, errorMessage, type PublicDogProfile } from "@/lib/api";
 import { formatAgeMonths, SEX_LABELS } from "@/lib/journal-format";
 import { useAuth } from "@/lib/auth-store";
 
-type PublicCardStatus = "idle" | "loading" | "ready" | "error";
+type PublicCardStatus = "loading" | "ready" | "error";
 
 export default function PublicDogPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { token } = useAuth();
   const [dog, setDog] = useState<PublicDogProfile | null>(null);
-  const [status, setStatus] = useState<PublicCardStatus>(token ? "loading" : "idle");
+  const [status, setStatus] = useState<PublicCardStatus>("loading");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!token) return;
-
     let cancelled = false;
     api.getPublicDog(token, id)
       .then((item) => {
@@ -38,22 +36,9 @@ export default function PublicDogPage({ params }: { params: Promise<{ id: string
     };
   }, [token, id]);
 
-  if (!token) {
-    return (
-      <Screen title="Карточка питомца" subtitle="Открыта владельцем для других пользователей">
-        <StatePanel
-          kind="empty"
-          title="Нужно войти в аккаунт"
-          description="Публичные карточки питомцев доступны авторизованным пользователям Doghood."
-          action={{ href: "/login", label: "Войти" }}
-        />
-      </Screen>
-    );
-  }
-
   if (status === "loading") {
     return (
-      <Screen title="Карточка питомца" subtitle="Открыта владельцем для других пользователей">
+      <Screen title="Карточка питомца" subtitle="Публичная карточка, открытая владельцем">
         <StatePanel kind="loading" title="Загружаем карточку" description="Подождите немного." />
       </Screen>
     );
@@ -61,7 +46,7 @@ export default function PublicDogPage({ params }: { params: Promise<{ id: string
 
   if (status === "error" || !dog) {
     return (
-      <Screen title="Карточка питомца" subtitle="Открыта владельцем для других пользователей">
+      <Screen title="Карточка питомца" subtitle="Публичная карточка, открытая владельцем">
         <StatePanel
           kind="error"
           title="Карточка недоступна"
@@ -85,8 +70,8 @@ export default function PublicDogPage({ params }: { params: Promise<{ id: string
         <h2 className="public-dog-card__name">{dog.name}</h2>
         <p className="public-dog-card__meta">{meta}</p>
         <p className="form-hint public-dog-card__note">
-          Владелец открыл эту карточку для других пользователей Doghood. Документы,
-          заметки и контакты остаются приватными.
+          Владелец открыл эту карточку публично — она доступна всем, у кого есть ссылка.
+          Документы, заметки и контакты остаются приватными.
         </p>
       </article>
     </Screen>

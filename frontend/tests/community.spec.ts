@@ -359,12 +359,22 @@ test("owner writes a community post with validation, server error recovery and p
   await expectNoHorizontalOverflow(page);
 });
 
-test("community screens require login and recover from feed and own-list load errors", async ({
+test("guest can open the public community shell, while signed-in screens recover from load errors", async ({
   page,
 }) => {
+  await page.route(/\/api\/v1\/cities(\?.*)?$/, async (route) => {
+    if (await preflight(route)) return;
+    await json(route, 200, [CITY]);
+  });
   await page.goto("/community");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Сообщество");
-  await expect(page.getByText("Нужно войти в аккаунт")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Войти, чтобы написать" })).toHaveAttribute(
+    "href",
+    "/login",
+  );
+  await expect(page.getByRole("heading", { name: "Город ленты" })).toBeVisible();
+  await expect(page.getByText("Выберите город", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Мои публикации" })).toHaveCount(0);
   await page.goto("/community/new");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Написать пост");
   await expect(page.getByText("Нужно войти в аккаунт")).toBeVisible();

@@ -14,9 +14,13 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
@@ -43,7 +47,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "doghood.notifications.scheduling-enabled=false",
-        "doghood.files.antivirus.mode=disabled"
+        "doghood.files.antivirus.mode=disabled",
+        "doghood.rate-limit.enabled=false"
 })
 @AutoConfigureMockMvc
 @Testcontainers
@@ -61,6 +66,23 @@ class LostPetReportsIntegrationTest {
             .withDatabaseName("doghood")
             .withUsername("doghood")
             .withPassword("doghood");
+
+    @Container
+    static GenericContainer<?> minio = new GenericContainer<>(
+            DockerImageName.parse("bitnamilegacy/minio:latest"))
+            .withEnv("MINIO_ROOT_USER", "doghood-test")
+            .withEnv("MINIO_ROOT_PASSWORD", "doghood-test-secret")
+            .withExposedPorts(9000)
+            .waitingFor(Wait.forHttp("/minio/health/ready").forPort(9000).forStatusCode(200));
+
+    @DynamicPropertySource
+    static void storageProperties(DynamicPropertyRegistry registry) {
+        registry.add("doghood.storage.endpoint",
+                () -> "http://" + minio.getHost() + ":" + minio.getMappedPort(9000));
+        registry.add("doghood.storage.access-key", () -> "doghood-test");
+        registry.add("doghood.storage.secret-key", () -> "doghood-test-secret");
+        registry.add("doghood.storage.bucket", () -> "doghood-test-private");
+    }
 
     @Autowired
     private MockMvc mockMvc;
@@ -114,11 +136,13 @@ class LostPetReportsIntegrationTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("unauthenticated"));
         mockMvc.perform(get("/api/v1/lost-pet-reports"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("city_required"));
         mockMvc.perform(get("/api/v1/lost-pet-reports/mine"))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/lost-pet-reports/" + UNKNOWN_ID))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("lost_pet_report_not_found"));
         mockMvc.perform(post("/api/v1/lost-pet-reports/" + UNKNOWN_ID + "/close"))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/moderation/queue"))

@@ -1,6 +1,6 @@
 # Product decisions, priorities and open questions
 
-Last updated: 2026-12-23. The product owner answered questions #1–#18 and set
+Last updated: 2026-12-24. The product owner answered questions #1–#18 and set
 the development priorities below. These decisions are binding for upcoming
 slices; implementation gaps are listed explicitly so the repository never
 claims a decision is done when it is not.
@@ -8,12 +8,14 @@ claims a decision is done when it is not.
 ## Development priorities (approved 2026-12-22)
 
 Implementation progress: **P0-1 email confirmation**, **P0-2 moderation
-workflow + admin panel**, **P0-3 file security** and **P0-4 account deletion +
-data export** are implemented (2026-12-22/23; see the corresponding defaults
-sections below). P0-5, P1 and P2 are still pending. Production SMTP
+workflow + admin panel**, **P0-3 file security**, **P0-4 account deletion +
+data export** and **P0-5 rate limiting/anti-spam + public read access** are
+implemented (2026-12-22/24; see the corresponding defaults sections below). All
+five P0 slices are complete; P1 and P2 are still pending. Production SMTP
 provider/sender domain/DNS, operational ADMIN assignment, SLA escalation
-notifications, production antivirus operations/retention and the final
-legal-retention/grace-period policy for deleted accounts remain open
+notifications, production antivirus operations/retention, the final
+legal-retention/grace-period policy for deleted accounts, production rate-limit
+tuning/CAPTCHA/WAF policy and trusted-proxy configuration remain open
 operational/product items.
 
 ### P0 — before launch
@@ -34,7 +36,10 @@ operational/product items.
    defaults below (immediate deletion, anonymized tombstone, JSON export with
    temporary links; 30-day grace period and final legal retention list remain
    open).
-5. **Rate limiting and anti-spam / abuse protection**.
+5. **Rate limiting and anti-spam / abuse protection** — **done (P0-5)** together
+   with public read access, with documented technical defaults below (DB-backed
+   fixed windows, hashed identifiers, 429/Retry-After, public GET allowlist;
+   production thresholds/CAPTCHA/edge WAF tuning remain open).
 
 ### P1 — full MVP
 
@@ -73,8 +78,8 @@ operational/product items.
 | 10 | Family access: invite family members; roles **owner, family admin, member**; owner manages access. | Owner-only access is implemented. Invitations, roles/scopes and family UI are not implemented (P1). |
 | 11 | Photos: up to 10 MB, format checks, antivirus, EXIF location stripping; medical documents private. | **P0-3 implemented:** files are scanned before storage by ClamAV INSTREAM (`DOG_FILES_ANTIVIRUS_MODE=clamav`, fail-closed → `503 file_scan_unavailable`); infected uploads are rejected (`422 file_infected`) and isolated in a private quarantine prefix with admin-only metadata list/purge; JPEG/PNG/WebP are structurally validated and stripped of EXIF/GPS/XMP/comments/unknown ancillary/trailing data before the sanitized bytes are stored; PDFs are kept byte-for-byte but scanned and owner-private; 10 MB limit, magic-byte checks, private signed URLs and cleanup remain. Remaining: production AV engine/host operations, signature updates/monitoring, quarantine auto-retention policy and a human media-moderation queue. |
 | 12 | Notifications: **Push + email**; configurable notifications about reminders, lost pets, moderation and community activity. | Email confirmation mail infrastructure (P0-1) is implemented: SMTP gateway + transactional `email_outbox` + scheduled dispatcher, used only for verification emails so far. No other email/push delivery yet: reminders are stored/shown in app; community/lost-pet/moderation are in-app only; no notification preference UI. Full multi-topic push+email is P1. |
-| 13 | Public dog cards only with the owner's voluntary consent; add public card search, reports and protection from mass scraping. | Opt-in public card by id exists (`GET /api/v1/public/dogs/{id}`) and exposes only name/photo/breed/sex/age. No directory/search/report/anti-scraping controls yet (P1). |
-| 14 | Public viewing of allowed materials is allowed; creating publications only after authorization; rate limiting and anti-spam protection. | All current endpoints still require authentication; there is no public read yet. Rate limiting and anti-spam are not implemented (P0-5); public read scope remains to be implemented. |
+| 13 | Public dog cards only with the owner's voluntary consent; add public card search, reports and protection from mass scraping. | Opt-in card by link exists (`GET /api/v1/public/dogs/{id}`) and is now readable by any visitor including guests (P0-5, per-IP/user rate limit), exposing only name/photo/breed/sex/age; hidden/missing return the same 404. No directory/search, user reports on cards or dedicated anti-scraping controls yet (P1). |
+| 14 | Public viewing of allowed materials is allowed; creating publications only after authorization; rate limiting and anti-spam protection. | **P0-5 implemented:** anonymous public GET allowlist for cities, place categories/search/detail, published reviews, active lost-pet feed/detail, published community feed and opt-in dog cards; city feeds require `cityId` for guests; all writes, own lists, profile, dogs/health/reminders, attachments, moderation/admin/export stay authenticated. DB-backed fixed-window rate limits (per IP/email/user, hashed identifiers) return `429 rate_limited` with `Retry-After`/`X-RateLimit-*`; public read limited per anonymous IP or authenticated user. Frontend public pages show a guest city chooser and login CTAs for write actions. Remaining: production thresholds/edge WAF/CAPTCHA/spam scoring, trusted proxy headers, caching (open). |
 | 15 | Place photos and comments: add later; they must pass moderation. | Not implemented. Place reviews (text + rating, moderated) exist; place photos/comments are P2. |
 | 16 | Separate **admin panel** for administrators: users, moderators, reports, publications, blocks and action journal. | **P0-2 implemented:** ADMIN-only `/admin` and `/api/v1/admin/**` with overview, user search/list, `USER`↔`MODERATOR` role toggle, account block/unblock (reason required, sessions revoked, `403 account_blocked`), content reports queue (resolve/dismiss with note), appeals queue (uphold/overturn), all-publications list with state/type filters and pending approve/reject via moderation endpoints, and audit journal (actor/target emails + codes/ids only). `ADMIN` role itself is still assigned via SQL, never through API; publishing-content takedown from a report is not implemented. |
 | 17 | Lost-pet reports: 30-day publication, possible **+30-day extension**; allow photos for found dogs; nearby notifications, reports, closing after found. | 30-day expiry after approval, moderation, city feed, author close and linked own-dog photo preview exist. Missing: +30-day extension flow, photo upload for found/no-profile dogs, nearby alerts, reports (P1). |
@@ -113,8 +118,14 @@ before or during the relevant slice:
   only idempotent non-personal tombstone ids and anonymized audit/moderation
   rows (ids, action codes, timestamps) are kept; no background job reconciles
   orphaned S3 objects if deletion fails after commit.
-- **Rate limiting/anti-spam (P0-5):** thresholds per action/user/IP, response
-  codes/headers, CAPTCHA vs throttling, report/block tooling.
+- **Rate limiting/anti-spam (P0-5 follow-ups):** production thresholds per
+  rule/user/IP are technical defaults (see below) and need product/security
+  tuning; `DOG_RATE_LIMIT_PEPPER` must be a unique production secret. Currently
+  PostgreSQL fixed windows (shared across instances, fail-closed) are used;
+  CAPTCHA vs smarter throttling, device/fingerprint tooling, edge/CDN/WAF
+  anti-bot rules, trusted reverse-proxy forwarded-header configuration and
+  public read caching remain open. Existing pre-moderation/validation/unique
+  constraints are the anti-spam baseline.
 - **Maps (P1):** OSM tile provider/usage policy and attribution details,
   compatible geocoder choice, route deep-link template.
 - **Notifications (P1):** production push VAPID contact/subject and email
@@ -192,17 +203,18 @@ replaces them. They do not override the product decisions above.
 - Roles `USER`/`MODERATOR`/`ADMIN` are stored in the database; registration
   always creates `USER`; moderation endpoints require `MODERATOR` or `ADMIN`.
   Role management is operational only until the P0 admin panel is built.
-- Generic reports (`POST /api/v1/reports`), rate limits and place photos/comments
-  are not implemented in slice 6.
+- Generic reports (`POST /api/v1/reports`) were added later in P0-2; public reading
+  and rate limits were added later in P0-5; place photos/comments remain P2.
 
 ### Slice 7 defaults
 
-- All lost-pet endpoints require a bearer token. Reports are bound to the
+- Lost-pet writes/own lists require a bearer token; reports are bound to the
   author's profile city (`400 profile_city_required` without a completed city
-  profile). The feed shows only active, non-expired reports of the caller's
-  city; public detail is readable by any signed-in user while `ACTIVE`, `CLOSED`
-  or effectively `EXPIRED`, and hidden (`404 lost_pet_report_not_found`) for
-  `NEEDS_REVIEW`/`REJECTED`.
+  profile). The feed shows only active, non-expired reports of the requested
+  city (profile city fallback for authenticated callers; `cityId` required for
+  guests since P0-5). Public detail is readable without login (P0-5) while
+  `ACTIVE`, `CLOSED` or effectively `EXPIRED`, and hidden
+  (`404 lost_pet_report_not_found`) for `NEEDS_REVIEW`/`REJECTED`.
 - `approxLat`/`approxLon` are optional and sent as a pair. The browser rounds
   geolocation-derived values and the server rounds any supplied values to two
   decimals (roughly 1 km); a database constraint rejects finer coordinates.
@@ -220,8 +232,9 @@ replaces them. They do not override the product decisions above.
 ### Slice 8 defaults
 
 - Chosen flow #3: local groups/feed, implemented as one city-local text feed.
-  All community endpoints require a bearer token; feed/create require a completed
-  profile city; `GET .../mine` works without a city. Posts are created
+  Community writes and own lists require a bearer token; feed/create require a
+  completed profile city (P0-5 later allowed anonymous public reads with an
+  explicit `cityId`); `GET .../mine` works without a city. Posts are created
   `NEEDS_REVIEW` → moderator `PUBLISHED` (`publishedAt=moderatedAt=now`) or
   `REJECTED`; repeated decisions return `409 moderation_conflict`; audits are
   `COMMUNITY_POST_PUBLISHED`/`COMMUNITY_POST_REJECTED`. Post bodies are plain
@@ -496,6 +509,115 @@ replaces them. They do not override the product decisions above.
   retention list, orphan-object reconciliation after failed post-commit S3
   deletes, deletion/audit export notifications, and whether anonymized
   moderation/audit history should ever be physically purged.
+
+### P0-5 rate limiting, anti-spam and public read defaults
+
+- **Engine/storage:** `V15__rate_limiting.sql` creates `rate_limit_buckets`
+  (`bucket_key varchar(128) PK`, `window_start`, `counter`, `updated_at`).
+  `RateLimitService` performs a single atomic fixed-window PostgreSQL upsert
+  (`ON CONFLICT ... DO UPDATE ... RETURNING`), so limits are shared across
+  instances. Identifiers are never stored raw: key is
+  `<rule>:<scope>:<HMAC-SHA256(pepper, identifier)>` (max ~95 chars); callers
+  normalize emails (trim/lowercase) and the service normalizes identifiers.
+  Configure `DOG_RATE_LIMIT_ENABLED` (default true) and a unique
+  `DOG_RATE_LIMIT_PEPPER` (dev default in `.env.example`). Each attempt is
+  counted in its own `REQUIRES_NEW` transaction, so a failed validation or
+  rolled-back business transaction cannot erase the attempt; blocked calls
+  throw inside that transaction (counter stays at/over limit until reset).
+  Expired buckets are pruned opportunistically (256th check) when
+  `window_start` is older than 8 days (above max allowed window 7 days).
+  DB errors fail closed. No rate-limit identifier/PII is logged.
+- **429 contract:** `RateLimitedException` extends the unified API error:
+  HTTP 429, `{code:"rate_limited", message:"Too many requests; please retry later"}`,
+  headers `Retry-After` (ceil seconds until window reset, min 1),
+  `X-RateLimit-Limit`, `X-RateLimit-Remaining: 0`, `X-RateLimit-Reset`
+  (epoch seconds). Frontend maps the code to
+  «Слишком много запросов. Попробуйте чуть позже.».
+- **Default rules** (`DOG_RATE_LIMIT_<RULE>_LIMIT` / `_WINDOW`; limits 1..100000,
+  windows positive ≤7 days): `register-ip` 10/PT1H, `register-email` 3/PT1H,
+  `login-ip` 30/PT5M, `login-email` 10/PT15M, `resend-ip` 10/PT1H,
+  `resend-email` 3/PT1H, `verify-ip` 60/PT15M, `public-read` 120/PT1M,
+  `community-post-user` 10/PT1H, `lost-pet-user` 10/PT1H,
+  `place-suggestion-user` 10/PT1H, `review-user` 10/PT1H, `report-user`
+  20/PT1H, `appeal-user` 10/PT1H, `upload-user` 30/PT1H. Auth hooks are in
+  `AuthController` (IP via `ClientIpResolver`: socket peer `getRemoteAddr()`;
+  email normalized and checked as a second bucket; register/login/resend check
+  IP then email, verify checks IP). Content hooks are at the start of owning
+  services (`CommunityPostService.create`, `LostPetReportService.create`,
+  `PlaceSuggestionService.create`, `ReviewService.create`, `ReportService.submit`,
+  `AppealService.submit`, `AttachmentService.store` for photo + health uploads)
+  before business validation/moderation. Login/resend/register successful and
+  failed attempts count; existing generic responses/cooldowns stay.
+- **Public read scope:** `SecurityConfig` keeps POST/PUT/PATCH/DELETE and private
+  GET routes authenticated; explicit GET `permitAll` allowlist:
+  `/api/v1/cities`, `/api/v1/places/categories`, `/api/v1/places/nearby`,
+  `/api/v1/places/*`, `/api/v1/places/*/reviews`, `/api/v1/public/dogs/*`,
+  `/api/v1/community/posts`, `/api/v1/lost-pet-reports`,
+  `/api/v1/lost-pet-reports/*` — with explicit earlier authenticated matchers
+  for `/api/v1/community/posts/mine`, `/api/v1/lost-pet-reports/mine` and
+  `/api/v1/places/suggestions`. `PublicReadRateLimitInterceptor` (registered for
+  `/api/v1/**` MVC paths) enforces `public-read` on GET allowlist paths
+  (including invalid UUID probes) keyed by authenticated `user:<id>` or
+  anonymous `ip:<hmac>`; `/places/suggestions`, `/mine`, `/reviews/me` are
+  excluded and remain private. Community and lost-pet feed services accept
+  nullable `AuthenticatedUser` plus optional `cityId`; anonymous without
+  `cityId` gets `400 city_required`, malformed/unknown `cityId` gets
+  `400 invalid_filter`; authenticated without `cityId` keeps profile-city
+  fallback; passing `cityId` reads that city's public feed. Only `PUBLISHED`
+  posts, `ACTIVE` non-expired reports in feeds, publicly readable report detail
+  (active/closed/expired), published reviews with `PlaceReviewPageResponse`
+  (no author identity), published non-demo places and opt-in public dog cards
+  are returned; pending/rejected/hidden return the same 404 as missing. Dog
+  public card no longer requires a principal; `PublicDogResponse` remains
+  name/breed/sex/age/photo only. No private responses gained anonymous access.
+- **Frontend:** public pages `/map`, `/places/{id}`, `/community`, `/lost-pets`,
+  `/dogs/{id}` no longer gate on login. New `PublicCityChooser` + nullable-token
+  `CityPicker` fetch public cities; `/map`, `/community`, `/lost-pets` use
+  profile city for signed-in users and guest-selected city for anonymous
+  visitors, sending `cityId` to public feed/search calls. Guests see login CTAs
+  instead of create/report/review/appeal/close controls and no "my" sections;
+  `/places/{id}` shows public reviews and a login block for own review;
+  `/dogs/{id}` loads anonymous and shows generic unavailable state on
+  hidden/missing. `/community/new`, `/lost-pets/new`, `/places/suggest` retain
+  login gates. `api.ts` adds `city_required` and `rate_limited` messages and
+  optional tokens/cityId on public reads.
+- **Tests/live:** `RateLimitIntegrationTest` (7 Testcontainers Postgres tests
+  with low per-test limits: register IP/email + hashed keys, login email limiter
+  + Retry-After/reset, login IP per different emails, resend/verify limits,
+  public-read IP/user buckets + private bypass, all content rules per user/action,
+  upload limit before validation). `PublicReadIntegrationTest` (4 tests:
+  anonymous categories/nearby/detail/reviews/pending hiding + write 401s;
+  opt-in dog card anonymous hidden/visible/hidden again + private 401s;
+  city-required/invalid filters, city isolation for community + lost-pet feeds,
+  pending hiding, detail 404s, private writes; full private GET/POST matrix +
+  invalid bearer). Existing tests that call public GET endpoints were updated
+  to new 200/400/404 expectations; existing integration tests set
+  `doghood.rate-limit.enabled=false` to avoid cross-test quotas;
+  `LostPetReportsIntegrationTest` now starts its own MinIO container like the
+  other upload tests (removes local-compose dependency). Full `./mvnw -B verify`
+  passed **62 tests, 0 failures**. Playwright `tests/public-read.spec.ts` (3:
+  guest city feeds with write controls hidden, 429 localized error/retry, guest
+  dog card public/hidden) plus updated `community/lost-pets/places/shell` specs
+  passed **78 tests** on mobile+desktop; lint/typecheck/build 0.
+- **Live:** real backend + PostgreSQL V15 + MinIO + ClamAV, explicit small P0-5
+  env thresholds (`REGISTER_IP_LIMIT=6`, `REGISTER_EMAIL_LIMIT=1`,
+  `LOGIN_EMAIL_LIMIT=3`, `LOGIN_IP_LIMIT=20`, `VERIFY_IP_LIMIT=20`,
+  `PUBLIC_READ_LIMIT=25`, content limits 1–2, `REVIEW_USER_LIMIT=1`,
+  `REPORT_USER_LIMIT=1`, `APPEAL_USER_LIMIT=1`, pepper
+  `live-check-rate-limit-pepper`, notifications scheduling off, demo fixtures
+  off) passed **177 assertions**: content-limit 429s for post/lost/suggestion/
+  review/report/appeal, all public read flows + `city_required`/`invalid_filter`,
+  pending/hidden isolation and no author identity, 401 on private endpoints and
+  anonymous writes, public-read IP bucket exhaustion (25) while authenticated
+  user bucket still works, login-email 429 + another account ok, register
+  email/IP 429s, bucket keys only rule/scope/HMAC hex (no emails/ids/IPs),
+  clean backend logs (no emails/tokens/passwords). Synthetic rows/rate buckets
+  cleaned (`CLEANUP_LEFT=0`, `BUCKETS_LEFT=0`), backend stopped, port 8080 free.
+- **Open:** production threshold values and per-endpoint tuning, CAPTCHA or
+  smarter spam scoring/device checks, edge/CDN/WAF bot protection, trusted proxy
+  forwarded headers (`server.forward-headers-strategy`) so socket IP reflects
+  real clients behind a proxy, public read caching/CDN, and whether fixed
+  windows should become sliding windows/Redis in a larger deployment.
 
 Per `Doghood_OpenCode_Master_Prompt_2026.md`: if requirements conflict, stop and
 ask; unresolved product details are recorded here as `OPEN QUESTION`.

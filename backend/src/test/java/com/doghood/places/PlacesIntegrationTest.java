@@ -49,7 +49,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "doghood.places.demo-fixtures-enabled=true",
-        "doghood.notifications.scheduling-enabled=false"
+        "doghood.notifications.scheduling-enabled=false",
+        "doghood.rate-limit.enabled=false"
 })
 @AutoConfigureMockMvc
 @Testcontainers
@@ -96,13 +97,13 @@ class PlacesIntegrationTest {
         mockMvc.perform(get("/api/v1/places/nearby")
                         .param("lat", DEMO_CENTER_LAT)
                         .param("lon", DEMO_CENTER_LON))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("unauthenticated"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isArray());
         mockMvc.perform(get("/api/v1/places/categories"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isOk());
         mockMvc.perform(get("/api/v1/places/d0000000-0000-4000-8000-000000000001"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("unauthenticated"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.demo").value(true));
 
         String bearer = register("places-viewer@example.com");
 

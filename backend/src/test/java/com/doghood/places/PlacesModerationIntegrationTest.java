@@ -50,7 +50,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "doghood.places.demo-fixtures-enabled=true",
-        "doghood.notifications.scheduling-enabled=false"
+        "doghood.notifications.scheduling-enabled=false",
+        "doghood.rate-limit.enabled=false"
 })
 @AutoConfigureMockMvc
 @Testcontainers
@@ -419,9 +420,11 @@ class PlacesModerationIntegrationTest {
         String moderator = registerModerator("review-moderator@example.com");
         String placeId = REVIEWABLE_PLACE_ID.toString();
 
-        // Anonymous access is rejected.
+        // Published reviews are publicly readable; creating/own review stay authenticated.
         mockMvc.perform(get("/api/v1/places/{id}/reviews", placeId))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0))
+                .andExpect(jsonPath("$.items").isEmpty());
         mockMvc.perform(post("/api/v1/places/{id}/reviews", placeId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("rating", 5, "text", "Анонимный отзыв не пройдёт"))))

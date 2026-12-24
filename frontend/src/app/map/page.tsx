@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { PublicCityChooser } from "@/components/PublicCityChooser";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
 import {
   api,
   errorMessage,
+  type City,
   type PlaceAttributeKey,
   type PlaceCategory,
   type PlaceSummary,
@@ -66,7 +68,9 @@ function validateQuery(value: string): string | null {
 export default function MapPage() {
   const { token, profile } = useAuth();
   const needsOnboarding = Boolean(token && profile && !profile.onboardingCompleted);
-  const city = profile?.city ?? null;
+  const [publicCity, setPublicCity] = useState<City | null>(null);
+  const activeCity = profile?.city ?? (token ? null : publicCity);
+  const city = activeCity;
   const center: Coordinates | null =
     city && city.centerLat !== null && city.centerLon !== null
       ? { lat: city.centerLat, lon: city.centerLon }
@@ -74,9 +78,7 @@ export default function MapPage() {
   const cityName = city?.name ?? "города";
 
   const [categories, setCategories] = useState<PlaceCategory[]>([]);
-  const [categoriesStatus, setCategoriesStatus] = useState<LoadStatus>(
-    token && !needsOnboarding ? "loading" : "idle",
-  );
+  const [categoriesStatus, setCategoriesStatus] = useState<LoadStatus>("loading");
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
   const [categoriesReloadKey, setCategoriesReloadKey] = useState(0);
 
@@ -102,7 +104,7 @@ export default function MapPage() {
   const searchRequestSeq = useRef(0);
 
   useEffect(() => {
-    if (!token || needsOnboarding) return;
+    if (needsOnboarding) return;
 
     let cancelled = false;
 
@@ -128,7 +130,6 @@ export default function MapPage() {
     offset: number,
     append: boolean,
   ): Promise<void> {
-    if (!token) return;
     const requestId = ++searchRequestSeq.current;
 
     if (append) {
@@ -293,19 +294,6 @@ export default function MapPage() {
     void executeSearch(activeSearch, 0, false);
   }
 
-  if (!token) {
-    return (
-      <Screen title="Карта" subtitle="Поиск мест, дружелюбных к собакам">
-        <StatePanel
-          kind="empty"
-          title="Войдите в аккаунт"
-          description="Поиск мест рядом доступен авторизованным пользователям Doghood."
-          action={{ href: "/login", label: "Войти" }}
-        />
-      </Screen>
-    );
-  }
-
   if (needsOnboarding) {
     return (
       <Screen title="Карта" subtitle="Поиск мест, дружелюбных к собакам">
@@ -364,6 +352,25 @@ export default function MapPage() {
         Места показываются списком с расстоянием по координатам.
       </p>
 
+      {!token ? (
+        <PublicCityChooser
+          titleId="map-public-city-title"
+          title="Город для поиска"
+          description="Публичный поиск мест доступен без входа. Выберите город, чтобы искать от его центра, или используйте геолокацию."
+          selectedCity={publicCity}
+          onSelect={(nextCity) => {
+            setPublicCity(nextCity);
+            setAnchor(null);
+            setActiveSearch(null);
+            setResults([]);
+            setTotal(0);
+            setSearchStatus("idle");
+            setGeoState("idle");
+            setGeoMessage(null);
+          }}
+        />
+      ) : null}
+
       <div className="place-toolbar">
         <p className="form-hint">
           Знаете место, которого нет в списке? Предложите его — после проверки модератором
@@ -407,8 +414,9 @@ export default function MapPage() {
         ) : null}
         {!center ? (
           <p className="form-hint">
-            В профиле не указаны координаты центра города, поэтому запасная точка
-            недоступна. Можно использовать геолокацию.
+            {token
+              ? "В профиле не указаны координаты центра города, поэтому запасная точка недоступна. Можно использовать геолокацию."
+              : "Выберите город выше, чтобы искать от его центра, или используйте геолокацию без выбора города."}
           </p>
         ) : null}
         {anchor ? (

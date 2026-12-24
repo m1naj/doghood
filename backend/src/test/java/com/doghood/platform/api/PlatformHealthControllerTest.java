@@ -4,6 +4,8 @@ import com.doghood.identity.security.ApiAccessDeniedHandler;
 import com.doghood.identity.security.ApiAuthenticationEntryPoint;
 import com.doghood.identity.security.BearerAuthenticationFilter;
 import com.doghood.identity.security.SecurityConfig;
+import com.doghood.platform.ratelimit.PublicReadRateLimitInterceptor;
+import com.doghood.platform.ratelimit.RateLimitWebConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -23,7 +25,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                         SecurityConfig.class,
                         BearerAuthenticationFilter.class,
                         ApiAuthenticationEntryPoint.class,
-                        ApiAccessDeniedHandler.class
+                        ApiAccessDeniedHandler.class,
+                        PublicReadRateLimitInterceptor.class,
+                        RateLimitWebConfig.class
                 }
         )
 )

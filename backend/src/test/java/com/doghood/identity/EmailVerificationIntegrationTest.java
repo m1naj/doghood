@@ -40,7 +40,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "doghood.notifications.scheduling-enabled=false")
+@SpringBootTest(properties = {
+        "doghood.notifications.scheduling-enabled=false",
+        "doghood.rate-limit.enabled=false"
+})
 @AutoConfigureMockMvc
 @Testcontainers
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)

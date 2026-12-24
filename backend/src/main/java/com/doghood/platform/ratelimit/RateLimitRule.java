@@ -1,0 +1,29 @@
+package com.doghood.platform.ratelimit;
+
+public enum RateLimitRule {
+    REGISTER_IP("register-ip"),
+    REGISTER_EMAIL("register-email"),
+    LOGIN_IP("login-ip"),
+    LOGIN_EMAIL("login-email"),
+    RESEND_IP("resend-ip"),
+    RESEND_EMAIL("resend-email"),
+    VERIFY_IP("verify-ip"),
+    PUBLIC_READ("public-read"),
+    COMMUNITY_POST_USER("community-post-user"),
+    LOST_PET_USER("lost-pet-user"),
+    PLACE_SUGGESTION_USER("place-suggestion-user"),
+    REVIEW_USER("review-user"),
+    REPORT_USER("report-user"),
+    APPEAL_USER("appeal-user"),
+    UPLOAD_USER("upload-user");
+
+    private final String key;
+
+    RateLimitRule(String key) {
+        this.key = key;
+    }
+
+    public String key() {
+        return key;
+    }
+}

@@ -34,7 +34,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "doghood.places.demo-fixtures-enabled=false",
-        "doghood.notifications.scheduling-enabled=false"
+        "doghood.notifications.scheduling-enabled=false",
+        "doghood.rate-limit.enabled=false"
 })
 @AutoConfigureMockMvc
 @Testcontainers

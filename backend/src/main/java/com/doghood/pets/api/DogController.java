@@ -106,15 +106,12 @@ public class DogController {
     }
 
     /**
-     * Public card for other signed-in users. The dog's owner must have enabled
-     * {@code publicProfile}; otherwise the response is the same 404 as for a
-     * missing dog.
+     * Public opt-in card for any visitor (including anonymous guests). The dog's
+     * owner must have enabled {@code publicProfile}; otherwise the response is
+     * the same 404 as for a missing dog.
      */
     @GetMapping("/public/dogs/{id}")
-    public PublicDogResponse publicProfile(
-            @AuthenticationPrincipal AuthenticatedUser viewer,
-            @PathVariable UUID id
-    ) {
+    public PublicDogResponse publicProfile(@PathVariable UUID id) {
         return dogs.getPublicProfile(id);
     }
 }

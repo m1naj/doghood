@@ -520,14 +520,71 @@ test("map explains denied geolocation and recovers from a failed search via city
   await expectNoHorizontalOverflow(page);
 });
 
-test("places screens require an authenticated account", async ({ page }) => {
+test("guest can browse the public map, choose a city and open a place card without login", async ({
+  page,
+}) => {
+  const searchUrls: URL[] = [];
+  await mockCategories(page);
+  await page.route(/\/api\/v1\/cities(\?.*)?$/, async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() !== "GET") {
+      await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+      return;
+    }
+    await json(route, 200, [CITY]);
+  });
+  await page.route(/\/api\/v1\/places\/nearby(\?.*)?$/, async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() !== "GET") {
+      await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+      return;
+    }
+    searchUrls.push(new URL(route.request().url()));
+    await json(route, 200, { items: [MOCK_VERIFIED], total: 1, limit: 10, offset: 0 });
+  });
+  await page.route(`**/api/v1/places/${MOCK_VERIFIED_ID}`, async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() === "GET") {
+      await json(route, 200, MOCK_VERIFIED_DETAIL);
+      return;
+    }
+    await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+  });
+  await page.route(new RegExp(`/api/v1/places/${MOCK_VERIFIED_ID}/reviews(\\?.*)?$`), async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() === "GET") {
+      await json(route, 200, { items: [], total: 0, averageRating: null, limit: 5, offset: 0 });
+      return;
+    }
+    await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+  });
+
   await page.goto("/map");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Карта");
-  await expect(page.getByText("Войдите в аккаунт")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Войти" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Город для поиска" })).toBeVisible();
+  await page.getByRole("button", { name: "Москва", exact: true }).click();
+  await expect(page.getByText("Выбран город: Москва.")).toBeVisible();
+  await page.getByRole("button", { name: "Искать в центре города Москва" }).click();
 
-  await page.goto(`/places/${PARK_ID}`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Карточка места");
-  await expect(page.getByText("Нужно войти в аккаунт")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Войти" })).toBeVisible();
+  await expect(page.locator(".place-results__summary")).toHaveText(
+    "Найдено мест: 1. Показано: 1.",
+  );
+  expect(searchUrls).toHaveLength(1);
+  expect(searchUrls[0].searchParams.get("lat")).toBe("55.751244");
+  expect(searchUrls[0].searchParams.get("lon")).toBe("37.618423");
+  await expect(
+    page.locator("article.place-card").filter({ hasText: MOCK_VERIFIED.name }),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: `Подробнее: ${MOCK_VERIFIED.name}` }).click();
+  await expect(page).toHaveURL(new RegExp(`/places/${MOCK_VERIFIED_ID}$`));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(MOCK_VERIFIED.name);
+  await expect(page.getByRole("heading", { name: "Статус и источник" })).toBeVisible();
+  await expect(
+    page.getByText("Публичные отзывы видны без входа. Чтобы оставить отзыв или пожаловаться"),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Войти" })).toHaveAttribute("href", "/login");
+  await expect(page.getByRole("button", { name: "Отправить отзыв на модерацию" })).toHaveCount(0);
+  await expect(page.getByText("Нужно войти в аккаунт")).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
 });

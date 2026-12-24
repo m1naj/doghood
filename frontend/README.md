@@ -66,6 +66,17 @@ links) and an account-deletion danger zone (current password + `УДАЛИТЬ`,
 client validation, server errors for `invalid_password`/`confirmation_mismatch`,
 cancel, disabled/loading states, cleared in-memory session and an «Аккаунт
 удалён» screen with a fresh-registration link).
+
+Public read (P0-5): `/map`, `/places/{id}`, `/community`, `/lost-pets` and
+`/dogs/{id}` open without login. Guests choose a city through
+`PublicCityChooser` (public cities API, reusing `CityPicker`) before loading
+community/lost-pet feeds or a map center; `/map` also works with browser
+geolocation without choosing a city. Guests see published/active/public content
+only and get login CTAs instead of create/report/review/appeal/close controls or
+personal «Мои …» sections; `/community/new`, `/lost-pets/new`, `/places/suggest`
+and private areas still require sign-in. API `429 rate_limited` responses are
+shown as «Слишком много запросов. Попробуйте чуть позже.» with the normal retry
+state.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community MVP is a text-only city feed with

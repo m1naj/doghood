@@ -65,7 +65,7 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
   const { id } = use(params);
   const { token } = useAuth();
   const [place, setPlace] = useState<PlaceDetail | null>(null);
-  const [status, setStatus] = useState<DetailStatus>(token ? "loading" : "idle");
+  const [status, setStatus] = useState<DetailStatus>("loading");
   const [error, setError] = useState<string | null>(null);
 
   const [reviews, setReviews] = useState<PlaceReview[]>([]);
@@ -104,8 +104,6 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
   }, [token]);
 
   useEffect(() => {
-    if (!token) return;
-
     let cancelled = false;
     api.getPlace(token, id)
       .then((item) => {
@@ -125,7 +123,7 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
   }, [token, id]);
 
   useEffect(() => {
-    if (!token || !place || place.demo) return;
+    if (!place || place.demo) return;
 
     const placeId = place.id;
     let cancelled = false;
@@ -143,6 +141,12 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
         setReviewsError(errorMessage(cause));
         setReviewsStatus("error");
       });
+
+    if (!token) {
+      return () => {
+        cancelled = true;
+      };
+    }
 
     api.getMyPlaceReview(token, placeId)
       .then((review) => {
@@ -165,19 +169,6 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
       cancelled = true;
     };
   }, [token, place, reviewsReloadKey]);
-
-  if (!token) {
-    return (
-      <Screen title="Карточка места" subtitle="Статус, источник и условия для собаки">
-        <StatePanel
-          kind="empty"
-          title="Нужно войти в аккаунт"
-          description="Карточки мест доступны авторизованным пользователям Doghood."
-          action={{ href: "/login", label: "Войти" }}
-        />
-      </Screen>
-    );
-  }
 
   if (status === "idle" || status === "loading") {
     return (
@@ -248,6 +239,7 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
 
   async function handleReviewSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (!authToken) return;
     const numericRating = Number(rating);
     if (!rating || !Number.isInteger(numericRating) || numericRating < 1 || numericRating > 5) {
       setReviewFormError("Выберите оценку от 1 до 5.");
@@ -529,7 +521,7 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
                           </span>
                         </div>
                         <p className="review-card__text">{review.text}</p>
-                        {ownReview?.id !== review.id ? (
+                        {authToken && ownReview?.id !== review.id ? (
                           <div className="review-card__actions">
                             <ReportForm
                               token={authToken}
@@ -561,6 +553,7 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
                 </>
               ) : null}
 
+              {authToken ? (
               <div className="review-own">
                 <h3 className="place-detail__subtitle">Ваш отзыв</h3>
                 {reviewSuccess ? (
@@ -676,6 +669,20 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
                   </form>
                 ) : null}
               </div>
+              ) : (
+                <div className="review-own">
+                  <h3 className="place-detail__subtitle">Ваш отзыв</h3>
+                  <p className="form-hint">
+                    Публичные отзывы видны без входа. Чтобы оставить отзыв или пожаловаться
+                    на чужой отзыв, войдите в аккаунт.
+                  </p>
+                  <div className="section-actions">
+                    <Link className="button button--secondary" href="/login">
+                      Войти
+                    </Link>
+                  </div>
+                </div>
+              )}
             </>
           )}
         </section>

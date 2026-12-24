@@ -35,7 +35,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "doghood.notifications.scheduling-enabled=false")
+@SpringBootTest(properties = {
+        "doghood.notifications.scheduling-enabled=false",
+        "doghood.rate-limit.enabled=false"
+})
 @AutoConfigureMockMvc
 @Testcontainers
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -82,13 +85,15 @@ class CommunityPostsIntegrationTest {
         TestState.moderator = moderator;
         TestState.moderatorId = moderatorId;
 
-        // Anonymous access is rejected on every endpoint.
+        // Anonymous access can read the public feed with a cityId, but cannot create or use own lists.
         mockMvc.perform(post("/api/v1/community/posts")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("body", POST1_BODY))))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("unauthenticated"));
-        mockMvc.perform(get("/api/v1/community/posts")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/community/posts"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("city_required"));
         mockMvc.perform(get("/api/v1/community/posts/mine")).andExpect(status().isUnauthorized());
         mockMvc.perform(delete("/api/v1/community/posts/" + UNKNOWN_ID)).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/moderation/queue")).andExpect(status().isUnauthorized());

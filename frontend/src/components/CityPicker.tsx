@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api, errorMessage, type City } from "@/lib/api";
 
 type CityPickerProps = {
-  token: string;
+  token: string | null;
   selectedCityId: string | null;
   onSelect: (city: City) => void;
 };

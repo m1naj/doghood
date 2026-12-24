@@ -42,11 +42,12 @@ public class LostPetReportController {
     @GetMapping
     public LostPetReportPageResponse feed(
             @AuthenticationPrincipal AuthenticatedUser viewer,
+            @RequestParam(required = false) String cityId,
             @RequestParam(required = false) String type,
             @RequestParam(required = false) String limit,
             @RequestParam(required = false) String offset
     ) {
-        return reports.feed(viewer, type, limit, offset);
+        return reports.feed(viewer, cityId, type, limit, offset);
     }
 
     @GetMapping("/mine")
@@ -55,11 +56,8 @@ public class LostPetReportController {
     }
 
     @GetMapping("/{id}")
-    public LostPetReportResponse get(
-            @AuthenticationPrincipal AuthenticatedUser viewer,
-            @PathVariable UUID id
-    ) {
-        return reports.get(viewer, id);
+    public LostPetReportResponse get(@PathVariable UUID id) {
+        return reports.get(id);
     }
 
     @PostMapping("/{id}/close")

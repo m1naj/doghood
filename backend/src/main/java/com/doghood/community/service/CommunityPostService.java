@@ -1,9 +1,12 @@
 package com.doghood.community.service;
 
+import com.doghood.common.api.CityRequiredException;
 import com.doghood.common.moderation.AppealTargetInfo;
 import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.common.moderation.ReportTargetInfo;
 import com.doghood.common.security.AuthenticatedUser;
+import com.doghood.platform.ratelimit.RateLimitRule;
+import com.doghood.platform.ratelimit.RateLimitService;
 import com.doghood.community.api.dto.CommunityPostPageResponse;
 import com.doghood.community.api.dto.CommunityPostRequest;
 import com.doghood.community.api.dto.CommunityPostResponse;
@@ -44,19 +47,27 @@ public class CommunityPostService {
     private final CommunityPostRepository posts;
     private final OwnerProfileRepository profiles;
     private final CityRepository cities;
+    private final RateLimitService rateLimits;
 
     public CommunityPostService(
             CommunityPostRepository posts,
             OwnerProfileRepository profiles,
-            CityRepository cities
+            CityRepository cities,
+            RateLimitService rateLimits
     ) {
         this.posts = posts;
         this.profiles = profiles;
         this.cities = cities;
+        this.rateLimits = rateLimits;
     }
 
     @Transactional
     public CommunityPostResponse create(AuthenticatedUser author, CommunityPostRequest request) {
+        rateLimits.enforce(
+                RateLimitRule.COMMUNITY_POST_USER,
+                "user",
+                author.userId().toString()
+        );
         City city = requireCity(author.userId());
         String body = normalizedBody(request.body());
         Instant now = Instant.now();
@@ -72,15 +83,17 @@ public class CommunityPostService {
     }
 
     /**
-     * Published posts of the viewer's profile city, newest publication first.
+     * Published posts of the requested city, or the viewer's profile city when
+     * no cityId is given. Anonymous viewers must pass a public cityId.
      */
     @Transactional(readOnly = true)
     public CommunityPostPageResponse feed(
             AuthenticatedUser viewer,
+            String cityIdRaw,
             String limitRaw,
             String offsetRaw
     ) {
-        City city = requireCity(viewer.userId());
+        City city = resolveFeedCity(viewer, cityIdRaw);
         int limit = parseLimit(limitRaw);
         int offset = parseOffset(offsetRaw);
 
@@ -225,6 +238,23 @@ public class CommunityPostService {
                 .filter(OwnerProfile::isOnboardingCompleted)
                 .map(OwnerProfile::getCity)
                 .orElseThrow(CommunityPostContextException::new);
+    }
+
+    private City resolveFeedCity(AuthenticatedUser viewer, String cityIdRaw) {
+        if (cityIdRaw != null && !cityIdRaw.isBlank()) {
+            UUID cityId;
+            try {
+                cityId = UUID.fromString(cityIdRaw.trim());
+            } catch (IllegalArgumentException exception) {
+                throw new InvalidCommunityFilterException();
+            }
+            return cities.findById(cityId)
+                    .orElseThrow(InvalidCommunityFilterException::new);
+        }
+        if (viewer == null) {
+            throw new CityRequiredException();
+        }
+        return requireCity(viewer.userId());
     }
 
     private static List<CommunityPostResponse> toResponses(

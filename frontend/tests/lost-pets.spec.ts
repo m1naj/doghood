@@ -597,10 +597,20 @@ test("lost-pet screens require login, recover from load errors and explain denie
     });
   });
 
-  // Guest gates.
+  // Guest can read the public board after choosing a city; creation still needs login.
+  await page.route(/\/api\/v1\/cities(\?.*)?$/, async (route) => {
+    if (await preflight(route)) return;
+    await json(route, 200, [CITY]);
+  });
   await page.goto("/lost-pets");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Потеряшки");
-  await expect(page.getByText("Нужно войти в аккаунт")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Войти, чтобы подать" })).toHaveAttribute(
+    "href",
+    "/login",
+  );
+  await expect(page.getByRole("heading", { name: "Город объявлений" })).toBeVisible();
+  await expect(page.getByText("Выберите город", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Мои объявления" })).toHaveCount(0);
   await page.goto("/lost-pets/new");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Подать объявление");
   await expect(page.getByText("Нужно войти в аккаунт")).toBeVisible();

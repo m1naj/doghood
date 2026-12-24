@@ -5,6 +5,8 @@ import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.identity.domain.City;
 import com.doghood.owner.domain.OwnerProfile;
 import com.doghood.owner.repo.OwnerProfileRepository;
+import com.doghood.platform.ratelimit.RateLimitRule;
+import com.doghood.platform.ratelimit.RateLimitService;
 import com.doghood.places.api.dto.PlaceCategoryResponse;
 import com.doghood.places.api.dto.PlaceSuggestionRequest;
 import com.doghood.places.api.dto.PlaceSuggestionResponse;
@@ -46,21 +48,25 @@ public class PlaceSuggestionService {
     private final PlaceRepository places;
     private final PlaceCategoryRepository categories;
     private final OwnerProfileRepository profiles;
+    private final RateLimitService rateLimits;
 
     public PlaceSuggestionService(
             PlaceSuggestionRepository suggestions,
             PlaceRepository places,
             PlaceCategoryRepository categories,
-            OwnerProfileRepository profiles
+            OwnerProfileRepository profiles,
+            RateLimitService rateLimits
     ) {
         this.suggestions = suggestions;
         this.places = places;
         this.categories = categories;
         this.profiles = profiles;
+        this.rateLimits = rateLimits;
     }
 
     @Transactional
     public PlaceSuggestionResponse create(UUID userId, PlaceSuggestionRequest request) {
+        rateLimits.enforce(RateLimitRule.PLACE_SUGGESTION_USER, "user", userId.toString());
         OwnerProfile profile = profiles.findByUserId(userId)
                 .filter(OwnerProfile::isOnboardingCompleted)
                 .filter(candidate -> candidate.getCity() != null)

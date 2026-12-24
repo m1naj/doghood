@@ -1,0 +1,92 @@
+package com.doghood.platform.ratelimit;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.time.Duration;
+
+/**
+ * Configurable fixed-window limits for abuse protection (P0-5). Identifiers are
+ * HMAC-hashed with {@code pepper} before storage; raw IPs, emails and user ids
+ * never enter the rate limit table or logs.
+ */
+@ConfigurationProperties(prefix = "doghood.rate-limit")
+public record RateLimitProperties(
+        boolean enabled,
+        String pepper,
+        Rule registerIp,
+        Rule registerEmail,
+        Rule loginIp,
+        Rule loginEmail,
+        Rule resendIp,
+        Rule resendEmail,
+        Rule verifyIp,
+        Rule publicRead,
+        Rule communityPostUser,
+        Rule lostPetUser,
+        Rule placeSuggestionUser,
+        Rule reviewUser,
+        Rule reportUser,
+        Rule appealUser,
+        Rule uploadUser
+) {
+
+    public record Rule(int limit, Duration window) {
+    }
+
+    public RateLimitProperties {
+        if (pepper == null || pepper.isBlank()) {
+            throw new IllegalArgumentException("doghood.rate-limit.pepper must not be blank");
+        }
+        registerIp = require(registerIp, "register-ip");
+        registerEmail = require(registerEmail, "register-email");
+        loginIp = require(loginIp, "login-ip");
+        loginEmail = require(loginEmail, "login-email");
+        resendIp = require(resendIp, "resend-ip");
+        resendEmail = require(resendEmail, "resend-email");
+        verifyIp = require(verifyIp, "verify-ip");
+        publicRead = require(publicRead, "public-read");
+        communityPostUser = require(communityPostUser, "community-post-user");
+        lostPetUser = require(lostPetUser, "lost-pet-user");
+        placeSuggestionUser = require(placeSuggestionUser, "place-suggestion-user");
+        reviewUser = require(reviewUser, "review-user");
+        reportUser = require(reportUser, "report-user");
+        appealUser = require(appealUser, "appeal-user");
+        uploadUser = require(uploadUser, "upload-user");
+    }
+
+    public Rule ruleFor(RateLimitRule rule) {
+        return switch (rule) {
+            case REGISTER_IP -> registerIp;
+            case REGISTER_EMAIL -> registerEmail;
+            case LOGIN_IP -> loginIp;
+            case LOGIN_EMAIL -> loginEmail;
+            case RESEND_IP -> resendIp;
+            case RESEND_EMAIL -> resendEmail;
+            case VERIFY_IP -> verifyIp;
+            case PUBLIC_READ -> publicRead;
+            case COMMUNITY_POST_USER -> communityPostUser;
+            case LOST_PET_USER -> lostPetUser;
+            case PLACE_SUGGESTION_USER -> placeSuggestionUser;
+            case REVIEW_USER -> reviewUser;
+            case REPORT_USER -> reportUser;
+            case APPEAL_USER -> appealUser;
+            case UPLOAD_USER -> uploadUser;
+        };
+    }
+
+    private static Rule require(Rule rule, String name) {
+        if (rule == null) {
+            throw new IllegalArgumentException("doghood.rate-limit." + name + " must be configured");
+        }
+        if (rule.limit() < 1 || rule.limit() > 100_000) {
+            throw new IllegalArgumentException(
+                    "doghood.rate-limit." + name + ".limit must be between 1 and 100000");
+        }
+        if (rule.window() == null || rule.window().isZero() || rule.window().isNegative()
+                || rule.window().compareTo(Duration.ofDays(7)) > 0) {
+            throw new IllegalArgumentException(
+                    "doghood.rate-limit." + name + ".window must be positive and at most 7 days");
+        }
+        return rule;
+    }
+}

@@ -27,7 +27,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "doghood.notifications.scheduling-enabled=false")
+@SpringBootTest(properties = {
+        "doghood.notifications.scheduling-enabled=false",
+        "doghood.rate-limit.enabled=false"
+})
 @AutoConfigureMockMvc
 @Testcontainers
 class AuthAndOnboardingIntegrationTest {
@@ -172,8 +175,8 @@ class AuthAndOnboardingIntegrationTest {
                     .andExpect(jsonPath("$.code").value("invalid_filter"));
         }
         mockMvc.perform(get("/api/v1/cities"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("unauthenticated"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].name").value("Москва"));
 
         mockMvc.perform(post("/api/v1/auth/logout").header("Authorization", bearer))
                 .andExpect(status().isNoContent());
