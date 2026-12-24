@@ -53,6 +53,9 @@ public class CommunityPost {
     @Column(name = "rejection_comment", length = 500)
     private String rejectionComment;
 
+    @Column(name = "auto_published", nullable = false)
+    private boolean autoPublished;
+
     protected CommunityPost() {
     }
 
@@ -110,11 +113,30 @@ public class CommunityPost {
         return rejectionComment;
     }
 
+    public boolean isAutoPublished() {
+        return autoPublished;
+    }
+
     public void publish(UUID moderatorId, Instant at) {
         if (status != CommunityPostStatus.NEEDS_REVIEW || moderatorId == null || at == null) {
             throw new IllegalStateException("Only posts awaiting moderation can be published");
         }
         applyPublication(moderatorId, at);
+    }
+
+    /** Trusted authors publish immediately without a moderator decision. */
+    public void publishByTrusted(Instant at) {
+        if (status != CommunityPostStatus.NEEDS_REVIEW || at == null) {
+            throw new IllegalStateException("Only posts awaiting moderation can be auto-published");
+        }
+        this.status = CommunityPostStatus.PUBLISHED;
+        this.publishedAt = at;
+        this.updatedAt = at;
+        this.moderatedBy = null;
+        this.moderatedAt = null;
+        this.autoPublished = true;
+        this.rejectionReason = null;
+        this.rejectionComment = null;
     }
 
     public void reject(

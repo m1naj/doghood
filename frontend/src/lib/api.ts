@@ -89,6 +89,8 @@ export type City = {
   centerLon: number | null;
 };
 
+export type TrustSource = "MANUAL" | "PHONE_EMAIL";
+
 export type OwnerProfile = {
   id: string;
   email: string;
@@ -97,6 +99,10 @@ export type OwnerProfile = {
   onboardingCompleted: boolean;
   role: UserRole;
   emailVerified: boolean;
+  phone: string | null;
+  phoneVerified: boolean;
+  trustedPublisher: boolean;
+  trustedSource: TrustSource | null;
 };
 
 export type AuthResponse = {
@@ -481,6 +487,7 @@ export type LostPetReport = {
   moderatedAt: string | null;
   rejectionReason: string | null;
   rejectionComment: string | null;
+  autoPublished: boolean;
 };
 
 export type LostPetReportPage = {
@@ -710,6 +717,10 @@ export type AdminUserItem = {
   blockedAt: string | null;
   blockedByEmail: string | null;
   blockReason: string | null;
+  phoneVerified: boolean;
+  trustedPublisher: boolean;
+  trustedSource: TrustSource | null;
+  trustedAt: string | null;
 };
 
 export type AdminAuditItem = {
@@ -840,6 +851,9 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   report_photo_not_allowed:
     "В объявлении с профилем собаки используется фото из её профиля.",
   post_not_found: "Публикация не найдена",
+  invalid_phone: "Укажите корректный номер телефона, например +7 999 123-45-67.",
+  phone_code_invalid: "Неверный или истёкший код подтверждения. Запросите новый код.",
+  phone_already_used: "Этот номер уже подтверждён другим аккаунтом.",
   block_target_not_found:
     "Публикация для блокировки не найдена или ещё не опубликована.",
   block_own_content: "Нельзя заблокировать самого себя.",
@@ -1684,6 +1698,35 @@ export const api = {
     return request<AdminUserItem>(
       `/api/v1/admin/users/${userId}/role`,
       { method: "PATCH", body: JSON.stringify({ role }) },
+      token,
+    );
+  },
+
+  changeUserTrust(token: string, userId: string, trusted: boolean) {
+    return request<AdminUserItem>(
+      `/api/v1/admin/users/${userId}/trust`,
+      { method: "PATCH", body: JSON.stringify({ trusted }) },
+      token,
+    );
+  },
+
+  requestPhoneCode(token: string, phone: string) {
+    return request<{ status: string; phone: string; expiresAt: string }>(
+      "/api/v1/me/phone/request",
+      { method: "POST", body: JSON.stringify({ phone }) },
+      token,
+    );
+  },
+
+  verifyPhoneCode(token: string, phone: string, code: string) {
+    return request<{
+      phone: string;
+      phoneVerified: boolean;
+      trustedPublisher: boolean;
+      trustedSource: TrustSource | null;
+    }>(
+      "/api/v1/me/phone/verify",
+      { method: "POST", body: JSON.stringify({ phone, code }) },
       token,
     );
   },

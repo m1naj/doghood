@@ -65,6 +65,45 @@ public class AdminUserService {
     }
 
     @Transactional
+    public AdminUserItem changeTrust(UUID adminId, UUID targetId, boolean trusted) {
+        if (targetId == null) {
+            throw new AdminUserNotFoundException();
+        }
+        AppUser target = requireEditableUser(adminId, targetId);
+        if (target.isTrustedPublisher() == trusted) {
+            throw new AdminConflictException();
+        }
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        if (trusted) {
+            target.grantTrustManually(adminId, now);
+            users.save(target);
+            audit.record(
+                    adminId,
+                    ModerationActionType.USER_TRUST_GRANTED,
+                    ModerationTargetType.USER,
+                    target.getId(),
+                    "source=MANUAL",
+                    now
+            );
+        } else {
+            String previous = target.getTrustedSource() == null
+                    ? "UNKNOWN"
+                    : target.getTrustedSource().name();
+            target.revokeTrust();
+            users.save(target);
+            audit.record(
+                    adminId,
+                    ModerationActionType.USER_TRUST_REVOKED,
+                    ModerationTargetType.USER,
+                    target.getId(),
+                    "previous=" + previous,
+                    now
+            );
+        }
+        return toItem(target);
+    }
+
+    @Transactional
     public AdminUserItem block(UUID adminId, UUID targetId, String rawReason) {
         String reason = normalizeReason(rawReason);
         AppUser target = requireEditableUser(adminId, targetId);
@@ -134,7 +173,11 @@ public class AdminUserService {
                 user.getCreatedAt(),
                 user.getBlockedAt(),
                 blockedByEmail,
-                user.getBlockReason()
+                user.getBlockReason(),
+                user.isPhoneVerified(),
+                user.isTrustedPublisher(),
+                user.getTrustedSource(),
+                user.getTrustedAt()
         );
     }
 

@@ -16,6 +16,8 @@ public interface AppUserRepository extends JpaRepository<AppUser, UUID> {
 
     boolean existsByEmail(String email);
 
+    boolean existsByPhoneE164AndPhoneVerifiedAtIsNotNullAndIdNot(String phoneE164, UUID id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select user from AppUser user where user.id = :id")
     Optional<AppUser> findByIdForUpdate(@Param("id") UUID id);

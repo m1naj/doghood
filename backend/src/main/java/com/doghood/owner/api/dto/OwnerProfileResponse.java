@@ -1,6 +1,7 @@
 package com.doghood.owner.api.dto;
 
 import com.doghood.common.security.UserRole;
+import com.doghood.identity.domain.TrustSource;
 
 import java.util.UUID;
 
@@ -11,6 +12,10 @@ public record OwnerProfileResponse(
         String locale,
         boolean onboardingCompleted,
         UserRole role,
-        boolean emailVerified
+        boolean emailVerified,
+        String phone,
+        boolean phoneVerified,
+        boolean trustedPublisher,
+        TrustSource trustedSource
 ) {
 }

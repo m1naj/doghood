@@ -34,6 +34,7 @@ public record LostPetReportResponse(
         Instant extendedAt,
         Instant moderatedAt,
         ModerationRejectionReason rejectionReason,
-        String rejectionComment
+        String rejectionComment,
+        boolean autoPublished
 ) {
 }

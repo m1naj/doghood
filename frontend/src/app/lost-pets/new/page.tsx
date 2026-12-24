@@ -312,9 +312,21 @@ export default function NewLostPetReportPage() {
       <div className="lost-pet-page">
         <div className="place-toolbar">
           <p className="form-hint">
-            Объявление будет привязано к городу <strong>{cityName}</strong> и после проверки
-            модератором появится в ленте для всех пользователей города. Не публикуйте точный
-            адрес проживания и личные контакты — достаточно приблизительного района.
+            {profile?.trustedPublisher ? (
+              <>
+                Вы доверенный автор: объявление будет привязано к городу{" "}
+                <strong>{cityName}</strong> и сразу появится в ленте, без проверки
+                модератором. Не публикуйте точный адрес проживания и личные контакты —
+                достаточно приблизительного района.
+              </>
+            ) : (
+              <>
+                Объявление будет привязано к городу <strong>{cityName}</strong> и после
+                проверки модератором появится в ленте для всех пользователей города. Не
+                публикуйте точный адрес проживания и личные контакты — достаточно
+                приблизительного района.
+              </>
+            )}
           </p>
           <Link className="button button--secondary" href="/lost-pets">
             К объявлениям
@@ -324,12 +336,14 @@ export default function NewLostPetReportPage() {
         {created ? (
           <section className="lost-pet-success card" role="status" aria-labelledby="lost-pet-created-title">
             <h2 className="section-title" id="lost-pet-created-title">
-              Объявление отправлено на модерацию
+              {created.status === "ACTIVE"
+                ? "Объявление опубликовано"
+                : "Объявление отправлено на модерацию"}
             </h2>
             <p className="form-hint">
-              После одобрения модератором оно появится в ленте города {cityName} для всех
-              пользователей города и будет действовать до указанной в объявлении даты
-              окончания. Сейчас оно видно только вам в разделе «Мои объявления».
+              {created.status === "ACTIVE"
+                ? `Доверенный автор: объявление сразу появилось в ленте города ${cityName} и будет действовать до указанной даты окончания.`
+                : `После одобрения модератором оно появится в ленте города ${cityName} для всех пользователей города и будет действовать до указанной в объявлении даты окончания. Сейчас оно видно только вам в разделе «Мои объявления».`}
             </p>
             {created.photo ? (
               <p className="success-note" role="status">
@@ -339,7 +353,8 @@ export default function NewLostPetReportPage() {
             {createdPhotoError ? (
               <p className="form-error" role="alert">
                 Объявление создано, но фото не загрузилось: {createdPhotoError} Вы можете
-                повторить загрузку в разделе «Мои объявления», пока объявление на модерации.
+                повторить загрузку в разделе «Мои объявления»
+                {created.status === "ACTIVE" ? "." : ", пока объявление на модерации."}
               </p>
             ) : null}
             <div className="form-actions">
@@ -591,7 +606,11 @@ export default function NewLostPetReportPage() {
 
             <div className="form-actions">
               <button type="submit" className="button button--primary" disabled={submitting}>
-                {submitting ? "Отправляем…" : "Отправить на модерацию"}
+                {submitting
+                  ? "Отправляем…"
+                  : profile?.trustedPublisher
+                    ? "Опубликовать"
+                    : "Отправить на модерацию"}
               </button>
               <button
                 type="button"

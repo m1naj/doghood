@@ -20,7 +20,9 @@ public enum RateLimitRule {
     APPEAL_USER("appeal-user"),
     UPLOAD_USER("upload-user"),
     HOUSEHOLD_INVITE_USER("household-invite-user"),
-    NOTIFICATION_SETTINGS_USER("notification-settings-user");
+    NOTIFICATION_SETTINGS_USER("notification-settings-user"),
+    PHONE_CODE_USER("phone-code-user"),
+    PHONE_CODE_PHONE("phone-code-phone");
 
     private final String key;
 

@@ -183,7 +183,12 @@ public class AccountExportService {
                 row.createdAt(),
                 row.onboardingCompleted(),
                 row.locale(),
-                cityInfo
+                cityInfo,
+                row.phoneE164(),
+                row.phoneVerified(),
+                row.trustedPublisher(),
+                row.trustedSource(),
+                row.trustedAt()
         );
     }
 

@@ -89,9 +89,20 @@ export default function NewCommunityPostPage() {
       <div className="community-page">
         <div className="place-toolbar">
           <p className="form-hint">
-            Публикация будет привязана к городу <strong>{cityName}</strong> и после проверки
-            модератором появится в ленте для всех пользователей города. Это текстовая лента,
-            а не мессенджер: комментарии, реакции и личные сообщения пока не входят в MVP.
+            {profile.trustedPublisher ? (
+              <>
+                Вы доверенный автор: публикация будет привязана к городу{" "}
+                <strong>{cityName}</strong> и сразу появится в ленте для всех пользователей
+                города, без проверки модератором.
+              </>
+            ) : (
+              <>
+                Публикация будет привязана к городу <strong>{cityName}</strong> и после проверки
+                модератором появится в ленте для всех пользователей города.
+              </>
+            )}{" "}
+            Это текстовая лента, а не мессенджер: комментарии, реакции и личные сообщения
+            пока не входят в MVP.
           </p>
           <Link className="button button--secondary" href="/community">
             К ленте
@@ -101,11 +112,14 @@ export default function NewCommunityPostPage() {
         {created ? (
           <section className="post-success card" role="status" aria-labelledby="community-created-title">
             <h2 className="section-title" id="community-created-title">
-              Публикация отправлена на модерацию
+              {created.status === "PUBLISHED"
+                ? "Публикация опубликована"
+                : "Публикация отправлена на модерацию"}
             </h2>
             <p className="form-hint">
-              После одобрения модератором публикация появится в ленте города {cityName} для
-              всех его жителей. Сейчас она видна только вам в разделе «Мои публикации».
+              {created.status === "PUBLISHED"
+                ? `Доверенный автор: публикация сразу появилась в ленте города ${cityName}.`
+                : `После одобрения модератором публикация появится в ленте города ${cityName} для всех его жителей. Сейчас она видна только вам в разделе «Мои публикации».`}
             </p>
             <div className="form-actions">
               <Link className="button button--primary" href="/community">
@@ -151,7 +165,11 @@ export default function NewCommunityPostPage() {
 
             <div className="form-actions">
               <button type="submit" className="button button--primary" disabled={submitting}>
-                {submitting ? "Отправляем…" : "Отправить на модерацию"}
+                {submitting
+                  ? "Отправляем…"
+                  : profile.trustedPublisher
+                    ? "Опубликовать"
+                    : "Отправить на модерацию"}
               </button>
               <button
                 type="button"

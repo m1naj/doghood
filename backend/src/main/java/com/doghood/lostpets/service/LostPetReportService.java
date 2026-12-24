@@ -8,6 +8,8 @@ import com.doghood.common.moderation.ReportTargetInfo;
 import com.doghood.common.safety.BlockTargetInfo;
 import com.doghood.common.security.AuthenticatedUser;
 import com.doghood.identity.domain.City;
+import com.doghood.identity.repo.CityRepository;
+import com.doghood.identity.service.PublisherTrustService;
 import com.doghood.moderation.domain.ModerationTargetType;
 import com.doghood.notifications.service.NotificationService;
 import com.doghood.platform.ratelimit.RateLimitRule;
@@ -76,6 +78,7 @@ public class LostPetReportService {
     private final NotificationService notifications;
     private final LostPetReportPhotoService reportPhotos;
     private final BlockVisibilityService blockVisibility;
+    private final PublisherTrustService trust;
     private final long expiryDays;
     private final long extensionDays;
 
@@ -89,6 +92,7 @@ public class LostPetReportService {
             NotificationService notifications,
             LostPetReportPhotoService reportPhotos,
             BlockVisibilityService blockVisibility,
+            PublisherTrustService trust,
             @Value("${doghood.lost-pets.expiry-days:30}") long expiryDays,
             @Value("${doghood.lost-pets.extension-days:30}") long extensionDays
     ) {
@@ -107,6 +111,7 @@ public class LostPetReportService {
         this.notifications = notifications;
         this.reportPhotos = reportPhotos;
         this.blockVisibility = blockVisibility;
+        this.trust = trust;
         this.expiryDays = expiryDays;
         this.extensionDays = extensionDays;
     }
@@ -164,7 +169,14 @@ public class LostPetReportService {
                 approxLon,
                 now
         );
+        boolean trusted = trust.isTrusted(author.userId());
+        if (trusted) {
+            report.publishByTrusted(now, now.plus(expiryDays, ChronoUnit.DAYS));
+        }
         reports.save(report);
+        if (trusted) {
+            notifications.notifyLostPetPublished(report);
+        }
         return toResponses(List.of(report), now).get(0);
     }
 
@@ -295,7 +307,10 @@ public class LostPetReportService {
         if (report.getDogId() != null) {
             throw new LostPetPhotoNotAllowedException();
         }
-        if (report.getStatus() != LostPetReportStatus.NEEDS_REVIEW) {
+        boolean pending = report.getStatus() == LostPetReportStatus.NEEDS_REVIEW;
+        boolean trustedAutoPublished = report.getStatus() == LostPetReportStatus.ACTIVE
+                && report.isAutoPublished();
+        if (!pending && !trustedAutoPublished) {
             throw new LostPetPhotoLockedException();
         }
         return report;
@@ -498,7 +513,8 @@ public class LostPetReportService {
                     report.getExtendedAt(),
                     report.getModeratedAt(),
                     report.getRejectionReason(),
-                    report.getRejectionComment()
+                    report.getRejectionComment(),
+                    report.isAutoPublished()
             ));
         }
         return result;

@@ -158,6 +158,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   USER_ROLE_CHANGED: "Изменена роль пользователя",
   USER_BLOCKED: "Пользователь заблокирован",
   USER_UNBLOCKED: "Пользователь разблокирован",
+  USER_TRUST_GRANTED: "Выдан флаг «Доверенный автор»",
+  USER_TRUST_REVOKED: "Отозван флаг «Доверенный автор»",
   REPORT_RESOLVED: "Жалоба: приняты меры",
   REPORT_DISMISSED: "Жалоба отклонена",
   QUARANTINE_PURGED: "Файл удалён из карантина",

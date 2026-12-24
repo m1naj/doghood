@@ -49,6 +49,25 @@ public class AppUser {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    @Column(name = "phone_e164", length = 20)
+    private String phoneE164;
+
+    @Column(name = "phone_verified_at")
+    private Instant phoneVerifiedAt;
+
+    @Column(name = "trusted_publisher", nullable = false)
+    private boolean trustedPublisher;
+
+    @Column(name = "trusted_source", length = 16)
+    @Enumerated(EnumType.STRING)
+    private TrustSource trustedSource;
+
+    @Column(name = "trusted_at")
+    private Instant trustedAt;
+
+    @Column(name = "trusted_by")
+    private UUID trustedBy;
+
     protected AppUser() {
     }
 
@@ -98,6 +117,83 @@ public class AppUser {
         if (emailVerifiedAt == null) {
             emailVerifiedAt = now;
         }
+        grantTrustByPhoneEmail(now);
+    }
+
+    public String getPhoneE164() {
+        return phoneE164;
+    }
+
+    public Instant getPhoneVerifiedAt() {
+        return phoneVerifiedAt;
+    }
+
+    public boolean isPhoneVerified() {
+        return phoneVerifiedAt != null && phoneE164 != null;
+    }
+
+    public boolean isTrustedPublisher() {
+        return trustedPublisher;
+    }
+
+    public TrustSource getTrustedSource() {
+        return trustedSource;
+    }
+
+    public Instant getTrustedAt() {
+        return trustedAt;
+    }
+
+    public UUID getTrustedBy() {
+        return trustedBy;
+    }
+
+    public void verifyPhone(String phoneE164, Instant now) {
+        if (phoneE164 == null || !phoneE164.matches("^\\+[1-9][0-9]{9,14}$") || now == null) {
+            throw new IllegalArgumentException("A valid E.164 phone and time are required");
+        }
+        this.phoneE164 = phoneE164;
+        this.phoneVerifiedAt = now;
+        grantTrustByPhoneEmail(now);
+    }
+
+    /** Auto-grant when both email and phone are verified; an existing manual grant stays manual. */
+    public void grantTrustByPhoneEmail(Instant now) {
+        if (now == null) {
+            throw new IllegalArgumentException("Grant time is required");
+        }
+        if (this.trustedPublisher || !isEmailVerified() || !isPhoneVerified()) {
+            return;
+        }
+        this.trustedPublisher = true;
+        this.trustedSource = TrustSource.PHONE_EMAIL;
+        this.trustedAt = now;
+        this.trustedBy = null;
+    }
+
+    /** Manual admin grant works without a verified phone and records the admin. */
+    public void grantTrustManually(UUID adminId, Instant now) {
+        if (this.trustedPublisher) {
+            throw new IllegalStateException("Account is already a trusted publisher");
+        }
+        if (adminId == null || now == null) {
+            throw new IllegalArgumentException("Admin and grant time are required");
+        }
+        this.trustedPublisher = true;
+        this.trustedSource = TrustSource.MANUAL;
+        this.trustedAt = now;
+        this.trustedBy = adminId;
+    }
+
+    /** Revokes the flag regardless of verified email/phone; verification data is kept. */
+    public void revokeTrust() {
+        if (!this.trustedPublisher) {
+            throw new IllegalStateException("Account is not a trusted publisher");
+        }
+        this.trustedPublisher = false;
+        this.trustedSource = null;
+        this.trustedAt = null;
+        this.trustedBy = null;
     }
 
     public Instant getBlockedAt() {
@@ -172,6 +268,12 @@ public class AppUser {
         this.passwordHash = newPasswordHash;
         this.role = UserRole.USER;
         this.emailVerifiedAt = null;
+        this.phoneE164 = null;
+        this.phoneVerifiedAt = null;
+        this.trustedPublisher = false;
+        this.trustedSource = null;
+        this.trustedAt = null;
+        this.trustedBy = null;
         this.enabled = false;
         this.blockedAt = at;
         this.blockedBy = this.id;

@@ -56,7 +56,7 @@ public class AdminReadRepository {
                        p.name AS title,
                        p.address AS preview,
                        s.created_at, s.moderated_at,
-                       CASE WHEN s.status = 'APPROVED' THEN s.moderated_at ELSE NULL END AS published_at,
+                       CASE WHEN s.status = 'APPROVED' THEN coalesce(s.moderated_at, s.created_at) ELSE NULL END AS published_at,
                        s.rejection_reason, s.rejection_comment
                 FROM place_suggestions s
                 JOIN places p ON p.id = s.place_id
@@ -401,6 +401,7 @@ public class AdminReadRepository {
         pageArgs.add(offset);
         RowMapper<AdminUserItem> mapper = (row, rowNum) -> {
             Instant verifiedAt = instant(row, "email_verified_at");
+            String trustedSourceRaw = row.getString("trusted_source");
             return new AdminUserItem(
                     uuid(row, "id"),
                     row.getString("email"),
@@ -410,12 +411,19 @@ public class AdminReadRepository {
                     instant(row, "created_at"),
                     instant(row, "blocked_at"),
                     row.getString("blocked_by_email"),
-                    row.getString("block_reason")
+                    row.getString("block_reason"),
+                    instant(row, "phone_verified_at") != null,
+                    row.getBoolean("trusted_publisher"),
+                    trustedSourceRaw == null
+                            ? null
+                            : com.doghood.identity.domain.TrustSource.valueOf(trustedSourceRaw),
+                    instant(row, "trusted_at")
             );
         };
         List<AdminUserItem> items = jdbc.query(
                 "SELECT u.id, u.email, u.role, u.enabled, u.email_verified_at, u.created_at, "
-                        + "u.blocked_at, u.block_reason, "
+                        + "u.blocked_at, u.block_reason, u.phone_verified_at, u.trusted_publisher, "
+                        + "u.trusted_source, u.trusted_at, "
                         + "CASE WHEN blocker.deleted_at IS NULL THEN blocker.email ELSE NULL END AS blocked_by_email "
                         + USERS_FROM + where + " ORDER BY u.created_at DESC, u.id DESC LIMIT ? OFFSET ?",
                 mapper,

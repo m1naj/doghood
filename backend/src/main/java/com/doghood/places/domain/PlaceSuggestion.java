@@ -47,6 +47,9 @@ public class PlaceSuggestion {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "auto_published", nullable = false)
+    private boolean autoPublished;
+
     protected PlaceSuggestion() {
     }
 
@@ -97,6 +100,24 @@ public class PlaceSuggestion {
 
     public void approve(UUID moderatorId, Instant at) {
         decide(PlaceSuggestionStatus.APPROVED, moderatorId, at, null, null);
+    }
+
+    public boolean isAutoPublished() {
+        return autoPublished;
+    }
+
+    /** Trusted authors publish a suggested place immediately without a moderator decision. */
+    public void publishByTrusted(Instant at) {
+        if (status != PlaceSuggestionStatus.PENDING || at == null) {
+            throw new IllegalStateException("Only pending suggestions can be auto-published");
+        }
+        this.status = PlaceSuggestionStatus.APPROVED;
+        this.moderatedBy = null;
+        this.moderatedAt = null;
+        this.autoPublished = true;
+        this.rejectionReason = null;
+        this.rejectionComment = null;
+        this.updatedAt = at;
     }
 
     public void reject(

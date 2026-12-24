@@ -640,7 +640,10 @@ export default function LostPetsPage() {
                         Видно только вам, пока модератор не проверит объявление.
                       </p>
                     ) : null}
-                    {report.status === "NEEDS_REVIEW" && !report.dog && authToken ? (
+                    {(report.status === "NEEDS_REVIEW" ||
+                      (report.status === "ACTIVE" && report.autoPublished)) &&
+                    !report.dog &&
+                    authToken ? (
                       <LostPetPhotoControl
                         token={authToken}
                         report={report}

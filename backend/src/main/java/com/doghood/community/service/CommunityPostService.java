@@ -24,6 +24,7 @@ import com.doghood.community.domain.CommunityPostStatus;
 import com.doghood.community.repo.CommunityPostRepository;
 import com.doghood.identity.domain.City;
 import com.doghood.identity.repo.CityRepository;
+import com.doghood.identity.service.PublisherTrustService;
 import com.doghood.owner.domain.OwnerProfile;
 import com.doghood.owner.repo.OwnerProfileRepository;
 import org.springframework.data.domain.PageRequest;
@@ -57,6 +58,7 @@ public class CommunityPostService {
     private final RateLimitService rateLimits;
     private final NotificationService notifications;
     private final BlockVisibilityService blockVisibility;
+    private final PublisherTrustService trust;
 
     public CommunityPostService(
             CommunityPostRepository posts,
@@ -64,7 +66,8 @@ public class CommunityPostService {
             CityRepository cities,
             RateLimitService rateLimits,
             NotificationService notifications,
-            BlockVisibilityService blockVisibility
+            BlockVisibilityService blockVisibility,
+            PublisherTrustService trust
     ) {
         this.posts = posts;
         this.profiles = profiles;
@@ -72,6 +75,7 @@ public class CommunityPostService {
         this.rateLimits = rateLimits;
         this.notifications = notifications;
         this.blockVisibility = blockVisibility;
+        this.trust = trust;
     }
 
     @Transactional
@@ -91,7 +95,14 @@ public class CommunityPostService {
                 body,
                 now
         );
+        boolean trusted = trust.isTrusted(author.userId());
+        if (trusted) {
+            post.publishByTrusted(now);
+        }
         posts.save(post);
+        if (trusted) {
+            notifications.notifyCommunityPostPublished(post);
+        }
         return toResponses(List.of(post), Map.of(city.getId(), city.getName())).get(0);
     }
 

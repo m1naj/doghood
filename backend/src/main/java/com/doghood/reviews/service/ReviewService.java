@@ -5,6 +5,7 @@ import com.doghood.common.moderation.AppealTargetInfo;
 import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.common.moderation.ReportTargetInfo;
 import com.doghood.common.safety.BlockTargetInfo;
+import com.doghood.identity.service.PublisherTrustService;
 import com.doghood.moderation.domain.ModerationTargetType;
 import com.doghood.notifications.service.NotificationService;
 import com.doghood.platform.ratelimit.RateLimitRule;
@@ -55,19 +56,22 @@ public class ReviewService {
     private final RateLimitService rateLimits;
     private final NotificationService notifications;
     private final BlockVisibilityService blockVisibility;
+    private final PublisherTrustService trust;
 
     public ReviewService(
             PlaceReviewRepository reviews,
             PlaceService places,
             RateLimitService rateLimits,
             NotificationService notifications,
-            BlockVisibilityService blockVisibility
+            BlockVisibilityService blockVisibility,
+            PublisherTrustService trust
     ) {
         this.reviews = reviews;
         this.places = places;
         this.rateLimits = rateLimits;
         this.notifications = notifications;
         this.blockVisibility = blockVisibility;
+        this.trust = trust;
     }
 
     @Transactional
@@ -96,6 +100,9 @@ public class ReviewService {
                 text,
                 Instant.now()
         );
+        if (trust.isTrusted(userId)) {
+            review.publishByTrusted(Instant.now());
+        }
         try {
             reviews.saveAndFlush(review);
         } catch (DataIntegrityViolationException exception) {

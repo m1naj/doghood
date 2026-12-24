@@ -11,6 +11,7 @@ import com.doghood.admin.api.dto.AdminUserPageResponse;
 import com.doghood.admin.api.dto.AppealDecisionRequest;
 import com.doghood.admin.api.dto.BlockUserRequest;
 import com.doghood.admin.api.dto.ChangeRoleRequest;
+import com.doghood.admin.api.dto.ChangeUserTrustRequest;
 import com.doghood.admin.api.dto.ReportResolutionRequest;
 import com.doghood.admin.service.AdminQueryService;
 import com.doghood.admin.service.AdminUserService;
@@ -150,6 +151,15 @@ public class AdminController {
             @Valid @RequestBody ChangeRoleRequest request
     ) {
         return users.changeRole(admin.userId(), id, request.role());
+    }
+
+    @PatchMapping("/users/{id}/trust")
+    public AdminUserItem changeTrust(
+            @AuthenticationPrincipal AuthenticatedUser admin,
+            @PathVariable UUID id,
+            @Valid @RequestBody ChangeUserTrustRequest request
+    ) {
+        return users.changeTrust(admin.userId(), id, request.trusted());
     }
 
     @PostMapping("/users/{id}/block")

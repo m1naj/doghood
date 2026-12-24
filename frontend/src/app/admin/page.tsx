@@ -1428,6 +1428,32 @@ function UsersPanel({
     }
   }
 
+  async function changeTrust(item: AdminUserItem): Promise<void> {
+    const key = item.id;
+    const nextTrusted = !item.trustedPublisher;
+    setPendingKey(`${key}:trust`);
+    setNotice(null);
+    setActionErrors((previous) => {
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+    try {
+      const updated = await api.changeUserTrust(token, item.id, nextTrusted);
+      replaceItem(updated);
+      setNotice(
+        nextTrusted
+          ? `Флаг «Доверенный автор» выдан: ${item.email}.`
+          : `Флаг «Доверенный автор» отозван: ${item.email}.`,
+      );
+      onChanged();
+    } catch (cause) {
+      setActionErrors((previous) => ({ ...previous, [key]: errorMessage(cause) }));
+    } finally {
+      setPendingKey(null);
+    }
+  }
+
   async function block(item: AdminUserItem): Promise<void> {
     const key = item.id;
     const reason = (blockReasons[key] ?? "").trim();
@@ -1583,6 +1609,7 @@ function UsersPanel({
               const key = item.id;
               const actionError = actionErrors[key];
               const rolePending = pendingKey === `${key}:role`;
+              const trustPending = pendingKey === `${key}:trust`;
               const blockPending = pendingKey === `${key}:block`;
               const unblockPending = pendingKey === `${key}:unblock`;
               const anyPending = pendingKey !== null;
@@ -1595,6 +1622,12 @@ function UsersPanel({
                     <span className={item.enabled ? "badge" : "badge badge--danger"}>
                       {item.enabled ? "Активен" : "Заблокирован"}
                     </span>
+                    {item.trustedPublisher ? (
+                      <span className="badge">Доверенный автор</span>
+                    ) : null}
+                    {item.phoneVerified ? (
+                      <span className="badge badge--muted">Телефон подтверждён</span>
+                    ) : null}
                     <span className="moderation-card__date">
                       {formatDateTime(item.createdAt)}
                     </span>
@@ -1604,6 +1637,22 @@ function UsersPanel({
                     <div className="moderation-facts__row">
                       <dt>Email подтверждён</dt>
                       <dd>{item.emailVerified ? "Да" : "Нет"}</dd>
+                    </div>
+                    <div className="moderation-facts__row">
+                      <dt>Телефон подтверждён</dt>
+                      <dd>{item.phoneVerified ? "Да" : "Нет"}</dd>
+                    </div>
+                    <div className="moderation-facts__row">
+                      <dt>Доверенный автор</dt>
+                      <dd>
+                        {item.trustedPublisher
+                          ? `Да · ${
+                              item.trustedSource === "MANUAL"
+                                ? "выдан администратором"
+                                : "email + телефон"
+                            }${item.trustedAt ? ` · ${formatDateTime(item.trustedAt)}` : ""}`
+                          : "Нет"}
+                      </dd>
                     </div>
                     {!item.enabled ? (
                       <>
@@ -1647,6 +1696,18 @@ function UsersPanel({
                             : item.role === "MODERATOR"
                               ? "Снять модератора"
                               : "Сделать модератором"}
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--secondary"
+                          disabled={anyPending}
+                          onClick={() => void changeTrust(item)}
+                        >
+                          {trustPending
+                            ? "Сохраняем…"
+                            : item.trustedPublisher
+                              ? "Отозвать доверенного"
+                              : "Выдать доверенного"}
                         </button>
                         {item.enabled ? null : (
                           <button

@@ -38,7 +38,12 @@ public class AccountExportRepository {
             Instant createdAt,
             boolean onboardingCompleted,
             String locale,
-            CityRow city
+            CityRow city,
+            String phoneE164,
+            boolean phoneVerified,
+            boolean trustedPublisher,
+            String trustedSource,
+            Instant trustedAt
     ) {
     }
 
@@ -260,7 +265,9 @@ public class AccountExportRepository {
                        c.id AS city_id, c.name AS city_name, c.region AS city_region,
                        c.country_code AS city_country_code, c.time_zone AS city_time_zone,
                        c.is_demo AS city_demo, c.center_lat AS city_center_lat,
-                       c.center_lon AS city_center_lon
+                       c.center_lon AS city_center_lon,
+                       u.phone_e164, u.phone_verified_at, u.trusted_publisher,
+                       u.trusted_source, u.trusted_at
                 FROM app_users u
                 LEFT JOIN owner_profiles p ON p.user_id = u.id
                 LEFT JOIN cities c ON c.id = p.city_id
@@ -285,7 +292,12 @@ public class AccountExportRepository {
                     instant(row, "created_at"),
                     instant(row, "onboarding_completed_at") != null,
                     row.getString("locale"),
-                    city
+                    city,
+                    row.getString("phone_e164"),
+                    instant(row, "phone_verified_at") != null,
+                    row.getBoolean("trusted_publisher"),
+                    row.getString("trusted_source"),
+                    instant(row, "trusted_at")
             );
         }, userId).stream().findFirst().orElseThrow(AccountNotFoundException::new);
 

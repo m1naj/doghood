@@ -3,6 +3,7 @@ package com.doghood.places.service;
 import com.doghood.common.moderation.AppealTargetInfo;
 import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.identity.domain.City;
+import com.doghood.identity.service.PublisherTrustService;
 import com.doghood.moderation.domain.ModerationTargetType;
 import com.doghood.notifications.service.NotificationService;
 import com.doghood.owner.domain.OwnerProfile;
@@ -52,6 +53,7 @@ public class PlaceSuggestionService {
     private final OwnerProfileRepository profiles;
     private final RateLimitService rateLimits;
     private final NotificationService notifications;
+    private final PublisherTrustService trust;
 
     public PlaceSuggestionService(
             PlaceSuggestionRepository suggestions,
@@ -59,7 +61,8 @@ public class PlaceSuggestionService {
             PlaceCategoryRepository categories,
             OwnerProfileRepository profiles,
             RateLimitService rateLimits,
-            NotificationService notifications
+            NotificationService notifications,
+            PublisherTrustService trust
     ) {
         this.suggestions = suggestions;
         this.places = places;
@@ -67,6 +70,7 @@ public class PlaceSuggestionService {
         this.profiles = profiles;
         this.rateLimits = rateLimits;
         this.notifications = notifications;
+        this.trust = trust;
     }
 
     @Transactional
@@ -104,6 +108,7 @@ public class PlaceSuggestionService {
         }
 
         Instant now = Instant.now();
+        boolean trusted = trust.isTrusted(userId);
         UUID placeId = UUID.randomUUID();
         Place place = new Place(
                 placeId,
@@ -119,7 +124,7 @@ public class PlaceSuggestionService {
                 website,
                 openingHours,
                 PlaceSource.USER_SUGGESTION,
-                PlaceVerificationStatus.NEEDS_REVIEW,
+                trusted ? PlaceVerificationStatus.USER_SUBMITTED : PlaceVerificationStatus.NEEDS_REVIEW,
                 false,
                 null,
                 now,
@@ -128,6 +133,9 @@ public class PlaceSuggestionService {
         places.save(place);
 
         PlaceSuggestion suggestion = new PlaceSuggestion(UUID.randomUUID(), placeId, userId, now);
+        if (trusted) {
+            suggestion.publishByTrusted(now);
+        }
         suggestions.save(suggestion);
         return toResponse(suggestion, place, category);
     }

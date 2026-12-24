@@ -50,7 +50,12 @@ public record AccountExportResponse(
             Instant createdAt,
             boolean onboardingCompleted,
             String locale,
-            CityInfo city
+            CityInfo city,
+            String phone,
+            boolean phoneVerified,
+            boolean trustedPublisher,
+            String trustedSource,
+            Instant trustedAt
     ) {
     }
 

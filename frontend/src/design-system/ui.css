@@ -2690,3 +2690,54 @@ a {
     width: 100%;
   }
 }
+
+/* P2-3: trusted publisher and phone verification */
+
+.profile-phone {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.profile-phone__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.profile-phone__header .section-title {
+  margin: 0;
+}
+
+.profile-phone__request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.profile-phone__request .form-field {
+  flex: 1 1 220px;
+  margin: 0;
+}
+
+.profile-phone__verify {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.profile-phone .form-actions {
+  margin-top: 0;
+}
+
+@media (max-width: 520px) {
+  .profile-phone__request {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .profile-phone__request .button {
+    width: 100%;
+  }
+}

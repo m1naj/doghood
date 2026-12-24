@@ -43,10 +43,15 @@ Key decisions:
   and public dog cards (P2-1/P2-2), reports (P0-2) and notifications (P1-3) are
   implemented; next P2 community features are comments, reactions, photos and
   author profiles; separate groups/DMs are not needed now.
-- **Moderation:** all new publications pass moderation within up to 24 hours;
-  rejection includes a reason and can be appealed.
+- **Moderation:** new publications pass pre-moderation within up to 24 hours;
+  rejection includes a reason and can be appealed. Since P2-3, users with the
+  trusted-publisher flag (`Доверенный автор`) bypass pre-moderation for community
+  posts, lost-pet reports, place reviews and place suggestions; the flag is
+  granted manually by an ADMIN or automatically after confirming both email and
+  phone. Comments will follow the same rule when implemented later.
 - **Registration:** email + password with email confirmation (phone/social
-  later); Russian at launch.
+  login later, optional phone verification for trusted status in P2-3); Russian
+  at launch.
 - **Demo data:** no fabricated places in production — only real objects.
 - **Account:** users can delete their account and download their data; personal
   data is deleted within 30 days except what law requires to keep.
@@ -69,7 +74,8 @@ limiting/anti-spam. **P1 full MVP** — maps; family access; push/email
 notifications; improved lost-pet reports; public card discovery. **P2 growth** —
 community comments/reactions/photos/author profiles (user-level blocking across
 the community feed, lost pets, place reviews and public dog cards is implemented
-as P2-1/P2-2); place photos/comments; more cities.
+as P2-1/P2-2, and trusted publishers with instant publication as P2-3); place
+photos/comments; more cities.
 
 The repository currently implements the technical baseline through slice 8,
 **all five P0 slices** (P0-1 email confirmation, P0-2 moderation/admin panel,
@@ -89,9 +95,13 @@ with mutual hiding in the city feed and community notifications, `/blocks`
 list/unblock, export/erasure) and **P2-2 cross-section blocking** (blocking also
 targets lost-pet reports, place reviews and public dog cards; hides them
 mutually in feeds, detail links, review lists/ratings, directory search and
-lost-pet notifications). All five P0 slices, all five P1 slices and the first
-two P2 slices are implemented. Production email provider/sender domain/DNS
-configuration, production VAPID key/contact setup and operational
+lost-pet notifications) and **P2-3 trusted publishers** (`Доверенный автор` flag
+via admin grant or email+phone verification, instant publication of posts, lost
+pets, reviews and places without moderation). All five P0 slices, all five P1
+slices and the first three P2 slices are implemented. Production email
+provider/sender domain/DNS
+configuration and a real SMS provider for phone verification (P2-3 currently
+uses test email-outbox delivery), production VAPID key/contact setup and operational
 assignment of `ADMIN` accounts, automatic SLA escalation notifications (author
 moderation/appeal notifications exist in P1-3; escalation is still open),
 production antivirus operations/signature monitoring, media moderation workflow,
@@ -174,6 +184,11 @@ Public dog card discovery (P1-5) adds dedicated anti-scraping rules
 `GET /api/v1/public/dogs`) and `DOG_RATE_LIMIT_PUBLIC_DOG_CARD_LIMIT/_WINDOW`
 (default 60/min for `GET /api/v1/public/dogs/{id}`), both stacked on
 `public-read` and scoped per anonymous socket IP or authenticated user.
+Trusted publishers and phone verification (P2-3): test-mode delivery sends the
+6-digit phone code through the transactional `email_outbox` to the account email
+(Mailpit locally) until a real SMS provider is connected; `DOG_PHONE_CODE_TTL`
+(default `PT10M`) and `DOG_PHONE_CODE_PEPPER` configure code lifetime and HMAC
+hashing; `phone-code-user` and `phone-code-phone` limit requests to 5/hour each.
 Maps (P1-1): the backend calls a Nominatim-compatible provider configured by
 `DOG_GEOCODING_BASE_URL` (default `https://nominatim.openstreetmap.org`),
 `DOG_GEOCODING_USER_AGENT` (must identify Doghood with a real contact before
@@ -207,7 +222,9 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | POST | `/api/v1/auth/logout` | yes | Revoke current session |
 | GET | `/api/v1/cities?q=&limit=` | no | Public read: featured test cities by default; search across all cities of Russia |
 | GET | `/api/v1/geo/search?q=&cityId=` | no | Public read: cached/throttled Nominatim-compatible address search (`{results:[{displayName,lat,lon}]}`; `400 invalid_filter`, `503 geocoding_unavailable`) |
-| GET | `/api/v1/me` | yes | Current owner profile (includes role and city/region) |
+| GET | `/api/v1/me` | yes | Current owner profile (includes role, city/region, own phone/phoneVerified, trustedPublisher/trustedSource) |
+| POST | `/api/v1/me/phone/request` | yes | Request a 6-digit phone verification code (`{phone}`; E.164 or Russian 8/7/local format); `202 {status:"code_sent",phone,expiresAt}`; test mode delivers via the email outbox; `400 invalid_phone`, `409 phone_already_used`, `429 rate_limited` |
+| POST | `/api/v1/me/phone/verify` | yes | Verify the code (`{phone,code}`); stores verified E.164 phone, auto-grants trusted status if email is verified; `200 {phone,phoneVerified,trustedPublisher,trustedSource}`; `400 phone_code_invalid` after wrong/expired code (max 5 attempts) |
 | PATCH | `/api/v1/me/onboarding` | yes | Save city and locale |
 | PATCH | `/api/v1/me/city` | yes | Change the owner's city (`{cityId}`) after onboarding |
 | GET | `/api/v1/me/export` | yes | Download own data as JSON (`Content-Disposition: attachment`, `Cache-Control: no-store`, temporary signed attachment links, no secrets/other users) |
@@ -246,9 +263,9 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | GET | `/api/v1/places/categories` | no | Public read: fixed place-category taxonomy ordered for UI |
 | GET | `/api/v1/places/nearby` | no | Public read: PostGIS radius search with category, text, attribute and verification filters |
 | GET | `/api/v1/places/{id}` | no | Public read: place detail with source, verification status, attributes and honest unknown fields; hidden/pending place returns 404 |
-| POST | `/api/v1/places/suggestions` | yes | Suggest a new place in the owner's city (goes to moderation) |
+| POST | `/api/v1/places/suggestions` | yes | Suggest a new place in the owner's city; `PENDING` + hidden place for regular users, immediately `APPROVED` with place `USER_SUBMITTED` (not verified) for trusted publishers |
 | GET | `/api/v1/places/suggestions` | yes | List the current owner's own suggestions and their statuses |
-| POST | `/api/v1/places/{id}/reviews` | yes | Submit a review for a published non-demo place (goes to moderation) |
+| POST | `/api/v1/places/{id}/reviews` | yes | Submit a review for a published non-demo place; `NEEDS_REVIEW` for regular users, immediately `PUBLISHED` for trusted publishers |
 | GET | `/api/v1/places/{id}/reviews?limit=&offset=` | no | Public read: published reviews with average rating (no author identity) |
 | GET | `/api/v1/places/{id}/reviews/me` | yes | Current owner's own review (any moderation status) or `404 review_not_found` |
 | GET | `/api/v1/moderation/queue?type=&limit=&offset=` | moderator/admin | Pending publications, oldest first, with `slaDueAt` and `overdue` |
@@ -256,17 +273,17 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | POST | `/api/v1/moderation/place-suggestions/{id}/reject` | moderator/admin | Reject with body `{reason, comment?}`; reason is required and stored for the author |
 | POST | `/api/v1/moderation/reviews/{id}/approve` | moderator/admin | Publish a pending review |
 | POST | `/api/v1/moderation/reviews/{id}/reject` | moderator/admin | Reject a pending review with `{reason, comment?}` |
-| POST | `/api/v1/lost-pet-reports` | yes | Create a LOST/FOUND report with approximate zone (goes to moderation) |
+| POST | `/api/v1/lost-pet-reports` | yes | Create a LOST/FOUND report with approximate zone; `NEEDS_REVIEW` for regular users, immediately `ACTIVE` with expiry for trusted publishers |
 | GET | `/api/v1/lost-pet-reports?cityId=&type=&limit=&offset=` | no | Public read: active non-expired reports of `cityId` (required for guests; fallback to profile city for authenticated callers without `cityId`) |
 | GET | `/api/v1/lost-pet-reports/mine` | yes | Caller's own reports with statuses (incl. `EXPIRED`/`CLOSED`) and rejection reason |
 | GET | `/api/v1/lost-pet-reports/{id}` | no | Public read: report detail while active, closed or expired; hidden/pending ones return 404 |
 | POST | `/api/v1/lost-pet-reports/{id}/close` | yes | Author closes an active report (resolved/owner found) |
 | POST | `/api/v1/lost-pet-reports/{id}/extend` | yes | Author extends an active non-expired report once by +30 days (`DOG_LOST_PETS_EXTENSION_DAYS`); `409 report_already_extended`/`report_not_active`, foreign/missing `404` |
-| PUT | `/api/v1/lost-pet-reports/{id}/photo` | yes | Author uploads/replaces the optional photo of a pending `FOUND`/no-profile report (JPEG/PNG/WebP ≤10 MB, ClamAV fail-closed, EXIF/GPS stripping, private signed URL; `409 report_photo_not_allowed` for linked dog, `409 report_photo_locked` after publication) |
+| PUT | `/api/v1/lost-pet-reports/{id}/photo` | yes | Author uploads/replaces the optional photo of a pending `FOUND`/no-profile report (or of an `ACTIVE` trusted auto-published report) (JPEG/PNG/WebP ≤10 MB, ClamAV fail-closed, EXIF/GPS stripping, private signed URL; `409 report_photo_not_allowed` for linked dog, `409 report_photo_locked` after regular publication) |
 | DELETE | `/api/v1/lost-pet-reports/{id}/photo` | yes | Author removes the pending report photo and its private object; `204` idempotent, locked/foreign rules as above |
 | POST | `/api/v1/moderation/lost-pet-reports/{id}/approve` | moderator/admin | Publish the report as `ACTIVE` with `publishedAt`/`expiresAt` |
 | POST | `/api/v1/moderation/lost-pet-reports/{id}/reject` | moderator/admin | Reject a pending report with `{reason, comment?}` |
-| POST | `/api/v1/community/posts` | yes | Create a text post in the owner's city feed (goes to moderation) |
+| POST | `/api/v1/community/posts` | yes | Create a text post in the owner's city feed; `NEEDS_REVIEW` for regular users, immediately `PUBLISHED` + community notification for trusted publishers |
 | GET | `/api/v1/community/posts?cityId=&limit=&offset=` | no | Public read: published posts of `cityId` (required for guests; fallback to profile city for authenticated callers without `cityId`), newest first |
 | GET | `/api/v1/community/posts/mine` | yes | Caller's own posts with statuses and rejection reason/comment |
 | DELETE | `/api/v1/community/posts/{id}` | yes | Author deletes own post (any status); others get the same 404 |
@@ -288,6 +305,7 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | POST | `/api/v1/admin/appeals/{id}/overturn` | admin | Overturn rejection (`OVERTURNED`), publish the publication, optional `{note}` |
 | GET | `/api/v1/admin/users?q=&status=&role=&limit=&offset=` | admin | Searchable users list (escaped ILIKE email search) with block info |
 | PATCH | `/api/v1/admin/users/{id}/role` | admin | Change role `USER` ↔ `MODERATOR` (never `ADMIN` or self/other admins) |
+| PATCH | `/api/v1/admin/users/{id}/trust` | admin | Grant/revoke trusted-publisher flag (`{trusted}`); manual grant works without phone, revoke works even with verified phone+email; audited as `USER_TRUST_GRANTED`/`USER_TRUST_REVOKED`; repeat action `409 admin_conflict` |
 | POST | `/api/v1/admin/users/{id}/block` | admin | Block account with required `{reason}`; revokes all sessions |
 | POST | `/api/v1/admin/users/{id}/unblock` | admin | Unblock account |
 | GET | `/api/v1/admin/quarantine?status=&limit=&offset=` | admin | Quarantine metadata list (`QUARANTINED` default / `PURGED` / `ALL`; no storage keys or download URLs) |
@@ -617,6 +635,7 @@ until the product auth decision is made.
   | `community-post-user`, `lost-pet-user`, `place-suggestion-user`, `review-user` | 10/h each | creating the corresponding publication per authenticated user |
   | `report-user` / `appeal-user` | 20/h / 10/h | submitting reports / appeals per authenticated user |
   | `block-user` | 30/h | blocking an author via a community post, lost-pet report, place review or public dog card (`POST /api/v1/blocks`) per authenticated user (P2-1/P2-2) |
+  | `phone-code-user` / `phone-code-phone` | 5/h / 5/h | requesting a phone verification code per authenticated user / per normalized phone number (P2-3) |
   | `upload-user` | 30/h | dog photo and health attachment uploads per authenticated user (before file validation/scan) |
   | `household-invite-user` | 10/h | family invitations sent by the household owner per user (P1-2) |
 
@@ -1573,6 +1592,106 @@ until the product auth decision is made.
   User-level blocking is per-author globally across the four supported content
   types, not per-content-type scoped.
 
+### Trusted publishers and phone verification (P2-3)
+
+- **Product change:** pre-moderation remains the default for regular users, but
+  users with the **trusted publisher** flag (`Доверенный автор`) publish
+  community posts, lost-pet reports, place reviews and place suggestions
+  immediately without moderator decisions. Comments will follow the same rule
+  when implemented. Trust is a separate boolean flag, not a role (`MODERATOR`/
+  `ADMIN` access is unchanged).
+- **Schema:** `V22__trusted_publishers.sql` adds `app_users.phone_e164`,
+  `phone_verified_at`, `trusted_publisher`, `trusted_source`
+  (`MANUAL`/`PHONE_EMAIL`), `trusted_at`, `trusted_by` with format/state checks
+  and a unique partial index on verified phones; adds
+  `phone_verification_codes` (HMAC-SHA256 code hash, TTL, attempts, used_at);
+  adds `auto_published` to `community_posts`, `lost_pet_reports`,
+  `place_reviews` and `place_suggestions` and relaxes their moderation-state
+  checks so auto-published trusted rows have `moderated_by/at = NULL`; extends
+  `moderation_actions` actions with `USER_TRUST_GRANTED`/`USER_TRUST_REVOKED`.
+- **Phone verification (test mode):** `POST /api/v1/me/phone/request` normalizes
+  Russian `8`/`7`/local and E.164 numbers to `+7...` / `+...`, rejects invalid
+  numbers (`400 invalid_phone`) and phones verified by another account
+  (`409 phone_already_used`), enforces `phone-code-user` and `phone-code-phone`
+  (5/h each) and stores only a keyed hash (pepper
+  `DOG_PHONE_CODE_PEPPER`) with 10-minute TTL (`DOG_PHONE_CODE_TTL`), max 5
+  attempts and single active code per user. Because no SMS provider is chosen
+  yet, the 6-digit code is delivered through the transactional email outbox to
+  the account email (Mailpit locally) with a note that this is test mode;
+  `POST /api/v1/me/phone/verify` verifies the code, stores the verified phone
+  and auto-grants trusted status (`PHONE_EMAIL`) when email is already verified.
+  No code is stored in plaintext or logged. A real SMS gateway adapter is an
+  open pre-launch item.
+- **Admin grant/revoke:** `PATCH /api/v1/admin/users/{id}/trust {trusted}` is
+  ADMIN-only. Manual grant works without a verified phone (`source=MANUAL`,
+  `trustedBy=admin`). Revoke works even when email and phone stay verified
+  (`trustedPublisher=false`, phone/email verification retained) and is audited
+  with `previous=<source>`. Automatic grant only happens during verification
+  events, so an admin-revoked user stays untrusted until manually re-granted or
+  a new phone verification succeeds. `/api/v1/admin/users` now exposes
+  `phoneVerified`, `trustedPublisher`, `trustedSource`, `trustedAt`; `/admin`
+  users tab shows badges/facts and «Выдать доверенного»/«Отозвать доверенного».
+- **Automatic publication:**
+  - community post → `PUBLISHED` (`publishedAt=now`, `autoPublished=true`, no
+    moderator), appears in city feed, community notification sent;
+  - lost-pet report → `ACTIVE` (`publishedAt=now`, `expiresAt=now+expiryDays`,
+    `autoPublished=true`), appears in active feed, city lost-pet notification
+    sent; trusted auto-published active reports may still upload/replace/delete
+    the optional report photo (same AV/EXIF pipeline, allowed while ACTIVE with
+    `autoPublished=true`; regular reports remain locked after approval);
+  - place review → `PUBLISHED` (`autoPublished=true`, no moderator), included
+    immediately in public review list/average;
+  - place suggestion → suggestion `APPROVED` (`autoPublished=true`, no
+    moderator), place created with `verificationStatus=USER_SUBMITTED` and
+    `lastVerifiedAt=NULL` (honest user-submitted publication, **never**
+    `MODERATOR_VERIFIED` without a moderator); visible in search/detail;
+    admin publications list uses `coalesce(moderated_at, created_at)` for the
+    published date.
+  Rate limits, input validation, blocking and reporting still apply; only
+  untrusted pending items enter the moderation queue. Trusted auto-publications
+  do not emit "Публикация одобрена" moderation notifications.
+- **Export/erasure:** JSON export `account` includes own `phone`,
+  `phoneVerified`, `trustedPublisher`, `trustedSource`, `trustedAt`; account
+  erasure deletes `phone_verification_codes` and tombstoning clears phone and
+  trust fields.
+- **Frontend:** `/profile` has «Телефон и доверенный автор» (trusted badge/hint,
+  verified phone or request-code/verify/resend form with test-mode notice,
+  localized `invalid_phone`/`phone_code_invalid`/`phone_already_used` errors,
+  `refreshProfile` after verification). Trusted users see «Доверенный автор»
+  intros/buttons and instant-publication success states on `/community/new`,
+  `/lost-pets/new`, `/places/suggest` (with place link) and review submission
+  on `/places/{id}`; own trusted active lost-pet reports can manage photos in
+  «Мои объявления». `/admin` users tab shows phone/trust facts and grant/revoke
+  controls; audit labels cover `USER_TRUST_GRANTED`/`USER_TRUST_REVOKED`.
+- **Tests/live (P2-3):** `TrustedPublisherIntegrationTest` (2 Testcontainers
+  tests: phone normalization/hash/attempts/auto-trust, duplicate phone, admin
+  manual grant/revoke with verified phone, audit, export/erasure; trusted
+  instant publication across community/lost pets/place/review vs untrusted
+  moderation queue). `RateLimitIntegrationTest` adds
+  `phoneCodeRequestsAreRateLimitedPerUserAndPhone`. Full backend
+  `./mvnw -B verify` passed **98 tests**. Playwright
+  `tests/trusted-publishers.spec.ts` (3 scenarios ×2: profile phone
+  request/wrong code/success auto-trust; admin manual grant + revoke with
+  verified phone; trusted community post instant success state) and full suite
+  **120 tests** (mobile + desktop); lint/typecheck/build 0. Live check against
+  real backend + PostgreSQL V22 + Mailpit/MinIO passed **130 assertions**: V22
+  schema/constraints/indexes, phone normalization/code hash/wrong attempt
+  persisted/verify/auto-trust, duplicate phone guard, admin manual grant/revoke
+  with audit + export + erasure cleanup, trusted instant posts/lost pet/review/
+  place with notifications and queue exclusion, place shown as USER_SUBMITTED
+  not MODERATOR_VERIFIED, revoked phone-verified + regular users pre-moderated,
+  hashed-only buckets, clean logs with no emails/tokens/phone/code/markers/
+  peppers, synthetic rows cleaned; backend stopped, port 8080 free.
+- **Limits / not in this slice:** phone verification uses test email-outbox
+  delivery, not a real SMS provider; `/profile` exposes verify flow but no
+  explicit change-verified-phone UI (re-verification via API replaces phone);
+  comments are not implemented yet; trust is global for all supported content
+  types (no per-type scope); auto-published places are user-submitted, not
+  moderator-verified; trusted auto-published content has no moderation-audit
+  action (only `auto_published=true` for traceability); production SMS
+  provider/credentials/sender name and abuse policy for phone verification
+  remain open.
+
 ## Checks
 
 ```bash
@@ -1630,7 +1749,10 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   lost-pet reports, place reviews and public dog cards with mutual
   feed/detail/review/directory/notification hiding, `/blocks` management,
   `block-user` rate limiting and export/erasure integration (P2-1/P2-2),
-  owner profile with city/locale onboarding and later city change, searchable
+  trusted publishers (`Доверенный автор` flag via ADMIN grant or email+phone
+  verification, instant publication of community posts, lost pets, reviews and
+  places with `auto_published` tracking; phone verification in test email
+  mode), owner profile with city/locale onboarding and later city change, searchable
   directory of Russian cities (four featured test cities), dog
   profiles CRUD (own dogs plus household-shared read/write rules), optional dog
   profile photo, opt-in public dog card, private
@@ -1655,7 +1777,11 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   board and place-reviews list with the same block action, «Заблокировать
   автора» on the public dog card (card hides after blocking), the `/blocks` page
   linked from `/profile` (blocked-author list with all four source labels,
-  unblock with error/success, loading/retry/empty/guest states), a guest city chooser for map/city feeds, author rejection notices with
+  unblock with error/success, loading/retry/empty/guest states), the profile
+  «Телефон и доверенный автор» card (phone request/verify/resend, trusted badge
+  and source, test-mode notice) with trusted-aware intros/buttons/success states
+  on `/community/new`, `/lost-pets/new`, `/places/suggest` and `/places/{id}`,
+  admin user cards with phone/trust badges and manual grant/revoke, a guest city chooser for map/city feeds, author rejection notices with
   appeal forms/statuses, the moderator queue on `/moderation` with SLA text and
   a reject-reason form, upload security hints/errors on dog photo and health
   the private dog photo/health/reminder pages with role-aware controls for
@@ -1683,12 +1809,14 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   IDOR and pet-id enumeration; shared-dog insufficient role returns `403
   forbidden`.
 - All five planned P1 slices (maps, family access, notifications, lost-pet
-  improvements, public dog card discovery/anti-scraping) and P2-1/P2-2
-  user-level blocking across community posts, lost pets, place reviews and
-  public dog cards are implemented. Still not implemented:
+  improvements, public dog card discovery/anti-scraping), P2-1/P2-2 user-level
+  blocking across community posts, lost pets, place reviews and public dog
+  cards, and P2-3 trusted publishers with phone verification and instant
+  publication are implemented. Still not implemented:
   radius-based lost-pet alerts (current nearby notifications are city-local;
   open question #17); **P2** community comments/reactions/photos/author
-  profiles, place photos/comments. Also not
+  profiles, place photos/comments. A real SMS provider for phone verification
+  is not connected yet (test mode uses email outbox). Also not
   implemented: automatic SLA escalation notifications to moderators, content
   takedown after a report (publications decisions cover pending items),
   billing, audit journal export/retention policy, a grace period/legal retention

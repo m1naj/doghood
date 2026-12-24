@@ -32,7 +32,9 @@ public record RateLimitProperties(
         Rule appealUser,
         Rule uploadUser,
         Rule householdInviteUser,
-        Rule notificationSettingsUser
+        Rule notificationSettingsUser,
+        Rule phoneCodeUser,
+        Rule phoneCodePhone
 ) {
 
     public record Rule(int limit, Duration window) {
@@ -62,6 +64,8 @@ public record RateLimitProperties(
         uploadUser = require(uploadUser, "upload-user");
         householdInviteUser = require(householdInviteUser, "household-invite-user");
         notificationSettingsUser = require(notificationSettingsUser, "notification-settings-user");
+        phoneCodeUser = require(phoneCodeUser, "phone-code-user");
+        phoneCodePhone = require(phoneCodePhone, "phone-code-phone");
     }
 
     public Rule ruleFor(RateLimitRule rule) {
@@ -86,6 +90,8 @@ public record RateLimitProperties(
             case UPLOAD_USER -> uploadUser;
             case HOUSEHOLD_INVITE_USER -> householdInviteUser;
             case NOTIFICATION_SETTINGS_USER -> notificationSettingsUser;
+            case PHONE_CODE_USER -> phoneCodeUser;
+            case PHONE_CODE_PHONE -> phoneCodePhone;
         };
     }
 

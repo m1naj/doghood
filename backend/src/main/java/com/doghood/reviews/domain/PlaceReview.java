@@ -53,6 +53,9 @@ public class PlaceReview {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "auto_published", nullable = false)
+    private boolean autoPublished;
+
     protected PlaceReview() {
     }
 
@@ -116,6 +119,24 @@ public class PlaceReview {
 
     public void publish(UUID moderatorId, Instant at) {
         decide(ReviewModerationStatus.PUBLISHED, moderatorId, at, null, null);
+    }
+
+    public boolean isAutoPublished() {
+        return autoPublished;
+    }
+
+    /** Trusted authors publish a review immediately without a moderator decision. */
+    public void publishByTrusted(Instant at) {
+        if (moderationStatus != ReviewModerationStatus.NEEDS_REVIEW || at == null) {
+            throw new IllegalStateException("Only reviews awaiting moderation can be auto-published");
+        }
+        this.moderationStatus = ReviewModerationStatus.PUBLISHED;
+        this.moderatedBy = null;
+        this.moderatedAt = null;
+        this.autoPublished = true;
+        this.rejectionReason = null;
+        this.rejectionComment = null;
+        this.updatedAt = at;
     }
 
     public void reject(

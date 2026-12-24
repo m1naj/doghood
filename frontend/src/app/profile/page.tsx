@@ -13,7 +13,7 @@ const DELETE_CONFIRMATION = "УДАЛИТЬ";
 
 export default function ProfilePage() {
   const router = useRouter();
-  const { token, profile, signOut, changeCity, deleteAccount } = useAuth();
+  const { token, profile, signOut, changeCity, deleteAccount, refreshProfile } = useAuth();
   const [pending, setPending] = useState(false);
   const [editingCity, setEditingCity] = useState(false);
   const [selectedCity, setSelectedCity] = useState<City | null>(null);
@@ -29,6 +29,15 @@ export default function ProfilePage() {
   const [deletePending, setDeletePending] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleted, setDeleted] = useState(false);
+
+  const [phoneInput, setPhoneInput] = useState(profile?.phone ?? "");
+  const [phoneSent, setPhoneSent] = useState(false);
+  const [phoneSentTo, setPhoneSentTo] = useState<string | null>(null);
+  const [phoneCode, setPhoneCode] = useState("");
+  const [phonePending, setPhonePending] = useState(false);
+  const [phoneVerifyPending, setPhoneVerifyPending] = useState(false);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [phoneNotice, setPhoneNotice] = useState<string | null>(null);
 
   if (deleted) {
     return (
@@ -128,6 +137,57 @@ export default function ProfilePage() {
       setCityError(errorMessage(cause));
     } finally {
       setCityPending(false);
+    }
+  }
+
+  async function onRequestPhoneCode() {
+    if (!authToken) return;
+    if (!phoneInput.trim()) {
+      setPhoneError("Укажите номер телефона.");
+      return;
+    }
+    setPhonePending(true);
+    setPhoneError(null);
+    setPhoneNotice(null);
+    try {
+      const response = await api.requestPhoneCode(authToken, phoneInput.trim());
+      setPhoneInput(response.phone);
+      setPhoneSentTo(response.phone);
+      setPhoneSent(true);
+      setPhoneCode("");
+      setPhoneNotice("Код подтверждения отправлен на вашу почту (тестовый режим).");
+    } catch (cause) {
+      setPhoneError(errorMessage(cause));
+    } finally {
+      setPhonePending(false);
+    }
+  }
+
+  async function onVerifyPhoneCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!authToken) return;
+    const code = phoneCode.trim();
+    if (!/^[0-9]{6}$/.test(code)) {
+      setPhoneError("Введите 6-значный код из письма.");
+      return;
+    }
+    setPhoneVerifyPending(true);
+    setPhoneError(null);
+    setPhoneNotice(null);
+    try {
+      const result = await api.verifyPhoneCode(authToken, phoneInput.trim(), code);
+      await refreshProfile();
+      setPhoneSent(false);
+      setPhoneCode("");
+      setPhoneNotice(
+        result.trustedPublisher
+          ? "Телефон подтверждён. Вы стали доверенным автором — ваши публикации теперь выходят без модерации."
+          : "Телефон подтверждён.",
+      );
+    } catch (cause) {
+      setPhoneError(errorMessage(cause));
+    } finally {
+      setPhoneVerifyPending(false);
     }
   }
 
@@ -295,6 +355,118 @@ export default function ProfilePage() {
             </div>
           </section>
         ) : null}
+
+        <section className="card profile-phone" aria-labelledby="profile-phone-title">
+          <div className="profile-phone__header">
+            <h2 className="section-title" id="profile-phone-title">
+              Телефон и доверенный автор
+            </h2>
+            <span className={profile.trustedPublisher ? "badge" : "badge badge--muted"}>
+              {profile.trustedPublisher ? "Доверенный автор" : "Обычный автор"}
+            </span>
+          </div>
+          {profile.trustedPublisher ? (
+            <p className="form-hint">
+              Ваши посты в сообществе, объявления о потеряшках, отзывы и места публикуются
+              сразу, без проверки модератором. Флаг выдан{" "}
+              {profile.trustedSource === "MANUAL"
+                ? "администратором"
+                : "после подтверждения email и телефона"}
+              .
+            </p>
+          ) : (
+            <p className="form-hint">
+              Подтвердите телефон вместе с email или попросите администратора выдать флаг
+              «Доверенный автор». Доверенные авторы публикуют посты, объявления, отзывы и
+              места сразу, без модерации.
+            </p>
+          )}
+          {profile.phoneVerified ? (
+            <p className="success-note" role="status">
+              Телефон подтверждён: {profile.phone}
+            </p>
+          ) : !phoneSent ? (
+            <div className="profile-phone__request">
+              <div className="form-field">
+                <label htmlFor="profile-phone-input">Номер телефона</label>
+                <input
+                  id="profile-phone-input"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  value={phoneInput}
+                  maxLength={32}
+                  placeholder="+7 999 123-45-67"
+                  disabled={phonePending}
+                  onChange={(event) => {
+                    setPhoneInput(event.target.value);
+                    setPhoneError(null);
+                  }}
+                />
+                <p className="form-hint">
+                  Пока SMS-шлюз не подключён, код приходит на вашу почту (тестовый режим).
+                </p>
+              </div>
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => void onRequestPhoneCode()}
+                disabled={phonePending || !phoneInput.trim()}
+              >
+                {phonePending ? "Отправляем…" : "Получить код"}
+              </button>
+            </div>
+          ) : (
+            <form className="profile-phone__verify" onSubmit={onVerifyPhoneCode} noValidate>
+              <p className="form-hint">
+                Код отправлен на почту для номера {phoneSentTo}. Введите 6 цифр из письма.
+              </p>
+              <div className="form-field">
+                <label htmlFor="profile-phone-code">Код из письма</label>
+                <input
+                  id="profile-phone-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={phoneCode}
+                  disabled={phoneVerifyPending}
+                  onChange={(event) => {
+                    setPhoneCode(event.target.value.replace(/[^0-9]/g, ""));
+                    setPhoneError(null);
+                  }}
+                />
+              </div>
+              <div className="form-actions">
+                <button
+                  type="submit"
+                  className="button button--primary"
+                  disabled={phoneVerifyPending || phoneCode.length !== 6}
+                >
+                  {phoneVerifyPending ? "Проверяем…" : "Подтвердить телефон"}
+                </button>
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  disabled={phonePending || phoneVerifyPending}
+                  onClick={() => void onRequestPhoneCode()}
+                >
+                  {phonePending ? "Отправляем…" : "Отправить код ещё раз"}
+                </button>
+              </div>
+            </form>
+          )}
+          {phoneError ? (
+            <p className="form-error" role="alert">
+              {phoneError}
+            </p>
+          ) : null}
+          {phoneNotice ? (
+            <p className="success-note" role="status">
+              {phoneNotice}
+            </p>
+          ) : null}
+        </section>
 
         <section className="card profile-lifecycle" aria-labelledby="profile-export-title">
           <div>

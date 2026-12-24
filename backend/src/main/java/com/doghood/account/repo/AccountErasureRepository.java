@@ -78,7 +78,8 @@ public class AccountErasureRepository {
         jdbc.update("DELETE FROM push_subscriptions WHERE user_id = ?", userId);
         jdbc.update("DELETE FROM notification_preferences WHERE user_id = ?", userId);
 
-        // User-level blocks (P2-1): remove both blocks created by the account and blocks against it.
+        // Phone verification codes and trusted-publisher fields are personal data.
+        jdbc.update("DELETE FROM phone_verification_codes WHERE user_id = ?", userId);
         jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?", userId, userId);
     }
 }

@@ -157,13 +157,28 @@ empty and guest login states. Localized errors: `block_target_not_found`,
 `tests/blocks.spec.ts` covers the community inline flow and blocks page;
 `tests/cross-blocking.spec.ts` covers lost-pet, place-review and dog-card block
 flows plus all four `/blocks` labels.
+Trusted publishers (P2-3): `/profile` shows «Телефон и доверенный автор» with
+trusted badge/source, verified phone, or a request-code/verify/resend form with
+test-mode email delivery notice and localized `invalid_phone`,
+`phone_code_invalid`, `phone_already_used` errors; successful verification
+refreshes the profile and shows the auto-granted trusted status. Trusted users
+see tailored copy and buttons on `/community/new`, `/lost-pets/new`,
+`/places/suggest` and review submission on `/places/{id}`, with instant
+publication success states (and trusted active lost-pet reports keep the photo
+control). `/admin` user cards show «Доверенный автор»/«Телефон подтверждён»
+badges, phone/trust facts and «Выдать доверенного»/«Отозвать доверенного»
+buttons; audit labels cover trust grant/revoke. Playwright
+`tests/trusted-publishers.spec.ts` covers profile phone verification auto-trust,
+admin manual grant/revoke and trusted community instant publication.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community is a text-only city feed with
-pre-moderation and P2-1/P2-2 user-level blocking across community posts, lost
-pets, place reviews and public dog cards; comments, reactions, groups, media,
-author display names, admin block visibility and guest-visible blocking are not
-implemented. Automatic SLA escalation notifications, post-report takedown
+pre-moderation (bypassed for trusted publishers), P2-1/P2-2 user-level blocking
+across community posts, lost pets, place reviews and public dog cards, and P2-3
+trusted publishers; comments, reactions, groups, media, author display names,
+change-verified-phone UI, admin block visibility and guest-visible blocking are
+not implemented, and phone verification currently uses test email-outbox
+delivery instead of a real SMS provider. Automatic SLA escalation notifications, post-report takedown
 of published content, audit export, production AV operations/signature
 monitoring, quarantine retention/release policy, human media moderation, PDF
 metadata rewriting, ranked/fuzzy public card search, CAPTCHA/WAF anti-scraping

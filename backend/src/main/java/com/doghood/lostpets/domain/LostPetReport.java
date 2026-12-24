@@ -81,6 +81,9 @@ public class LostPetReport {
     @Column(name = "rejection_comment", length = 500)
     private String rejectionComment;
 
+    @Column(name = "auto_published", nullable = false)
+    private boolean autoPublished;
+
     protected LostPetReport() {
     }
 
@@ -211,6 +214,10 @@ public class LostPetReport {
         return rejectionComment;
     }
 
+    public boolean isAutoPublished() {
+        return autoPublished;
+    }
+
     public void publish(UUID moderatorId, Instant at, Instant expiry) {
         if (status != LostPetReportStatus.NEEDS_REVIEW || moderatorId == null || at == null) {
             throw new IllegalStateException("Only reports awaiting moderation can be published");
@@ -219,6 +226,25 @@ public class LostPetReport {
             throw new IllegalArgumentException("Report expiry must be after publication");
         }
         applyPublication(moderatorId, at, expiry);
+    }
+
+    /** Trusted authors publish a lost-pet report immediately without a moderator decision. */
+    public void publishByTrusted(Instant at, Instant expiry) {
+        if (status != LostPetReportStatus.NEEDS_REVIEW || at == null) {
+            throw new IllegalStateException("Only reports awaiting moderation can be auto-published");
+        }
+        if (expiry == null || !expiry.isAfter(at)) {
+            throw new IllegalArgumentException("Report expiry must be after publication");
+        }
+        this.status = LostPetReportStatus.ACTIVE;
+        this.publishedAt = at;
+        this.expiresAt = expiry;
+        this.updatedAt = at;
+        this.moderatedBy = null;
+        this.moderatedAt = null;
+        this.autoPublished = true;
+        this.rejectionReason = null;
+        this.rejectionComment = null;
     }
 
     public void reject(

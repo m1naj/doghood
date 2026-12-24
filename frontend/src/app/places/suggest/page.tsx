@@ -267,9 +267,10 @@ export default function SuggestPlacePage() {
       <div className="place-stack">
         <div className="place-toolbar">
           <p className="form-hint">
-            Место будет добавлено в город <strong>{cityName}</strong>. После отправки оно
-            попадёт на модерацию и станет доступно всем пользователям из этого города
-            только после одобрения.
+            Место будет добавлено в город <strong>{cityName}</strong>.{" "}
+            {profile?.trustedPublisher
+              ? "Вы доверенный автор: карточка сразу появится в поиске как предложенная пользователем (без проверки модератором)."
+              : "После отправки оно попадёт на модерацию и станет доступно всем пользователям из этого города только после одобрения."}
           </p>
           <Link className="button button--secondary" href="/map">
             К поиску мест
@@ -278,11 +279,33 @@ export default function SuggestPlacePage() {
 
         {created ? (
           <div className="success-banner" role="status">
-            <p className="success-banner__title">Предложение отправлено на модерацию</p>
-            <p className="form-hint">
-              «{created.name}» появится в поиске для пользователей из города {cityName} после
-              решения модератора. Статус можно отслеживать в разделе «Мои предложения» ниже.
+            <p className="success-banner__title">
+              {created.status === "APPROVED"
+                ? "Место опубликовано"
+                : "Предложение отправлено на модерацию"}
             </p>
+            <p className="form-hint">
+              {created.status === "APPROVED" ? (
+                <>
+                  «{created.name}» уже доступно в поиске для пользователей из города{" "}
+                  {cityName} как карточка, предложенная доверенным автором (статус «не
+                  проверено модератором»).
+                </>
+              ) : (
+                <>
+                  «{created.name}» появится в поиске для пользователей из города {cityName}{" "}
+                  после решения модератора. Статус можно отслеживать в разделе «Мои
+                  предложения» ниже.
+                </>
+              )}
+            </p>
+            {created.status === "APPROVED" ? (
+              <div className="form-actions">
+                <Link className="button button--secondary" href={`/places/${created.placeId}`}>
+                  Открыть карточку места
+                </Link>
+              </div>
+            ) : null}
           </div>
         ) : null}
 
@@ -442,7 +465,11 @@ export default function SuggestPlacePage() {
               className="button button--primary"
               disabled={submitting}
             >
-              {submitting ? "Отправляем…" : "Отправить на модерацию"}
+              {submitting
+                ? "Отправляем…"
+                : profile?.trustedPublisher
+                  ? "Опубликовать"
+                  : "Отправить на модерацию"}
             </button>
             <button
               type="button"

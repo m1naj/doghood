@@ -79,7 +79,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "doghood.rate-limit.household-invite-user.limit=2",
         "doghood.rate-limit.household-invite-user.window=PT1H",
         "doghood.rate-limit.notification-settings-user.limit=2",
-        "doghood.rate-limit.notification-settings-user.window=PT1H"
+        "doghood.rate-limit.notification-settings-user.window=PT1H",
+        "doghood.rate-limit.phone-code-user.limit=2",
+        "doghood.rate-limit.phone-code-user.window=PT1H",
+        "doghood.rate-limit.phone-code-phone.limit=2",
+        "doghood.rate-limit.phone-code-phone.window=PT1H"
 })
 @AutoConfigureMockMvc
 @Testcontainers
@@ -455,6 +459,27 @@ class RateLimitIntegrationTest {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM user_blocks WHERE blocker_id = ?",
                 Long.class, UUID.fromString(blocker.id()))).isEqualTo(1L);
+    }
+
+    @Test
+    void phoneCodeRequestsAreRateLimitedPerUserAndPhone() throws Exception {
+        VerifiedUser first = registerVerified(uniqueEmail("phone-code-1"));
+        VerifiedUser second = registerVerified(uniqueEmail("phone-code-2"));
+        String phone = "+79991230123";
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            MvcResult result = postJson("/api/v1/me/phone/request",
+                    Map.of("phone", phone), first.token(), null);
+            assertThat(result.getResponse().getStatus()).isEqualTo(202);
+        }
+        expectRateLimited(postJson("/api/v1/me/phone/request",
+                Map.of("phone", phone), first.token(), null), 2, 3600);
+        // A different user hits the shared phone-number bucket.
+        expectRateLimited(postJson("/api/v1/me/phone/request",
+                Map.of("phone", phone), second.token(), null), 2, 3600);
+        // A different phone number for the second user is allowed.
+        assertThat(postJson("/api/v1/me/phone/request",
+                Map.of("phone", "+79991230124"), second.token(), null)
+                .getResponse().getStatus()).isEqualTo(202);
     }
 
     @Test

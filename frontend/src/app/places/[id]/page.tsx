@@ -278,9 +278,15 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
       setOwnReviewStatus("ready");
       setRating("");
       setReviewText("");
-      setReviewSuccess(
-        "Отзыв отправлен на модерацию. Он появится в общем списке после проверки модератором.",
-      );
+      if (created.moderationStatus === "PUBLISHED") {
+        setReviewSuccess("Отзыв опубликован и сразу появился в списке.");
+        setReviewsStatus("loading");
+        setReviewsReloadKey((key) => key + 1);
+      } else {
+        setReviewSuccess(
+          "Отзыв отправлен на модерацию. Он появится в общем списке после проверки модератором.",
+        );
+      }
     } catch (cause) {
       setReviewSubmitError(errorMessage(cause));
     } finally {

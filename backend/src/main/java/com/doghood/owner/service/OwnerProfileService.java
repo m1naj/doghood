@@ -86,7 +86,11 @@ public class OwnerProfileService {
                 profile.getLocale(),
                 profile.isOnboardingCompleted(),
                 profile.getUser().getRole(),
-                profile.getUser().isEmailVerified()
+                profile.getUser().isEmailVerified(),
+                profile.getUser().getPhoneE164(),
+                profile.getUser().isPhoneVerified(),
+                profile.getUser().isTrustedPublisher(),
+                profile.getUser().getTrustedSource()
         );
     }
 }
