@@ -4,11 +4,13 @@ import com.doghood.account.api.dto.AccountExportResponse;
 import com.doghood.account.api.dto.AccountExportResponse.AccountInfo;
 import com.doghood.account.api.dto.AccountExportResponse.AppealExport;
 import com.doghood.account.api.dto.AccountExportResponse.AttachmentExport;
+import com.doghood.account.api.dto.AccountExportResponse.ChannelPreference;
 import com.doghood.account.api.dto.AccountExportResponse.CityInfo;
 import com.doghood.account.api.dto.AccountExportResponse.CommunityPostExport;
 import com.doghood.account.api.dto.AccountExportResponse.DogExport;
 import com.doghood.account.api.dto.AccountExportResponse.HealthEventExport;
 import com.doghood.account.api.dto.AccountExportResponse.LostPetReportExport;
+import com.doghood.account.api.dto.AccountExportResponse.NotificationPreferencesExport;
 import com.doghood.account.api.dto.AccountExportResponse.PlaceReviewExport;
 import com.doghood.account.api.dto.AccountExportResponse.PlaceSuggestionExport;
 import com.doghood.account.api.dto.AccountExportResponse.ReminderCompletionExport;
@@ -23,6 +25,7 @@ import com.doghood.account.repo.AccountExportRepository.CompletionRow;
 import com.doghood.account.repo.AccountExportRepository.DogRow;
 import com.doghood.account.repo.AccountExportRepository.HealthEventRow;
 import com.doghood.account.repo.AccountExportRepository.LostPetRow;
+import com.doghood.account.repo.AccountExportRepository.NotificationPreferenceRow;
 import com.doghood.account.repo.AccountExportRepository.PostRow;
 import com.doghood.account.repo.AccountExportRepository.ReminderRow;
 import com.doghood.account.repo.AccountExportRepository.ReportRow;
@@ -117,7 +120,25 @@ public class AccountExportService {
                 data.lostPets().stream().map(this::toLostPet).toList(),
                 data.posts().stream().map(this::toPost).toList(),
                 data.appeals().stream().map(this::toAppeal).toList(),
-                data.reports().stream().map(this::toReport).toList()
+                data.reports().stream().map(this::toReport).toList(),
+                toNotificationPreferences(data.notificationPreferences())
+        );
+    }
+
+    private static NotificationPreferencesExport toNotificationPreferences(NotificationPreferenceRow row) {
+        if (row == null) {
+            return new NotificationPreferencesExport(
+                    new ChannelPreference(true, true),
+                    new ChannelPreference(true, true),
+                    new ChannelPreference(true, true),
+                    new ChannelPreference(false, false)
+            );
+        }
+        return new NotificationPreferencesExport(
+                new ChannelPreference(row.remindersEmail(), row.remindersPush()),
+                new ChannelPreference(row.lostPetsEmail(), row.lostPetsPush()),
+                new ChannelPreference(row.moderationEmail(), row.moderationPush()),
+                new ChannelPreference(row.communityEmail(), row.communityPush())
         );
     }
 

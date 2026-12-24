@@ -2335,3 +2335,62 @@ a {
 .profile-lifecycle .form-hint {
   max-width: 720px;
 }
+
+/* P1-3: notification settings and Web Push */
+
+.notifications-stack,
+.notifications-form,
+.notifications-topics {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.notifications-intro,
+.notifications-push,
+.notifications-topic {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.notifications-stack .section-title {
+  margin: 0;
+}
+
+.notifications-topic {
+  min-width: 0;
+  margin: 0;
+}
+
+.notifications-topic__title {
+  padding: 0 var(--space-2);
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.notifications-topic__channels {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.notifications-form > .form-actions {
+  margin-top: 0;
+}
+
+@media (min-width: 640px) {
+  .notifications-topic__channels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+}
+
+@media (max-width: 480px) {
+  .notifications-push .form-actions,
+  .notifications-form > .form-actions {
+    flex-direction: column;
+  }
+
+  .notifications-push .form-actions > *,
+  .notifications-form > .form-actions > * {
+    width: 100%;
+  }
+}

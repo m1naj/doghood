@@ -6,6 +6,8 @@ import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.common.moderation.ReportTargetInfo;
 import com.doghood.common.security.AuthenticatedUser;
 import com.doghood.identity.domain.City;
+import com.doghood.moderation.domain.ModerationTargetType;
+import com.doghood.notifications.service.NotificationService;
 import com.doghood.platform.ratelimit.RateLimitRule;
 import com.doghood.platform.ratelimit.RateLimitService;
 import com.doghood.identity.repo.CityRepository;
@@ -63,6 +65,7 @@ public class LostPetReportService {
     private final DogAccessService dogs;
     private final DogPhotoGateway photos;
     private final RateLimitService rateLimits;
+    private final NotificationService notifications;
     private final long expiryDays;
 
     public LostPetReportService(
@@ -72,6 +75,7 @@ public class LostPetReportService {
             DogAccessService dogs,
             DogPhotoGateway photos,
             RateLimitService rateLimits,
+            NotificationService notifications,
             @Value("${doghood.lost-pets.expiry-days:30}") long expiryDays
     ) {
         if (expiryDays < 1 || expiryDays > 365) {
@@ -83,6 +87,7 @@ public class LostPetReportService {
         this.dogs = dogs;
         this.photos = photos;
         this.rateLimits = rateLimits;
+        this.notifications = notifications;
         this.expiryDays = expiryDays;
     }
 
@@ -249,6 +254,13 @@ public class LostPetReportService {
         LostPetReport report = requirePendingForModeration(reportId);
         Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS);
         report.publish(moderatorId, at, at.plus(expiryDays, ChronoUnit.DAYS));
+        notifications.notifyModerationApproved(
+                report.getAuthorId(),
+                ModerationTargetType.LOST_PET_REPORT,
+                report.getId(),
+                "/lost-pets"
+        );
+        notifications.notifyLostPetPublished(report);
         return at;
     }
 
@@ -265,6 +277,14 @@ public class LostPetReportService {
         LostPetReport report = requirePendingForModeration(reportId);
         Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS);
         report.reject(moderatorId, at, reason, comment);
+        notifications.notifyModerationRejected(
+                report.getAuthorId(),
+                ModerationTargetType.LOST_PET_REPORT,
+                report.getId(),
+                reason,
+                comment,
+                "/lost-pets"
+        );
         return at;
     }
 
@@ -279,6 +299,7 @@ public class LostPetReportService {
             throw new LostPetReportConflictException();
         }
         report.publishOnAppeal(adminId, at, at.plus(expiryDays, ChronoUnit.DAYS));
+        notifications.notifyLostPetPublished(report);
     }
 
     @Transactional(readOnly = true)

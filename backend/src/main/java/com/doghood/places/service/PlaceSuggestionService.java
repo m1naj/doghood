@@ -3,6 +3,8 @@ package com.doghood.places.service;
 import com.doghood.common.moderation.AppealTargetInfo;
 import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.identity.domain.City;
+import com.doghood.moderation.domain.ModerationTargetType;
+import com.doghood.notifications.service.NotificationService;
 import com.doghood.owner.domain.OwnerProfile;
 import com.doghood.owner.repo.OwnerProfileRepository;
 import com.doghood.platform.ratelimit.RateLimitRule;
@@ -49,19 +51,22 @@ public class PlaceSuggestionService {
     private final PlaceCategoryRepository categories;
     private final OwnerProfileRepository profiles;
     private final RateLimitService rateLimits;
+    private final NotificationService notifications;
 
     public PlaceSuggestionService(
             PlaceSuggestionRepository suggestions,
             PlaceRepository places,
             PlaceCategoryRepository categories,
             OwnerProfileRepository profiles,
-            RateLimitService rateLimits
+            RateLimitService rateLimits,
+            NotificationService notifications
     ) {
         this.suggestions = suggestions;
         this.places = places;
         this.categories = categories;
         this.profiles = profiles;
         this.rateLimits = rateLimits;
+        this.notifications = notifications;
     }
 
     @Transactional
@@ -270,9 +275,23 @@ public class PlaceSuggestionService {
         if (approve) {
             suggestion.approve(moderatorId, at);
             place.markModeratorVerified(at);
+            notifications.notifyModerationApproved(
+                    suggestion.getSuggestedBy(),
+                    ModerationTargetType.PLACE_SUGGESTION,
+                    suggestion.getId(),
+                    "/places/" + place.getId()
+            );
         } else {
             suggestion.reject(moderatorId, at, reason, comment);
             place.rejectSubmission(at);
+            notifications.notifyModerationRejected(
+                    suggestion.getSuggestedBy(),
+                    ModerationTargetType.PLACE_SUGGESTION,
+                    suggestion.getId(),
+                    reason,
+                    comment,
+                    "/places/suggest"
+            );
         }
         return at;
     }

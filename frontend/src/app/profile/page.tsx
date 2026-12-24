@@ -345,6 +345,21 @@ export default function ProfilePage() {
           </Link>
         </section>
 
+        <section className="card profile-moderation-entry" aria-labelledby="profile-notifications-title">
+          <div>
+            <h2 className="section-title" id="profile-notifications-title">
+              Уведомления
+            </h2>
+            <p className="form-hint">
+              Выберите темы для писем и Web Push: напоминания, потеряшки, модерация
+              и жизнь городского сообщества. Push подключается на устройстве.
+            </p>
+          </div>
+          <Link className="button button--secondary" href="/notifications">
+            Настроить уведомления
+          </Link>
+        </section>
+
         {canModerate ? (
           <section className="card profile-moderation-entry" aria-labelledby="profile-moderation-title">
             <div>

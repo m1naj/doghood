@@ -39,6 +39,38 @@ export type HouseholdOverview = {
   sharedWithMe: SharedHousehold[];
 };
 
+export type NotificationTopicPreference = {
+  email: boolean;
+  push: boolean;
+};
+
+export type NotificationPreferences = {
+  reminders: NotificationTopicPreference;
+  lostPets: NotificationTopicPreference;
+  moderation: NotificationTopicPreference;
+  community: NotificationTopicPreference;
+};
+
+export type NotificationSettings = NotificationPreferences & {
+  push: {
+    configured: boolean;
+    vapidPublicKey: string | null;
+    subscriptions: number;
+  };
+};
+
+export type PushSubscriptionInput = {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+};
+
+export type PushSubscriptionResult = {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type HouseholdInvitationPreview = {
   ownerEmail: string;
   role: HouseholdAssignableRole;
@@ -761,6 +793,12 @@ const PUBLIC_MESSAGES: Record<string, string> = {
     "Срок действия приглашения истёк. Попросите владельца отправить новое.",
   household_conflict: "Приглашение уже отправлено или пользователь уже в семье.",
   household_member_not_found: "Участник семьи не найден.",
+  push_unavailable:
+    "Push-уведомления пока не настроены на сервере. Email продолжает работать.",
+  invalid_push_subscription:
+    "Не удалось сохранить push-подписку. Проверьте разрешение браузера и попробуйте снова.",
+  push_subscription_limit:
+    "Достигнут лимит push-подписок (10). Удалите лишние устройства.",
   lost_pet_report_not_found: "Объявление не найдено",
   report_not_active: "Объявление уже закрыто или срок действия истёк",
   post_not_found: "Публикация не найдена",
@@ -896,6 +934,43 @@ export const api = {
       {
         method: "POST",
         body: JSON.stringify({ password, confirmation }),
+      },
+      token,
+    );
+  },
+
+  getNotificationSettings(token: string) {
+    return request<NotificationSettings>("/api/v1/notifications/settings", { method: "GET" }, token);
+  },
+
+  updateNotificationPreferences(token: string, preferences: NotificationPreferences) {
+    return request<NotificationSettings>(
+      "/api/v1/notifications/preferences",
+      {
+        method: "PATCH",
+        body: JSON.stringify(preferences),
+      },
+      token,
+    );
+  },
+
+  subscribePush(token: string, subscription: PushSubscriptionInput) {
+    return request<PushSubscriptionResult>(
+      "/api/v1/notifications/push/subscriptions",
+      {
+        method: "POST",
+        body: JSON.stringify(subscription),
+      },
+      token,
+    );
+  },
+
+  unsubscribePush(token: string, endpoint?: string) {
+    return request<void>(
+      "/api/v1/notifications/push/subscriptions",
+      {
+        method: "DELETE",
+        body: JSON.stringify(endpoint ? { endpoint } : {}),
       },
       token,
     );

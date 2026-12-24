@@ -43,6 +43,9 @@ public class Reminder {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "last_notified_due_at")
+    private Instant lastNotifiedDueAt;
+
     protected Reminder() {
     }
 
@@ -74,6 +77,23 @@ public class Reminder {
     public void complete(Instant now) {
         this.status = ReminderStatus.COMPLETED;
         this.updatedAt = now;
+    }
+
+    /** True for an active reminder whose current due instant has not been notified yet. */
+    public boolean needsDueNotification(Instant now) {
+        return status == ReminderStatus.ACTIVE
+                && dueAt != null
+                && !dueAt.isAfter(now)
+                && (lastNotifiedDueAt == null || lastNotifiedDueAt.isBefore(dueAt));
+    }
+
+    /** Marks the current due occurrence as notified; rescheduling a later dueAt re-arms it. */
+    public void markDueNotified(Instant at) {
+        this.lastNotifiedDueAt = at;
+    }
+
+    public Instant getLastNotifiedDueAt() {
+        return lastNotifiedDueAt;
     }
 
     public UUID getId() {

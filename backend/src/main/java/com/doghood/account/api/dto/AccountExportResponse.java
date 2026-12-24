@@ -25,8 +25,20 @@ public record AccountExportResponse(
         List<LostPetReportExport> lostPetReports,
         List<CommunityPostExport> communityPosts,
         List<AppealExport> appeals,
-        List<SubmittedReportExport> reportsSubmitted
+        List<SubmittedReportExport> reportsSubmitted,
+        NotificationPreferencesExport notificationPreferences
 ) {
+
+    public record ChannelPreference(boolean email, boolean push) {
+    }
+
+    public record NotificationPreferencesExport(
+            ChannelPreference reminders,
+            ChannelPreference lostPets,
+            ChannelPreference moderation,
+            ChannelPreference community
+    ) {
+    }
 
     public record AccountInfo(
             UUID id,

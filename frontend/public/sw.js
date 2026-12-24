@@ -1,4 +1,4 @@
-const CACHE = "doghood-shell-v1";
+const CACHE = "doghood-shell-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -40,5 +40,81 @@ self.addEventListener("fetch", (event) => {
           return response;
         }),
     ),
+  );
+});
+
+function safeRelativeUrl(raw) {
+  if (typeof raw === "string" && raw.startsWith("/") && !raw.startsWith("//")) {
+    return raw;
+  }
+  return "/";
+}
+
+// P1-3: Web Push payloads are short JSON {topic,title,body,url,tag}; never
+// include tokens or private notes in notifications. Unknown/malformed data
+// falls back to a generic notification instead of throwing.
+self.addEventListener("push", (event) => {
+  let payload = {
+    title: "Doghood",
+    body: "Новое уведомление",
+    url: "/",
+    tag: "doghood",
+  };
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === "object") {
+        payload = {
+          title: typeof parsed.title === "string" && parsed.title ? parsed.title : payload.title,
+          body: typeof parsed.body === "string" ? parsed.body : payload.body,
+          url: safeRelativeUrl(parsed.url),
+          tag: typeof parsed.tag === "string" && parsed.tag ? parsed.tag : payload.tag,
+        };
+      }
+    } catch {
+      try {
+        payload.body = event.data.text() || payload.body;
+      } catch {
+        // Keep the generic fallback.
+      }
+    }
+  }
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: "/icon.svg",
+      badge: "/icon.svg",
+      tag: payload.tag,
+      data: { url: payload.url },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = safeRelativeUrl(
+    event.notification.data ? event.notification.data.url : "/",
+  );
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const client of windows) {
+        const clientUrl = new URL(client.url);
+        if (clientUrl.origin === self.location.origin) {
+          await client.focus();
+          if ("navigate" in client) {
+            try {
+              await client.navigate(target);
+            } catch {
+              // Focused existing window is still useful if navigation fails.
+            }
+          }
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        await self.clients.openWindow(target);
+      }
+    })(),
   );
 });

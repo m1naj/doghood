@@ -71,12 +71,15 @@ photos/comments; more cities.
 The repository currently implements the technical baseline through slice 8,
 **all five P0 slices** (P0-1 email confirmation, P0-2 moderation/admin panel,
 P0-3 file security, P0-4 account deletion/data export, P0-5 rate
-limiting/anti-spam with public read access) and **P1-1 maps** (OpenStreetMap
-tiles + geocoder proxy/UI) and **P1-2 family access** (invitations, roles and
-shared pet permissions). Next P1 items: push/email notifications, improved
-lost-pet reports, public card discovery/anti-scraping. Production email
-provider/sender domain/DNS configuration, operational
-assignment of `ADMIN` accounts, SLA escalation notifications (push/email, P1),
+limiting/anti-spam with public read access), **P1-1 maps** (OpenStreetMap
+tiles + geocoder proxy/UI), **P1-2 family access** (invitations, roles and
+shared pet permissions) and **P1-3 notifications** (per-topic email/Web Push
+preferences, VAPID push subscriptions/outbox and reminder/moderation/lost-pet/
+community notifications). Next P1 items: improved lost-pet reports, public card
+discovery/anti-scraping. Production email provider/sender domain/DNS
+configuration, production VAPID key/contact setup and operational
+assignment of `ADMIN` accounts, automatic SLA escalation notifications (author
+moderation/appeal notifications exist in P1-3; escalation is still open),
 production antivirus operations/signature monitoring, media moderation workflow,
 quarantine retention policy, the final legal retention/grace-period policy for
 deleted accounts, production edge/WAF or CAPTCHA anti-bot controls, rate limit
@@ -198,6 +201,10 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | DELETE | `/api/v1/household/invitations/{id}` | yes | Owner revokes own pending invitation; `204` |
 | PATCH | `/api/v1/household/members/{memberUserId}` | yes | Owner changes member role between `FAMILY_ADMIN` and `MEMBER` |
 | DELETE | `/api/v1/household/members/{memberUserId}` | yes | Owner removes a member; access to the owner's dogs is revoked immediately; `204` |
+| GET | `/api/v1/notifications/settings` | yes | Notification preferences + push config (`configured`, public VAPID key, own subscription count); `Cache-Control: no-store` |
+| PATCH | `/api/v1/notifications/preferences` | yes | Update all four topics × `{email,push}` preferences; returns updated settings (`400 validation_error` for missing/null fields) |
+| POST | `/api/v1/notifications/push/subscriptions` | yes | Register/re-register a browser push subscription (`{endpoint,p256dh,auth}`; `201` new, `200` existing/transferred; `400 invalid_push_subscription`, `503 push_unavailable`, `409 push_subscription_limit`) |
+| DELETE | `/api/v1/notifications/push/subscriptions` | yes | Remove caller's subscription by `{endpoint}` or all with `{}`/empty; `204` (foreign endpoints untouched) |
 | POST | `/api/v1/dogs` | yes | Create a dog profile for the current owner |
 | GET | `/api/v1/dogs` | yes | Caller's own dogs plus household-shared dogs; includes `accessRole` (`OWNER`/`FAMILY_ADMIN`/`MEMBER`) |
 | GET | `/api/v1/dogs/{id}` | yes | Read dog profile if owner or household member (foreign/missing → `404 dog_not_found`) |
@@ -322,18 +329,20 @@ until the product auth decision is made.
   new letter. `/login` shows the unverified-email hint with a resend link only
   for `email_not_verified`, never for wrong credentials.
 - **Not in this slice:** production SMTP provider/sender domain/DNS choice and
-  bounce/complaint handling remain open; password reset, email change, push
-  notifications and multi-topic notification preferences are not implemented
-  (P1). Login/register/resend/verify rate limits were added later in P0-5.
+  bounce/complaint handling remain open; password reset, email change and
+  (until P1-3) multi-topic notification preferences were not part of P0-1 —
+  email/Web Push topics are implemented in P1-3 below. Login/register/resend/
+  verify rate limits were added later in P0-5.
 
 ### Moderation workflow, appeals, reports and admin panel (P0-2)
 
 - **SLA:** pending publications get `slaDueAt = createdAt + 24 h`
   (`DOG_MODERATION_SLA_HOURS`, range 1..168). The moderator queue and admin
   publication list return `slaDueAt` and `overdue`; the admin overview shows
-  pending and overdue counts. There is no automatic escalation/notification yet
-  (push/email notifications are P1); overdue items stay in the oldest-first
-  queue and are highlighted.
+  pending and overdue counts. There is no automatic escalation to moderators yet
+  (author/moderation-decision and appeal notifications are implemented in P1-3;
+  SLA escalation notifications remain open); overdue items stay in the
+  oldest-first queue and are highlighted.
 - **Rejection reason:** every `.../reject` moderation endpoint requires
   `{"reason": "<code>", "comment": "optional 3..500 chars"}`. Reasons:
   `SPAM`, `OFF_TOPIC`, `INACCURATE`, `PERSONAL_DATA`, `OFFENSIVE`, `DUPLICATE`,
@@ -840,6 +849,135 @@ until the product auth decision is made.
   spoofing/ownership is anchored to the verified account email; duplicate pending
   invitations are prevented per owner+email.
 
+### Notifications: preferences, email and Web Push (P1-3)
+
+- **Model:** `V17__notifications.sql` adds `notification_preferences` (one row
+  per user with independent `email`/`push` booleans for `REMINDERS`, `LOST_PETS`,
+  `MODERATION`, `COMMUNITY`), `push_subscriptions` (per-user browser endpoint,
+  `p256dh`/`auth` subscription keys, timestamps; endpoint unique) and
+  `push_outbox` (user, subscription, JSON payload, attempts, `next_attempt_at`,
+  `created_at`) plus `reminders.last_notified_due_at`.
+- **Defaults:** reminders, lost pets and moderation are enabled for email and
+  push; community activity is opt-in (off for both channels). Transactional
+  emails (verification, household invitation, account deletion) are not governed
+  by topic preferences and always go through `email_outbox`.
+- **API (all authenticated, authenticated rate-limit rule
+  `notification-settings-user` default 60/hour):**
+  - `GET /api/v1/notifications/settings` returns
+    `{reminders:{email,push}, lostPets:{email,push}, moderation:{email,push},
+    community:{email,push}, push:{configured, vapidPublicKey, subscriptions}}`
+    with `Cache-Control: no-store`; reading creates the default preference row.
+  - `PATCH /api/v1/notifications/preferences` accepts the full four-topic
+    `{email,push}` object (all fields required; missing/null fields →
+    `400 validation_error`), updates atomically and returns the settings.
+  - `POST /api/v1/notifications/push/subscriptions {endpoint,p256dh,auth}`
+    validates HTTPS on an allowlisted push-service host, no userinfo/fragment,
+    default/dedicated 443, uncompressed P-256 `p256dh` (65 bytes on the curve) and
+    16-byte `auth`; invalid input → `400 invalid_push_subscription`. It returns
+    `201` for a new subscription or `200` when the same browser endpoint is
+    re-registered or transferred from another account (old queued pushes are
+    removed on transfer; per-user cap 10 → `409 push_subscription_limit`).
+    Responses contain only `{id, createdAt, updatedAt}`, never endpoint/keys.
+  - `DELETE /api/v1/notifications/push/subscriptions` with `{endpoint}` removes
+    only the caller's matching subscription (idempotent `204`; foreign/unknown
+    leaves other users' rows intact); with no/blank endpoint removes all of the
+    caller's subscriptions and queued pushes.
+  - Without both VAPID keys `push.configured=false`, `vapidPublicKey=null`, and
+    `POST` returns `503 push_unavailable`; email preferences keep working.
+- **Events and recipients (per-recipient preference check before every channel):**
+  - **Reminders:** the scheduled `ReminderNotificationScheduler` scans active
+    reminders whose `dueAt <= now` and whose current due occurrence has not been
+    marked (`last_notified_due_at` null/older than `dueAt`), locks the reminder
+    row, sends to the owner and all household members, then marks
+    `last_notified_due_at`; recurring reminders re-arm automatically when the
+    next `dueAt` arrives. Scan interval defaults 60 s (initial delay 15 s),
+    configurable by `DOG_NOTIFICATIONS_REMINDER_SCAN_INTERVAL_MS` /
+    `_INITIAL_DELAY_MS`.
+  - **Moderation:** direct approve/reject decisions notify the publication
+    author (`MODERATION`) with the publication type, rejection reason/comment
+    and a link; appeals notify the appellant on uphold/overturn. Overturning an
+    appeal sends the appeal-decision notification and, for lost pets/community
+    posts, the city broadcast, without duplicating an "approved" notification.
+  - **Lost pets:** approving (or overturning rejection of) a report notifies
+    active, verified users whose completed profile city matches the report city,
+    excluding the author (`LOST_PETS`: type, pet name, approximate area,
+    description excerpt, `/lost-pets` link).
+  - **Community:** publishing (or overturning rejection of) a post notifies the
+    same city audience excluding the author (`COMMUNITY`; default off, so only
+    opted-in users receive it) with a short post excerpt and `/community` link.
+  - **Content:** plain-text emails with frontend base
+    `DOG_NOTIFICATIONS_FRONTEND_BASE_URL` (default `http://localhost:3000`) and
+    links to `/notifications`; push JSON payloads are short
+    `{topic,title,body,url,tag}` envelopes (relative in-app `url`), never include
+    notes/tokens or secrets, and are stored in `push_outbox` in the same business
+    transaction as the triggering change.
+- **Web Push transport (no third-party library):** VAPID (RFC 8292) ES256 JWT
+  with `Authorization: vapid t=..., k=...`, `aes128gcm` payload encryption
+  (RFC 8291/8188: ephemeral P-256 ECDH, HKDF-SHA256, random 16-byte salt,
+  AES-128-GCM, single 4096-byte record) implemented with JDK 21 crypto in
+  `WebPushCrypto`. Configure with `DOG_PUSH_VAPID_PUBLIC_KEY` (base64url
+  65-byte uncompressed public key), `DOG_PUSH_VAPID_PRIVATE_KEY` (base64url
+  32-byte private scalar) and `DOG_PUSH_VAPID_SUBJECT` (mailto/https contact;
+  replace the placeholder before launch); invalid/mismatched pairs fail startup
+  without logging key material. Endpoint hosts are allowlisted by
+  `DOG_PUSH_ALLOWED_HOSTS` (defaults: `.push.services.mozilla.com`,
+  `fcm.googleapis.com`, `web.push.apple.com`, `.notify.windows.com`) in both API
+  validation and the gateway. A scheduled `PushOutboxDispatcher` sends pending
+  rows with 5 attempts and exponential backoff from
+  `DOG_PUSH_RETRY_BASE_DELAY` (default 1 minute, capped at 1 hour); 404/410 or
+  invalid subscription keys delete the subscription and its queued messages.
+  Endpoints, keys and payloads are never logged; `WebPushGateway` sends with
+  `TTL` from `DOG_PUSH_TTL_SECONDS` (default 3600).
+- **Account lifecycle:** deletion removes the user's preferences, push
+  subscriptions and queued push rows (explicitly, since accounts are tombstoned
+  rather than hard-deleted). JSON export adds `notificationPreferences`
+  (defaults when no row exists) and deliberately omits push endpoints/keys.
+- **Frontend:** `/notifications` (linked from `/profile` as «Настроить
+  уведомления») shows loading/error/retry states, a push-device card (disabled
+  explanation when VAPID keys are absent/unsupported/permission denied, connect
+  with browser permission + `PushManager.subscribe`, disconnect this device,
+  confirmed delete-all, subscription counter) and a four-topic × email/push
+  checkbox matrix with dirty/saving/saved/reset/error states and localized
+  errors. `public/sw.js` (cache bumped to v2) handles `push` (JSON title/body/
+  url/tag with safe relative URLs and generic fallback) and `notificationclick`
+  (focus existing same-origin window + navigate or open a new one). Service
+  worker registration remains production-only via `ServiceWorkerRegistrar`;
+  pressing «Подключить push» in development registers `/sw.js` on demand.
+- **Tests/live:** `NotificationsIntegrationTest` (5 Testcontainers Postgres
+  tests: dispatcher success/retry/gone/subscription cleanup; settings defaults/
+  validation/preferences/subscription lifecycle/transfer/limit/delete-all;
+  moderation + lost-pet + community + appeal notifications with city/preference/
+  author exclusions; reminder scheduler to owner+member with mixed channels and
+  duplicate prevention; export preferences/no secrets + account deletion
+  cleanup). `NotificationsPushDisabledIntegrationTest` (VAPID absent →
+  `push_unavailable`, email preferences still work). `WebPushGatewayTest` (3
+  unit tests: RFC 8291/8188 encryption independently decrypted, VAPID JWT
+  signature/claims, HTTP delivery headers, 410/503 classification, allowlist and
+  VAPID pair validation). `RateLimitIntegrationTest` adds
+  `notification-settings-user`. Full backend `./mvnw -B verify` passed
+  **84 tests**. Playwright `tests/notifications.spec.ts` (2 scenarios ×2:
+  topic matrix save/reset/error; mocked browser push connect/disconnect/
+  delete-all) and full suite passed **90 tests**; lint/typecheck/
+  build 0. Live check with real backend + PostgreSQL V17 + MinIO + Mailpit:
+  **214 assertions passed** (settings/defaults/validation/VAPID public key,
+  subscription validation/transfer/owner scoping, preference matrix, lost-pet
+  city broadcast + opt-out, community opt-in + rejection + appeal overturn/
+  uphold, reminder scheduler to owner+member with email/push envelopes and
+  duplicate prevention, export without push secrets + deletion cleanup, clean
+  logs with no PII/tokens/invite links/endpoints/keys/message text; backend
+  stopped, port 8080 free, synthetic rows and rate-limit buckets cleaned).
+- **Limits / not in this slice:** no automatic SLA escalation notification to
+  moderators; no per-device subscription labels or admin push broadcast; no
+  digest/quiet hours/retry-after-delivery analytics; city fan-out resolves all
+  matching residents in one transaction (needs batching/queue at scale); stale
+  subscriptions are cleaned on 404/410 or manual removal, and browser endpoints
+  are not revalidated until delivery; push delivery is not attempted against
+  live Chrome/Firefox/Apple push services in the local live check (the gateway
+  is verified against a local HTTP server in unit tests and the outbox envelope
+  is verified live), and production VAPID contact/subject/SMTP provider remain
+  operational open items; rate-limit enforcement for notification mutations is
+  per-user only (same DB fixed-window mechanism as other write rules).
+
 ### Dog photo and public card
 
 - A profile photo is optional. The owner uploads it with `PUT /dogs/{id}/photo`;
@@ -1146,7 +1284,9 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   and opt-in dog cards (P0-5), Leaflet/OpenStreetMap map with address geocoder
   proxy and attribution (P1-1), household invitations and owner/FAMILY_ADMIN/
   MEMBER permissions for shared dogs, photos, health journal, attachments and
-  reminders (P1-2),
+  reminders (P1-2), and per-topic email/Web Push notification preferences,
+  VAPID subscription management, push outbox/dispatcher and reminder/
+  moderation/lost-pet/community notifications (P1-3),
   owner profile with city/locale onboarding and later city change, searchable
   directory of Russian cities (four featured test cities), dog
   profiles CRUD (own dogs plus household-shared read/write rules), optional dog
@@ -1177,10 +1317,13 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   revoke pending invite, shared-with-me list, accept/decline via email link
   with login return redirect), role-aware dog/health/reminders pages (member
   read-only plus reminder completion; family admin can care for pets but not
-  change visibility/delete/manage access), and the ADMIN-only panel on `/admin`
-  (overview, reports, appeals, publications, users/blocks, quarantine, audit
-  journal). All pages cover loading, empty, error, success and disabled states,
-  including localized `rate_limited` errors.
+  change visibility/delete/manage access), the `/notifications` page (topic ×
+  email/push matrix, push device connect/disconnect/delete-all with browser
+  permission and service-worker registration, disabled/loading/error/saved
+  states), Web Push service-worker `push`/`notificationclick` handling, and the
+  ADMIN-only panel on `/admin` (overview, reports, appeals, publications,
+  users/blocks, quarantine, audit journal). All pages cover loading, empty,
+  error, success and disabled states, including localized `rate_limited` errors.
 - Household access is implemented (P1-2): `OWNER` has full control; invited
   `FAMILY_ADMIN`/`MEMBER` users see shared dogs in their dog/reminder lists and
   get server-enforced permissions described above. A user outside the household
@@ -1188,12 +1331,11 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   IDOR and pet-id enumeration; shared-dog insufficient role returns `403
   forbidden`.
 - Not implemented yet (ordered by the agreed priorities): **P1**
-  push+email notifications and preferences, lost-pet extension/photos for found
-  dogs/nearby alerts/reports, public card discovery/anti-scraping; **P2**
-  community comments/reactions/photos/author profiles/reports, place
-  photos/comments. Also not implemented:
-  notification delivery beyond verification email, automatic SLA escalation,
-  content takedown after a report (publications decisions cover pending items),
+  lost-pet extension/photos for found dogs/nearby radius alerts/reports, public
+  card discovery/anti-scraping; **P2** community comments/reactions/photos/
+  author profiles/reports, place photos/comments. Also not implemented:
+  automatic SLA escalation notifications to moderators, content takedown after a
+  report (publications decisions cover pending items),
   billing, audit journal export/retention policy, a grace period/legal retention
   policy for deleted accounts, production AV operations/signature monitoring,
   quarantine auto-retention and any release of quarantined bytes, a human

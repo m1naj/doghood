@@ -10,11 +10,14 @@ claims a decision is done when it is not.
 Implementation progress: **P0-1 email confirmation**, **P0-2 moderation
 workflow + admin panel**, **P0-3 file security**, **P0-4 account deletion +
 data export**, **P0-5 rate limiting/anti-spam + public read access**,
-**P1-1 maps (OpenStreetMap + geocoder proxy)** and **P1-2 family access
-(invitations, roles and shared pet permissions)** are implemented (2026-12-22/24;
+**P1-1 maps (OpenStreetMap + geocoder proxy)**, **P1-2 family access
+(invitations, roles and shared pet permissions)** and **P1-3 notifications
+(per-topic email/Web Push preferences, VAPID subscriptions/outbox and
+reminder/moderation/lost-pet/community events)** are implemented (2026-12-22/24;
 see the corresponding defaults sections below). All five P0 slices and the first
-two P1 slices are complete; the other P1/P2 items are still pending. Production
-SMTP provider/sender domain/DNS, operational ADMIN assignment, SLA escalation
+three P1 slices are complete; the other P1/P2 items are still pending. Production
+SMTP provider/sender domain/DNS, production VAPID key/contact operations,
+operational ADMIN assignment, automatic SLA escalation
 notifications, production antivirus operations/retention, the final
 legal-retention/grace-period policy for deleted accounts, production rate-limit
 tuning/CAPTCHA/WAF policy, trusted-proxy configuration and the production
@@ -57,7 +60,10 @@ operational/product items.
   shared dogs/health/reminders/files; leave/ownership transfer/per-dog sharing
   and member shared-dog export remain open follow-ups).
 - Push notifications and email notifications, configurable per topic (reminders,
-  lost pets, moderation, community activity).
+  lost pets, moderation, community activity) — **done (P1-3)** with documented
+  technical defaults below (per-topic email/push preferences, VAPID Web Push
+  subscriptions/outbox, reminder/moderation/lost-pet/community events; automatic
+  SLA escalation notifications and production VAPID/SMTP operations remain open).
 - Improved lost-pet reports (30-day expiry + 30-day extension, photos for found
   dogs, nearby notifications, reports, closing after the dog is found).
 - Public dog card discovery (opt-in cards, search, reports, protection from
@@ -78,7 +84,7 @@ operational/product items.
 | 1 | Launch starts with **Новосибирск**. Москва, Санкт-Петербург and Красноярск stay test cities. Later open all of Russia. | Directory has all 1116 cities of Russia; the four featured test cities are Москва, Санкт-Петербург, Новосибирск, Красноярск. No launch-city flag, launch-only feed filtering or curated real-place base yet. |
 | 2 | Use **OpenStreetMap + a compatible geocoder**. Before launch check coverage, cost, licences and attribution. | **P1-1 implemented with technical defaults:** Leaflet 1.9.4 (BSD-2-Clause) renders OSM raster tiles from configurable `NEXT_PUBLIC_MAP_TILE_URL` (default public `tile.openstreetmap.org`, visible attribution + fixthemap link, no bulk/offline/prefetch, empty URL disables tiles for tests/offline); `GET /api/v1/geo/search` proxies a configurable Nominatim-compatible provider (`DOG_GEOCODING_BASE_URL`, identifying User-Agent, 1 req/s-style throttle, 24h bounded in-memory cache, `ru` locale/`ru` country codes, explicit submit only, no autocomplete, no query logging) and feeds an address-search card + markers on `/map`; place search remains local PostGIS. Public OSM services are best-effort without SLA; pre-launch Novosibirsk coverage/POI completeness check and production self-hosted/commercial provider choice remain open. Optional route template untouched. |
 | 3 | Keep the **city feed** of publications; do not add walks/meetups for now. | Slice 8 city-local text feed is implemented (pre-moderation, own statuses, delete). Walks/meetups are intentionally not in scope. |
-| 4 | Moderate **all new publications**; review within **up to 24 hours**; rejection **with a reason**; **appeal** possible. | **P0-2 implemented:** unified queue/decisions for places, reviews, lost pets and community posts with 24 h SLA fields (`slaDueAt`/`overdue`, admin overview counts; no automatic escalation notification yet), mandatory rejection reason from a controlled vocabulary + optional comment visible to the author, single appeal within 14 days decided by `ADMIN` (uphold/overturn; overturn publishes the material). Rejection reason vocabulary, window and admin decider are technical defaults pending product review; push/email notifications are P1. |
+| 4 | Moderate **all new publications**; review within **up to 24 hours**; rejection **with a reason**; **appeal** possible. | **P0-2 implemented:** unified queue/decisions for places, reviews, lost pets and community posts with 24 h SLA fields (`slaDueAt`/`overdue`, admin overview counts; automatic escalation still not implemented), mandatory rejection reason from a controlled vocabulary + optional comment visible to the author, single appeal within 14 days decided by `ADMIN` (uphold/overturn; overturn publishes the material). Rejection reason vocabulary, window and admin decider are technical defaults pending product review; author moderation-decision/appeal notifications are implemented in P1-3, while automatic SLA escalation notifications remain open. |
 | 5 | Registration: **email + password, email confirmation**. Phone and social login later. | **Implemented in P0-1:** email + password (BCrypt) with opaque 12-hour bearer sessions; registration creates an unverified account, queues a verification email in `email_outbox` (SMTP; Mailpit locally), and returns no session. Links are single-use, stored hashed and expire after 24 h; login before confirmation returns `403 email_not_verified`; the verification endpoint returns a normal session; resend is generic `202` with a 60 s cooldown. Production SMTP provider/sender domain/DNS is still open; phone/social login later. |
 | 6 | Russian language at launch. | API supports `ru` only; other locales are rejected. |
 | 7 | **No fabricated places in production**; only real objects. | Demo fixtures are gated by `DOG_PLACES_DEMO_FIXTURES`. The backend application default is now `false` (production-safe); local development opts in with `DOG_PLACES_DEMO_FIXTURES=true`; integration tests that need fixtures set the property explicitly. A verified real-place dataset (Novosibirsk) is still content/ops work. |
@@ -86,7 +92,7 @@ operational/product items.
 | 9 | S3-compatible cloud storage with private files and backups. | S3 SDK v2, private objects, 5-minute signed URLs; local dev uses MinIO. Production cloud provider, backup and restore policy are not configured yet. |
 | 10 | Family access: invite family members; roles **owner, family admin, member**; owner manages access. | **P1-2 implemented:** owner invites by email (single-use hashed token, 7-day default TTL, email via transactional outbox `/family?invite=` link, 10 invites/hour); only the matching verified email can accept/decline; owner can list members/invitations/shared-with-me, change `FAMILY_ADMIN`↔`MEMBER`, revoke pending invites and remove members (immediate revocation). `OWNER` full control; `FAMILY_ADMIN` edits dog/photo/health/reminders and links shared dog to lost-pet reports, but cannot change public visibility, delete dog or manage access; `MEMBER` reads shared dog/photo/health/reminders and completes reminders. Shared dogs appear in lists with `accessRole`; foreign dogs 404; known shared dog without permission 403. Attachments belong to dog owner; member account deletion removes links without breaking shared data. Open: member leave flow/ownership transfer/per-dog granularity/role-change notifications/shared-dog export for members. |
 | 11 | Photos: up to 10 MB, format checks, antivirus, EXIF location stripping; medical documents private. | **P0-3 implemented:** files are scanned before storage by ClamAV INSTREAM (`DOG_FILES_ANTIVIRUS_MODE=clamav`, fail-closed → `503 file_scan_unavailable`); infected uploads are rejected (`422 file_infected`) and isolated in a private quarantine prefix with admin-only metadata list/purge; JPEG/PNG/WebP are structurally validated and stripped of EXIF/GPS/XMP/comments/unknown ancillary/trailing data before the sanitized bytes are stored; PDFs are kept byte-for-byte but scanned and owner-private; 10 MB limit, magic-byte checks, private signed URLs and cleanup remain. Remaining: production AV engine/host operations, signature updates/monitoring, quarantine auto-retention policy and a human media-moderation queue. |
-| 12 | Notifications: **Push + email**; configurable notifications about reminders, lost pets, moderation and community activity. | Email confirmation mail infrastructure (P0-1) is implemented: SMTP gateway + transactional `email_outbox` + scheduled dispatcher, used only for verification emails so far. No other email/push delivery yet: reminders are stored/shown in app; community/lost-pet/moderation are in-app only; no notification preference UI. Full multi-topic push+email is P1. |
+| 12 | Notifications: **Push + email**; configurable notifications about reminders, lost pets, moderation and community activity. | **P1-3 implemented with technical defaults:** `V17__notifications.sql` adds per-user `notification_preferences` (independent email/push booleans for `REMINDERS`, `LOST_PETS`, `MODERATION`, `COMMUNITY`), `push_subscriptions` and `push_outbox`; reminders/lost pets/moderation default on, community off. `GET /api/v1/notifications/settings`, `PATCH /api/v1/notifications/preferences`, `POST/DELETE /api/v1/notifications/push/subscriptions` (HTTPS + known push-service host allowlist, P-256/16-byte key validation, max 10 devices, no secrets in responses/logs). Notification emails use the transactional `email_outbox`; Web Push uses VAPID + RFC 8291/8188 `aes128gcm` with JDK crypto and a 5-attempt retry outbox, removing subscriptions on 404/410. Events: due reminders to owner + household members (row lock/`last_notified_due_at` prevents duplicates), moderation decisions and appeal outcomes to the author, published lost pets/community posts to matching-city residents excluding the author, all honoring per-topic preferences. Account deletion removes prefs/subscriptions/queued pushes; export includes `notificationPreferences` without push secrets. Frontend `/notifications` + service worker `push`/`notificationclick`. Open: production VAPID contact/subject and SMTP provider, default opt-in wording/consent, automatic SLA escalation to moderators, batching for large city fan-out, digest/quiet hours and per-device labels. |
 | 13 | Public dog cards only with the owner's voluntary consent; add public card search, reports and protection from mass scraping. | Opt-in card by link exists (`GET /api/v1/public/dogs/{id}`) and is now readable by any visitor including guests (P0-5, per-IP/user rate limit), exposing only name/photo/breed/sex/age; hidden/missing return the same 404. No directory/search, user reports on cards or dedicated anti-scraping controls yet (P1). |
 | 14 | Public viewing of allowed materials is allowed; creating publications only after authorization; rate limiting and anti-spam protection. | **P0-5 implemented:** anonymous public GET allowlist for cities, place categories/search/detail, published reviews, active lost-pet feed/detail, published community feed and opt-in dog cards; city feeds require `cityId` for guests; all writes, own lists, profile, dogs/health/reminders, attachments, moderation/admin/export stay authenticated. DB-backed fixed-window rate limits (per IP/email/user, hashed identifiers) return `429 rate_limited` with `Retry-After`/`X-RateLimit-*`; public read limited per anonymous IP or authenticated user. Frontend public pages show a guest city chooser and login CTAs for write actions. Remaining: production thresholds/edge WAF/CAPTCHA/spam scoring, trusted proxy headers, caching (open). |
 | 15 | Place photos and comments: add later; they must pass moderation. | Not implemented. Place reviews (text + rating, moderated) exist; place photos/comments are P2. |
@@ -144,9 +150,13 @@ before or during the relevant slice:
   Nominatim/tiles or use a commercial OSM provider. Deferred: reverse geocoding,
   click-on-map pin, route deep-link template decision, geocoder cache shared
   across instances, map clustering and mobile SDK strategy.
-- **Notifications (P1):** production push VAPID contact/subject and email
-  provider; default per-topic preferences (reminders, lost pets, moderation,
-  community) and consent/opt-out wording.
+- **Notifications (P1-3 follow-ups):** technical defaults implement VAPID Web
+  Push + transactional email preferences per topic (reminders, lost pets and
+  moderation on; community off). Production VAPID contact/subject
+  (`DOG_PUSH_VAPID_SUBJECT`, currently a placeholder mailto), key rotation and
+  SMTP/email provider, final default opt-in/consent wording, automatic SLA
+  escalation notifications to moderators, city fan-out batching/queueing, quiet
+  hours/digests and per-device subscription labels remain open.
 - **Family access (P1-2 follow-ups):** technical defaults now implement
   owner-managed email invitations (7-day single-use hashed token through
   `email_outbox`) and roles `OWNER`/`FAMILY_ADMIN`/`MEMBER` with the matrix in
@@ -834,6 +844,81 @@ replaces them. They do not override the product decisions above.
   register/verify/onboarding for brand-new invitees, invite acceptance
   auto-login after email verification, and whether multiple households should
   get a switcher/labels in the UI.
+
+### P1-3 notifications defaults
+
+- **Schema:** `V17__notifications.sql` adds `notification_preferences` (user_id
+  PK/FK, four topics × email/push), `push_subscriptions` (endpoint unique,
+  p256dh/auth keys, timestamps) and `push_outbox` (payload varchar 4000, attempts
+  >= 0, next_attempt_at) and `reminders.last_notified_due_at`.
+- **Defaults:** `REMINDERS`, `LOST_PETS`, `MODERATION` email+push on;
+  `COMMUNITY` email+push off. Verification, invitation and account-lifecycle
+  emails bypass topic preferences. `GET /api/v1/notifications/settings` creates
+  the default row on first read; `PATCH /api/v1/notifications/preferences`
+  requires all four `{email,push}` objects (null/missing invalid).
+- **Push security:** `POST /api/v1/notifications/push/subscriptions` requires
+  HTTPS, port 443/default, no userinfo/fragment, host in
+  `DOG_PUSH_ALLOWED_HOSTS` (default `.push.services.mozilla.com`,
+  `fcm.googleapis.com`, `web.push.apple.com`, `.notify.windows.com`), valid
+  65-byte uncompressed P-256 `p256dh` point and 16-byte `auth`. Invalid → `400
+  invalid_push_subscription`; VAPID keys absent → `503 push_unavailable`; cap 10
+  subscriptions/user → `409 push_subscription_limit`. Re-registering the same
+  endpoint returns 200; transferring it to another account deletes the previous
+  account's queued pushes. `DELETE` with `{endpoint}` removes only the caller's
+  row; without endpoint removes all. Responses expose only id/timestamps. VAPID
+  keys: base64url public (65-byte uncompressed) + private (32-byte scalar);
+  mismatched/invalid pairs fail startup; private key/endpoint/auth secrets are
+  never logged.
+- **Web Push:** `WebPushCrypto` implements VAPID ES256 JWT (aud = endpoint
+  origin, 12 h exp, `Authorization: vapid t=..., k=...`) and RFC 8291/8188
+  `aes128gcm` (ephemeral P-256 ECDH, HKDF-SHA256, random 16-byte salt,
+  AES-128-GCM, 4096-byte single record, `0x02` delimiter). `WebPushGateway` uses
+  JDK `HttpClient` with connect/request timeouts (`DOG_PUSH_CONNECT_TIMEOUT`
+  PT3S, `DOG_PUSH_REQUEST_TIMEOUT` PT5S), TTL `DOG_PUSH_TTL_SECONDS` (3600) and
+  never follows redirects. `PushDeliveryService` sends batches of 20 with max 5
+  attempts, exponential backoff from `DOG_PUSH_RETRY_BASE_DELAY` (PT1M, capped
+  1h); 404/410/invalid subscription drops the subscription + queued payloads;
+  other failures retry. Dispatcher interval defaults 5 s/5 s initial delay.
+  Push payload JSON is `{topic,title,body,url,tag}` with relative in-app URL.
+- **Events:** reminder scheduler defaults 60 s interval / 15 s initial delay;
+  due active reminders (`dueAt <= now`, `last_notified_due_at` null or < dueAt)
+  are locked and sent to owner + every household member; marker set in same
+  transaction prevents duplicate scans and re-arms on recurring next dueAt.
+  Moderation approve/reject and appeal uphold/overturn notify the author;
+  published lost pets/community posts (approve or appeal overturn) notify active
+  verified residents of the publication city excluding the author; community
+  broadcast is opt-in. Text emails use `DOG_NOTIFICATIONS_FRONTEND_BASE_URL`
+  (default `http://localhost:3000`) and link to `/notifications`; no private
+  notes/tokens/secrets included. Moderation mutation endpoints use
+  `notification-settings-user` rate limit (60/hour default).
+- **Account lifecycle/API:** deletion deletes preferences, push subscriptions and
+  push_outbox rows explicitly (tombstoned users are not hard-deleted); export
+  includes `notificationPreferences` with defaults when no row exists and omits
+  endpoints/keys.
+- **Frontend:** `/notifications` from `/profile`; service worker v2 handles push
+  and notification click, safe relative URLs, generic fallback; registration
+  remains production-only except on-demand registration when enabling push in
+  development. Localized errors: `push_unavailable`, `invalid_push_subscription`,
+  `push_subscription_limit`. Playwright spec mocks browser PushManager/
+  ServiceWorker/Notification and API routes.
+- **Tests/live:** `NotificationsIntegrationTest` (5 tests) +
+  `NotificationsPushDisabledIntegrationTest` (1) + `WebPushGatewayTest` (3 unit
+  tests) + new limiter test in `RateLimitIntegrationTest`; full backend
+  `./mvnw -B verify` passed **84 tests**. Playwright `tests/notifications.spec.ts`
+  (2 scenarios ×2) and full suite **90 tests**;
+  lint/typecheck/build 0. Live check real backend + PostgreSQL V17 + MinIO +
+  Mailpit passed **214 assertions** (settings/defaults/validation, VAPID public
+  key, subscription validation/transfer/owner scoping, prefs matrix, lost-pet
+  broadcast/opt-out, community opt-in/reject/appeal overturn+uphold, reminder
+  scheduler to owner+member with email/push envelopes and duplicate prevention,
+  export without push secrets + deletion cleanup, clean logs; backend stopped,
+  port 8080 free, synthetic rows/rate buckets cleaned; push dispatcher delayed
+  1h so no external push delivery was attempted).
+- **Open:** real browser push-service delivery is covered by the gateway unit
+  test against a local HTTP server, not a live Google/Mozilla/Apple endpoint;
+  production VAPID subject/contact/rotation, SMTP provider, default consent
+  wording, automatic SLA escalation, city-wide fan-out batching, digests/quiet
+  hours, per-device names, and retry observability/analytics remain follow-ups.
 
 Per `Doghood_OpenCode_Master_Prompt_2026.md`: if requirements conflict, stop and
 ask; unresolved product details are recorded here as `OPEN QUESTION`.

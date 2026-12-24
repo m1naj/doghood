@@ -16,7 +16,8 @@ public enum RateLimitRule {
     REPORT_USER("report-user"),
     APPEAL_USER("appeal-user"),
     UPLOAD_USER("upload-user"),
-    HOUSEHOLD_INVITE_USER("household-invite-user");
+    HOUSEHOLD_INVITE_USER("household-invite-user"),
+    NOTIFICATION_SETTINGS_USER("notification-settings-user");
 
     private final String key;
 

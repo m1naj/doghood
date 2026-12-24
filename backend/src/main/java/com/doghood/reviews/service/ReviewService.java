@@ -3,6 +3,8 @@ package com.doghood.reviews.service;
 import com.doghood.common.moderation.AppealTargetInfo;
 import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.common.moderation.ReportTargetInfo;
+import com.doghood.moderation.domain.ModerationTargetType;
+import com.doghood.notifications.service.NotificationService;
 import com.doghood.platform.ratelimit.RateLimitRule;
 import com.doghood.platform.ratelimit.RateLimitService;
 import com.doghood.places.service.PlaceReviewTarget;
@@ -45,15 +47,18 @@ public class ReviewService {
     private final PlaceReviewRepository reviews;
     private final PlaceService places;
     private final RateLimitService rateLimits;
+    private final NotificationService notifications;
 
     public ReviewService(
             PlaceReviewRepository reviews,
             PlaceService places,
-            RateLimitService rateLimits
+            RateLimitService rateLimits,
+            NotificationService notifications
     ) {
         this.reviews = reviews;
         this.places = places;
         this.rateLimits = rateLimits;
+        this.notifications = notifications;
     }
 
     @Transactional
@@ -219,12 +224,32 @@ public class ReviewService {
             throw new ReviewConflictException();
         }
         Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        String linkPath = "/places/" + review.getPlaceId();
         if (publish) {
             review.publish(moderatorId, at);
+            notifications.notifyModerationApproved(
+                    review.getUserId(),
+                    ModerationTargetType.PLACE_REVIEW,
+                    review.getId(),
+                    linkPath
+            );
         } else {
             review.reject(moderatorId, at, reason, comment);
+            notifications.notifyModerationRejected(
+                    review.getUserId(),
+                    ModerationTargetType.PLACE_REVIEW,
+                    review.getId(),
+                    reason,
+                    comment,
+                    linkPath
+            );
         }
         return at;
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<UUID> findPlaceId(UUID reviewId) {
+        return reviews.findById(reviewId).map(PlaceReview::getPlaceId);
     }
 
     private static int parseLimit(String raw) {

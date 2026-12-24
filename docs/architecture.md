@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P1-2 family access)
+# Architecture (ADR-0001, accepted for slice 0; updated for P1-3 notifications)
 
 ## Shape
 
@@ -26,8 +26,11 @@ decision log is in [open-questions.md](open-questions.md). Architecture impact:
 - **Abuse protection (P0):** rate limiting and anti-spam; public read of allowed
   materials, publishing only after authentication.
 - **Notifications (P1):** Push + email with configurable topics (reminders, lost
-  pets, moderation, community activity). Email-verification mail infrastructure
-  is the first P0 prerequisite.
+  pets, moderation, community activity) — implemented in P1-3: VAPID Web Push
+  (`aes128gcm`) through a retrying outbox + transactional email, per-topic
+  permissions, reminder scheduler and moderation/appeal/lost-pet/community
+  events; production VAPID contact/SMTP provider and automatic SLA escalation
+  remain open.
 - **Lost pets (P1 evolution):** current 30-day expiry/close baseline; add
   +30-day extension, photos for found dogs, nearby notifications, reports and
   closing after found.
@@ -49,9 +52,12 @@ account deletion with anonymized tombstones and JSON data export with temporary
 attachment links) and P0-5 (PostgreSQL-backed fixed-window rate limiting with
 hashed identifiers and public read access to published/opt-in content) are
 implemented; all five P0 slices are complete, P1-1 maps (Leaflet + configurable
-OSM tile URL + cached/throttled Nominatim-compatible geocoder proxy) and P1-2
+OSM tile URL + cached/throttled Nominatim-compatible geocoder proxy), P1-2
 family access (email invitations + OWNER/FAMILY_ADMIN/MEMBER permissions on
-shared dogs) are implemented, and the remaining P1/P2 items are pending.
+shared dogs) and P1-3 notifications (per-topic email/Web Push preferences,
+VAPID subscriptions/outbox, reminder/moderation/lost-pet/community events) are
+implemented, and the remaining P1/P2 items are pending (improved lost-pet
+reports and public dog card discovery remain P1).
 
 ## Boundaries
 
@@ -92,8 +98,28 @@ Implemented:
   scheduled `EmailOutboxDispatcher` (default every 5 s) that delivers pending
   rows, retries failures up to 5 attempts and clears the body after a
   successful send. The mail health indicator is disabled by default so SMTP
-  availability is not part of `/actuator/health`. Only email verification uses
-  this port in P0-1; multi-topic push+email notifications are P1.
+  availability is not part of `/actuator/health`. Besides verification and
+  household-invitation mail, it now delivers topic notification emails from
+  P1-3 through the same transactional outbox.
+- `notifications` — P1-3 topic preferences and Web Push. `V17__notifications.sql`
+  adds `notification_preferences`, `push_subscriptions`, `push_outbox` and
+  `reminders.last_notified_due_at`. `NotificationController` exposes
+  `/api/v1/notifications/settings`, `/preferences` and `/push/subscriptions`
+  (authenticated, no-store settings, `notification-settings-user` rate limit);
+  `NotificationSettingsService` validates HTTPS allowlisted push endpoints and
+  P-256/16-byte keys, enforces the 10-device cap and transfers endpoints without
+  stale queued pushes. `NotificationDeliveryService` checks per-topic email/push
+  preferences and enqueues into `email_outbox`/`push_outbox`. `NotificationService`
+  builds moderation/appeal, city lost-pet/community and reminder messages;
+  `ReminderNotificationScheduler` + `ReminderNotificationProcessor` lock due
+  reminders and set `last_notified_due_at`; `PushDeliveryService`/`PushOutboxDispatcher`
+  send VAPID+`aes128gcm` payloads with retry/gone handling via `WebPushGateway`
+  and `WebPushCrypto` (JDK 21 crypto only). `PushProperties` allows empty VAPID
+  keys so email works while push returns `503 push_unavailable`. Account erasure
+  removes preference/push rows; export includes `notificationPreferences` without
+  push secrets. The module owns push tables and reads identity users/cities,
+  owner-profile city, dog/household recipients and reminder rows; other modules
+  call its event facade.
 - `owner-profile` — owner profile, city/locale onboarding and later city change.
   `OwnerProfileResponse` includes `emailVerified` for the owner's own profile.
 - `household` — P1-2 family access (owner-managed sharing of a user's dogs).
@@ -329,6 +355,13 @@ Implemented:
   `DogAccessService` rather than touching household tables. `account` erasure
   removes household links for deleted users; no other module writes household
   rows directly.
+- `notifications` event facade is called inside the owning business transaction
+  by `moderation`/`AppealService` (decisions/appeals), `lostpets` and `community`
+  (publishing), `places`/`reviews` (moderation decisions), and the reminder
+  scheduler reads `reminders` + `pets`/`household` recipients; `account` erasure
+  removes notification rows. Push transport is behind `PushGateway` so tests
+  replace it with a recording gateway, while `WebPushGateway` uses an allowlisted
+  push-service host allowlist and never logs endpoints/keys/payloads.
 - `identity` city rows carry optional `center_lat`/`center_lon`; the Москва test
   city center is a search fallback anchor, not a pilot-city decision. Owners can
   change city later via `PATCH /api/v1/me/city`; existing reminders keep the time
@@ -338,13 +371,13 @@ Implemented:
   purpose cannot be used in the other flow.
 
 Planned, not yet implemented (in agreed priority order): **P1**
-push+email notifications and topic preferences (beyond P0-1 verification mail
-and P1-2 invitation email), lost-pet extension/found-dog photos/nearby
-alerts/reports, public dog card discovery and anti-scraping; **P2** community
+lost-pet extension/found-dog photos/nearby-radius alerts/reports, public dog
+card discovery and anti-scraping; **P2** community
 comments/reactions/photos/author profiles/user-level blocking/reports, place
 photos/comments, additional cities. `billing` is later only; a production SMTP
 provider/sender domain/DNS, operational ADMIN assignment, automatic SLA
-escalation, post-report takedown of published content, audit export/retention,
+escalation to moderators, post-report takedown of published content, audit
+export/retention,
 the final legal-retention/grace-period policy for deleted accounts, orphan S3
 object reconciliation, production antivirus operations/signature monitoring,
 quarantine auto-retention/release policy, human media-moderation queue, PDF
@@ -375,6 +408,7 @@ extend these checks instead of adding client-side visibility rules.
 | Abuse protection (P0-5) | PostgreSQL `rate_limit_buckets` fixed windows + HMAC-hashed identifiers (`RateLimitService`) + MVC public-read interceptor | Shared across instances, no raw IP/email/user ids, fail-closed, one consistent `429 rate_limited` contract; no new runtime dependency (no Redis yet) |
 | Maps/geocoder (P1-1) | Leaflet 1.9.4 (BSD-2-Clause) + configurable OSM raster tiles; backend `NominatimGeocoder` proxy with 1 req/s throttle, bounded in-memory cache, identifying User-Agent | Interactive map + address search without tying `places` to a vendor, respecting OSM/Nominatim attribution/cache/no-autocomplete policies; provider can be switched via env |
 | Family access (P1-2) | `household_members` + hashed single-use email invitations (`V16`) + central `DogAccessService` read/write/owner roles | Owner-managed sharing without per-dog ACL tables; server-side role checks reused by pets/health/reminders/attachments/lost-pets; no client-only visibility rules |
+| Notifications (P1-3) | Per-topic `notification_preferences` + VAPID Web Push (`push_subscriptions`/`push_outbox`, JDK crypto RFC 8291/8188/8292) + transactional `email_outbox` + scheduled reminder/push dispatchers (`V17`) | Email and push independently configurable per topic; no third-party push library or vendor lock-in; fail-closed allowlist prevents SSRF; optional VAPID keys keep email working while push is disabled; transactional outbox avoids losing events |
 | CI | GitHub Actions | Lint/test/build on every PR |
 | City reference data | `hflabs/city` (Wikipedia city list), CC BY-SA 4.0 | Full Russian city directory with coordinates; attribution recorded in README/migration |
 
@@ -476,6 +510,21 @@ extend these checks instead of adding client-side visibility rules.
   `OWNER`/`FAMILY_ADMIN` write); uploaded files belong to the dog owner so
   member account deletion cannot break shared dog data. Shared-dog export for
   members and member leave/ownership transfer remain open.
+- Notifications (P1-3): preferences and push endpoints are private to the
+  authenticated user; push endpoint URLs, `p256dh`/`auth` subscription secrets,
+  VAPID private key and payload text are never logged or returned (only the
+  public VAPID key is exposed in settings). Push endpoints must use HTTPS on an
+  allowlisted browser push-service host (no userinfo/fragment/non-443 port;
+  loopback HTTP only allowed internally for gateway tests), blocking SSRF.
+  VAPID key pairs are validated at startup without echoing values. Messages never
+  include private notes, passwords, tokens or moderator-only data; email bodies
+  are cleared after delivery as before. New writes use the authenticated
+  `notification-settings-user` limiter (60/hour default). Per-topic defaults:
+  reminders/lost pets/moderation on, community off; transactional emails always
+  send. Export includes only preference booleans, not push capability URLs/keys;
+  erasure removes preference/subscription/outbox rows. Live checks verify the
+  push outbox/API, not real Google/Mozilla/Apple push delivery; unit tests verify
+  RFC 8291/8188 encryption + VAPID JWT against a local HTTP server.
 - `/api/v1/moderation/**` requires `MODERATOR` or `ADMIN`; `/api/v1/admin/**`
   requires `ADMIN` (checked on the server per request; roles are not
   self-assignable, `ADMIN` is SQL-only). Queue responses omit author/submitter
@@ -504,8 +553,10 @@ extend these checks instead of adding client-side visibility rules.
   Linking an owned dog in a report shows only its name, breed, sex and signed
   photo URL (5-minute TTL) and does not enable the dog's public card; notes,
   birth date, health records and owner contacts stay private. Lost-pet reports
-  are created hidden and require moderator approval; email/push "local
-  notifications" about new reports are not implemented (open questions #12/#17).
+  are created hidden and require moderator approval; P1-3 notifies active
+  verified city residents (excluding the author) about newly published reports
+  according to their `LOST_PETS` preferences. Nearby-radius alerts and report
+  management remain P1 follow-ups (open questions #12/#17).
 - The community feed is authenticated-only and city-local. Posts are pre-moderated
   before appearing in the city feed; pending and rejected posts are visible only
   to their author's own list. Post responses and moderation queue items expose no
@@ -520,9 +571,9 @@ extend these checks instead of adding client-side visibility rules.
   with `{lat}`/`{lon}` placeholders; the provider choice is an open question.
 - Antivirus scanning and image metadata stripping are implemented in P0-3;
   a human media-moderation queue, PDF metadata rewriting, quarantine
-  auto-retention/release, notification delivery beyond verification email, and
-  production AV operations/signature monitoring are not implemented yet and
-  remain open questions.
+  auto-retention/release, automatic SLA escalation notifications, production AV
+  operations/signature monitoring and production VAPID/SMTP operations are not
+  implemented yet and remain open questions.
 
 ## Non-goals for MVP
 

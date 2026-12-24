@@ -106,12 +106,24 @@ controls; `FAMILY_ADMIN` can edit profile/photo and health/reminders;
 are localized (`household_conflict`, `invitation_email_mismatch`,
 `invitation_expired`, `invitation_conflict`, `invitation_not_found`,
 `household_member_not_found`).
+Notifications (P1-3): `/notifications` (linked from `/profile` as «Настроить
+уведомления») loads settings with loading/error/retry states, shows a push
+device card (disabled explanation when VAPID keys are absent, browser
+unsupported or permission denied; connect via `Notification.requestPermission`
++ service-worker `PushManager.subscribe`; disconnect this device by endpoint;
+confirmed delete-all; saved-subscription counter) and a four-topic × Email/Push
+checkbox matrix (Напоминания, Потеряшки, Модерация, Жизнь сообщества) with
+dirty/saving/saved/reset/error states and localized `push_unavailable`,
+`invalid_push_subscription`, `push_subscription_limit` errors. `public/sw.js`
+(cache v2) handles `push` JSON payloads (`topic/title/body/url/tag`, safe
+relative URLs, generic fallback) and `notificationclick` (focus/navigate an
+existing same-origin window or open one). Service-worker registration remains
+production-only; enabling push in development registers `/sw.js` on demand.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community MVP is a text-only city feed with
 pre-moderation; comments, reactions, groups, media and author display names are
-not implemented. Email/push notifications beyond the P0-1 verification email
-(including the push offer page), automatic SLA escalation, post-report takedown
+not implemented. Automatic SLA escalation notifications, post-report takedown
 of published content, audit export, production AV operations/signature
 monitoring, quarantine retention/release policy, human media moderation, PDF
 metadata rewriting, reports photos for found or
@@ -120,6 +132,10 @@ configurable public OSM tiles and a Nominatim-compatible proxy; the production
 provider choice, SLA-dependent self-hosting/commercial option and Новосибирск
 coverage review remain open. Family access uses owner-managed invitations and
 roles; member leave/ownership transfer/per-dog sharing, role-change
-notifications and shared-dog export for members remain follow-ups. Playwright specs use their own
+notifications and shared-dog export for members remain follow-ups. Notification
+topics use the backend `notification_preferences`/`push_subscriptions` APIs;
+production VAPID subject/contact/key rotation and SMTP provider remain
+operational open items, and real browser push-service delivery is covered by
+backend gateway unit tests rather than the mocked Playwright specs. Playwright specs use their own
 explicit API mocks and do not ship demo accounts or data. Open product questions
 live in `../docs/open-questions.md`.

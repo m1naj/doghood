@@ -5,6 +5,8 @@ import com.doghood.common.moderation.AppealTargetInfo;
 import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.common.moderation.ReportTargetInfo;
 import com.doghood.common.security.AuthenticatedUser;
+import com.doghood.moderation.domain.ModerationTargetType;
+import com.doghood.notifications.service.NotificationService;
 import com.doghood.platform.ratelimit.RateLimitRule;
 import com.doghood.platform.ratelimit.RateLimitService;
 import com.doghood.community.api.dto.CommunityPostPageResponse;
@@ -48,17 +50,20 @@ public class CommunityPostService {
     private final OwnerProfileRepository profiles;
     private final CityRepository cities;
     private final RateLimitService rateLimits;
+    private final NotificationService notifications;
 
     public CommunityPostService(
             CommunityPostRepository posts,
             OwnerProfileRepository profiles,
             CityRepository cities,
-            RateLimitService rateLimits
+            RateLimitService rateLimits,
+            NotificationService notifications
     ) {
         this.posts = posts;
         this.profiles = profiles;
         this.cities = cities;
         this.rateLimits = rateLimits;
+        this.notifications = notifications;
     }
 
     @Transactional
@@ -171,6 +176,13 @@ public class CommunityPostService {
         CommunityPost post = requirePendingForModeration(postId);
         Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS);
         post.publish(moderatorId, at);
+        notifications.notifyModerationApproved(
+                post.getAuthorId(),
+                ModerationTargetType.COMMUNITY_POST,
+                post.getId(),
+                "/community"
+        );
+        notifications.notifyCommunityPostPublished(post);
         return at;
     }
 
@@ -187,6 +199,14 @@ public class CommunityPostService {
         CommunityPost post = requirePendingForModeration(postId);
         Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS);
         post.reject(moderatorId, at, reason, comment);
+        notifications.notifyModerationRejected(
+                post.getAuthorId(),
+                ModerationTargetType.COMMUNITY_POST,
+                post.getId(),
+                reason,
+                comment,
+                "/community"
+        );
         return at;
     }
 
@@ -201,6 +221,7 @@ public class CommunityPostService {
             throw new CommunityPostConflictException();
         }
         post.publishOnAppeal(adminId, at);
+        notifications.notifyCommunityPostPublished(post);
     }
 
     @Transactional(readOnly = true)

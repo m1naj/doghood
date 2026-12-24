@@ -197,6 +197,18 @@ public class AccountExportRepository {
     ) {
     }
 
+    public record NotificationPreferenceRow(
+            boolean remindersEmail,
+            boolean remindersPush,
+            boolean lostPetsEmail,
+            boolean lostPetsPush,
+            boolean moderationEmail,
+            boolean moderationPush,
+            boolean communityEmail,
+            boolean communityPush
+    ) {
+    }
+
     public record ExportData(
             AccountRow account,
             List<DogRow> dogs,
@@ -209,7 +221,8 @@ public class AccountExportRepository {
             List<LostPetRow> lostPets,
             List<PostRow> posts,
             List<AppealRow> appeals,
-            List<ReportRow> reports
+            List<ReportRow> reports,
+            NotificationPreferenceRow notificationPreferences
     ) {
     }
 
@@ -458,6 +471,21 @@ public class AccountExportRepository {
                 row.getString("resolution_note")
         ), userId);
 
+        NotificationPreferenceRow notificationPreferences = jdbc.query("""
+                SELECT reminders_email, reminders_push, lost_pets_email, lost_pets_push,
+                       moderation_email, moderation_push, community_email, community_push
+                FROM notification_preferences WHERE user_id = ?
+                """, (row, rowNum) -> new NotificationPreferenceRow(
+                row.getBoolean("reminders_email"),
+                row.getBoolean("reminders_push"),
+                row.getBoolean("lost_pets_email"),
+                row.getBoolean("lost_pets_push"),
+                row.getBoolean("moderation_email"),
+                row.getBoolean("moderation_push"),
+                row.getBoolean("community_email"),
+                row.getBoolean("community_push")
+        ), userId).stream().findFirst().orElse(null);
+
         return new ExportData(
                 account,
                 dogs,
@@ -470,7 +498,8 @@ public class AccountExportRepository {
                 lostPets,
                 posts,
                 appeals,
-                reports
+                reports,
+                notificationPreferences
         );
     }
 

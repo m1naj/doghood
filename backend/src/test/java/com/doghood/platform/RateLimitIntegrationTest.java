@@ -71,7 +71,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "doghood.rate-limit.upload-user.limit=1",
         "doghood.rate-limit.upload-user.window=PT1H",
         "doghood.rate-limit.household-invite-user.limit=2",
-        "doghood.rate-limit.household-invite-user.window=PT1H"
+        "doghood.rate-limit.household-invite-user.window=PT1H",
+        "doghood.rate-limit.notification-settings-user.limit=2",
+        "doghood.rate-limit.notification-settings-user.window=PT1H"
 })
 @AutoConfigureMockMvc
 @Testcontainers
@@ -386,6 +388,30 @@ class RateLimitIntegrationTest {
         expectRateLimited(postJson("/api/v1/household/invitations",
                 Map.of("email", uniqueEmail("invitee-3"), "role", "MEMBER"),
                 owner.token(), null), 2, 3600);
+    }
+
+    @Test
+    void notificationSettingsMutationsAreRateLimitedPerUser() throws Exception {
+        VerifiedUser user = registerVerified(uniqueEmail("notify-settings"));
+        Map<String, Object> preferences = Map.of(
+                "reminders", Map.of("email", true, "push", true),
+                "lostPets", Map.of("email", true, "push", true),
+                "moderation", Map.of("email", true, "push", true),
+                "community", Map.of("email", false, "push", false)
+        );
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            MvcResult result = mockMvc.perform(patch("/api/v1/notifications/preferences")
+                            .header(AUTH, "Bearer " + user.token())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(preferences)))
+                    .andReturn();
+            assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        }
+        expectRateLimited(mockMvc.perform(patch("/api/v1/notifications/preferences")
+                        .header(AUTH, "Bearer " + user.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(preferences)))
+                .andReturn(), 2, 3600);
     }
 
     // --- helpers ---

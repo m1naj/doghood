@@ -17,6 +17,7 @@ import com.doghood.moderation.domain.ModerationActionType;
 import com.doghood.moderation.domain.ModerationAppeal;
 import com.doghood.moderation.domain.ModerationTargetType;
 import com.doghood.moderation.repo.ModerationAppealRepository;
+import com.doghood.notifications.service.NotificationService;
 import com.doghood.places.service.PlaceSuggestionService;
 import com.doghood.platform.ratelimit.RateLimitRule;
 import com.doghood.platform.ratelimit.RateLimitService;
@@ -42,6 +43,7 @@ public class AppealService {
     private final CommunityPostService communityPosts;
     private final AuditLogService audit;
     private final RateLimitService rateLimits;
+    private final NotificationService notifications;
     private final long windowDays;
 
     public AppealService(
@@ -52,6 +54,7 @@ public class AppealService {
             CommunityPostService communityPosts,
             AuditLogService audit,
             RateLimitService rateLimits,
+            NotificationService notifications,
             @Value("${doghood.moderation.appeal-window-days:14}") long windowDays
     ) {
         if (windowDays < 1 || windowDays > 90) {
@@ -64,6 +67,7 @@ public class AppealService {
         this.communityPosts = communityPosts;
         this.audit = audit;
         this.rateLimits = rateLimits;
+        this.notifications = notifications;
         this.windowDays = windowDays;
     }
 
@@ -149,7 +153,27 @@ public class AppealService {
                 "appealId=" + appeal.getId(),
                 at
         );
+        notifications.notifyAppealDecided(
+                appeal.getAppellantId(),
+                appeal.getTargetType(),
+                appeal.getTargetId(),
+                overturn,
+                note,
+                appealLink(appeal.getTargetType(), appeal.getTargetId())
+        );
         return AppealResponse.from(appeal);
+    }
+
+    private String appealLink(ModerationTargetType targetType, UUID targetId) {
+        return switch (targetType) {
+            case PLACE_SUGGESTION -> "/places/suggest";
+            case PLACE_REVIEW -> reviews.findPlaceId(targetId)
+                    .map(placeId -> "/places/" + placeId)
+                    .orElse("/map");
+            case LOST_PET_REPORT -> "/lost-pets";
+            case COMMUNITY_POST -> "/community";
+            case USER, CONTENT_REPORT, QUARANTINE_FILE -> "/notifications";
+        };
     }
 
     private void overturnPublication(
