@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { DogMap } from "@/components/DogMap";
 import { PublicCityChooser } from "@/components/PublicCityChooser";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
@@ -9,6 +10,7 @@ import {
   api,
   errorMessage,
   type City,
+  type GeocodeResult,
   type PlaceAttributeKey,
   type PlaceCategory,
   type PlaceSummary,
@@ -28,6 +30,7 @@ import {
 type LoadStatus = "idle" | "loading" | "ready" | "error";
 type SearchStatus = "idle" | "loading" | "ready" | "error";
 type GeoState = "idle" | "requesting" | "denied" | "unavailable";
+type GeocodeStatus = "idle" | "loading" | "ready" | "error";
 
 type Coordinates = {
   lat: number;
@@ -35,7 +38,7 @@ type Coordinates = {
 };
 
 type SearchAnchor = Coordinates & {
-  kind: "geo" | "center";
+  kind: "geo" | "center" | "address";
 };
 
 type AttributeSelection = Partial<Record<PlaceAttributeKey, string>>;
@@ -70,6 +73,7 @@ export default function MapPage() {
   const needsOnboarding = Boolean(token && profile && !profile.onboardingCompleted);
   const [publicCity, setPublicCity] = useState<City | null>(null);
   const activeCity = profile?.city ?? (token ? null : publicCity);
+  const activeCityId = activeCity?.id ?? null;
   const city = activeCity;
   const center: Coordinates | null =
     city && city.centerLat !== null && city.centerLon !== null
@@ -94,6 +98,13 @@ export default function MapPage() {
   const [geoState, setGeoState] = useState<GeoState>("idle");
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
   const geoRequestSeq = useRef(0);
+
+  const [geocodeQuery, setGeocodeQuery] = useState("");
+  const [geocodeStatus, setGeocodeStatus] = useState<GeocodeStatus>("idle");
+  const [geocodeResults, setGeocodeResults] = useState<GeocodeResult[]>([]);
+  const [geocodeError, setGeocodeError] = useState<string | null>(null);
+  const [geocodeFormError, setGeocodeFormError] = useState<string | null>(null);
+  const geocodeRequestSeq = useRef(0);
 
   const [results, setResults] = useState<PlaceSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -248,10 +259,53 @@ export default function MapPage() {
     searchFromAnchor(nextAnchor);
   }
 
+  async function handleGeocodeSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const q = geocodeQuery.trim();
+    if (q.length < 3) {
+      setGeocodeFormError("Введите адрес: минимум 3 символа.");
+      setGeocodeError(null);
+      return;
+    }
+    if (!activeCityId) {
+      setGeocodeFormError("Сначала выберите город, чтобы искать по адресу.");
+      return;
+    }
+    setGeocodeFormError(null);
+    setGeocodeError(null);
+    setGeocodeResults([]);
+    setGeocodeStatus("loading");
+    const requestId = ++geocodeRequestSeq.current;
+    try {
+      const response = await api.searchAddress(token, { q, cityId: activeCityId });
+      if (requestId !== geocodeRequestSeq.current) return;
+      setGeocodeResults(response.results);
+      setGeocodeStatus("ready");
+    } catch (cause) {
+      if (requestId !== geocodeRequestSeq.current) return;
+      setGeocodeError(errorMessage(cause));
+      setGeocodeStatus("error");
+    }
+  }
+
+  function selectGeocodeResult(result: GeocodeResult): void {
+    // Cancel any pending geolocation callback so it cannot overwrite this choice.
+    geoRequestSeq.current += 1;
+    setGeoState("idle");
+    setGeoMessage(null);
+    const nextAnchor: SearchAnchor = {
+      kind: "address",
+      lat: result.lat,
+      lon: result.lon,
+    };
+    setAnchor(nextAnchor);
+    searchFromAnchor(nextAnchor);
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     if (!anchor) {
-      setFormError("Сначала выберите точку поиска: «Искать рядом» или центр города.");
+      setFormError("Сначала выберите точку поиска: «Искать рядом», центр города или адрес.");
       return;
     }
     searchFromAnchor(anchor);
@@ -293,6 +347,10 @@ export default function MapPage() {
     if (!activeSearch) return;
     void executeSearch(activeSearch, 0, false);
   }
+
+  const mapFocus: Coordinates | null = anchor
+    ? { lat: anchor.lat, lon: anchor.lon }
+    : center;
 
   if (needsOnboarding) {
     return (
@@ -348,8 +406,8 @@ export default function MapPage() {
         рейтинги, отзывы, цены и часы работы не выдумываются.
       </aside>
       <p className="form-hint place-provider-note">
-        Карта-схема пока не подключена: картографический провайдер ещё не выбран.
-        Места показываются списком с расстоянием по координатам.
+        Карта OpenStreetMap показывает точку поиска и найденные места; список ниже остаётся
+        основным способом выбрать место. Данные карты и поиска адресов — OpenStreetMap (ODbL).
       </p>
 
       {!token ? (
@@ -367,6 +425,12 @@ export default function MapPage() {
             setSearchStatus("idle");
             setGeoState("idle");
             setGeoMessage(null);
+            geocodeRequestSeq.current += 1;
+            setGeocodeQuery("");
+            setGeocodeResults([]);
+            setGeocodeStatus("idle");
+            setGeocodeError(null);
+            setGeocodeFormError(null);
           }}
         />
       ) : null}
@@ -423,12 +487,140 @@ export default function MapPage() {
           <p className="place-anchor__current" role="status">
             {anchor.kind === "geo"
               ? "Поиск от вашего местоположения. Координаты не сохраняются."
-              : `Поиск от центра города ${cityName}.`}
+              : anchor.kind === "address"
+                ? "Поиск от выбранного адреса. Координаты взяты из OpenStreetMap."
+                : `Поиск от центра города ${cityName}.`}
           </p>
         ) : (
           <p className="form-hint">Точка поиска ещё не выбрана.</p>
         )}
       </section>
+
+      <section className="card geocode card" aria-labelledby="geocode-title">
+        <div>
+          <h2 className="section-title" id="geocode-title">
+            Поиск по адресу
+          </h2>
+          <p className="form-hint">
+            Введите улицу и дом в выбранном городе. Геокодер OpenStreetMap найдёт точку
+            только по нажатию кнопки; результаты можно выбрать списком. Адрес не сохраняется
+            в профиле и не используется для автодополнения.
+          </p>
+        </div>
+        <form className="geocode-form" onSubmit={handleGeocodeSubmit} noValidate>
+          <div className="form-field">
+            <label htmlFor="geocode-query">Адрес в городе {cityName}</label>
+            <input
+              id="geocode-query"
+              type="search"
+              value={geocodeQuery}
+              maxLength={160}
+              placeholder="Например, Красный проспект 1"
+              autoComplete="off"
+              onChange={(event) => {
+                setGeocodeQuery(event.target.value);
+                setGeocodeFormError(null);
+                setGeocodeError(null);
+              }}
+              disabled={geocodeStatus === "loading" || !activeCity}
+            />
+          </div>
+          {!activeCity ? (
+            <p className="form-hint">Выберите город выше, чтобы искать по адресу.</p>
+          ) : null}
+          {geocodeFormError ? (
+            <p className="form-error" role="alert">
+              {geocodeFormError}
+            </p>
+          ) : null}
+          <div className="form-actions">
+            <button
+              className="button button--secondary"
+              type="submit"
+              disabled={geocodeStatus === "loading" || !activeCity}
+            >
+              {geocodeStatus === "loading" ? "Ищем адрес…" : "Найти адрес"}
+            </button>
+          </div>
+        </form>
+        {geocodeStatus === "error" ? (
+          <p className="form-error" role="alert">
+            {geocodeError ?? "Не удалось выполнить поиск по адресу."}
+          </p>
+        ) : null}
+        {geocodeStatus === "ready" && geocodeResults.length === 0 ? (
+          <p className="form-hint" role="status">
+            Адрес не найден. Уточните запрос или выберите точку на карте другим способом.
+          </p>
+        ) : null}
+        {geocodeStatus === "ready" && geocodeResults.length > 0 ? (
+          <div>
+            <p className="form-hint" role="status">
+              Найдено адресов: {geocodeResults.length}. Выберите адрес, чтобы искать места рядом.
+            </p>
+            <ul className="geocode-results" aria-label="Результаты поиска адреса">
+              {geocodeResults.map((item, index) => (
+                <li key={`${item.lat}-${item.lon}-${index}`}>
+                  <button
+                    type="button"
+                    className="geocode-result"
+                    onClick={() => selectGeocodeResult(item)}
+                  >
+                    {item.displayName}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </section>
+
+      {mapFocus ? (
+        <section className="card map-section" aria-labelledby="map-view-title">
+          <div>
+            <h2 className="section-title" id="map-view-title">
+              Карта OpenStreetMap
+            </h2>
+            <p className="form-hint">
+              Маркеры показывают точку поиска и найденные места. Нажмите на маркер, чтобы
+              открыть карточку места. Масштаб меняется кнопками карты; прокрутка страницы
+              не перехватывается.
+            </p>
+          </div>
+          <DogMap
+            center={mapFocus}
+            anchor={anchor ? { lat: anchor.lat, lon: anchor.lon } : null}
+            results={results.map((place) => ({
+              id: place.id,
+              name: place.name,
+              address: place.address,
+              lat: place.lat,
+              lon: place.lon,
+            }))}
+          />
+          <p className="form-hint map-meta">
+            Карта и поиск адресов: OpenStreetMap (ODbL).{" "}
+            <a
+              href="https://www.openstreetmap.org/fixthemap"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Сообщить об ошибке на карте
+            </a>
+            .
+          </p>
+        </section>
+      ) : (
+        <section className="card map-section" aria-labelledby="map-view-title">
+          <h2 className="section-title" id="map-view-title">
+            Карта OpenStreetMap
+          </h2>
+          <p className="form-hint">
+            Карта появится после выбора города, поиска по адресу или геолокации. Данные
+            карты и поиска адресов — OpenStreetMap (ODbL).
+          </p>
+        </section>
+      )}
 
       <form className="place-filters card" onSubmit={handleSubmit} noValidate>
         <h2 className="section-title">Фильтры</h2>

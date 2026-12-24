@@ -2167,6 +2167,66 @@ a {
   }
 }
 
+/* P1 maps: OpenStreetMap view, address geocoder and result markers */
+
+.geocode,
+.geocode-form,
+.map-section {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.map-section .dog-map {
+  width: 100%;
+  height: 320px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 12px);
+  overflow: hidden;
+  z-index: 0;
+}
+
+.dog-map .leaflet-control-attribution {
+  font-size: 11px;
+}
+
+.map-meta a {
+  color: var(--color-primary);
+}
+
+.geocode-results {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.geocode-result {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 12px);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.geocode-result:hover,
+.geocode-result:focus-visible {
+  border-color: var(--color-primary);
+  background: rgba(22, 107, 91, 0.06);
+}
+
+@media (min-width: 768px) {
+  .map-section .dog-map {
+    height: 420px;
+  }
+}
+
 /* P0-4: account data export and irreversible deletion */
 
 .profile-lifecycle,

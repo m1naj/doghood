@@ -31,8 +31,9 @@ errors are shown with retry. Onboarding has a
 searchable city picker (four featured test
 cities + all cities of Russia), profile city change, dog profiles with optional
 photo and opt-in public card, private health journal with attachments,
-reminders, the places directory (`/map` list-based PostGIS search with filters,
-demo labels and geolocation opt-in; `/places/{id}` detail with source,
+reminders, the places directory (`/map` interactive Leaflet/OSM map plus
+list-based PostGIS search with filters, address-search geocoder card, demo
+labels and geolocation opt-in; `/places/{id}` detail with source,
 verification status, unknown-field labels, a disabled-unless-configured external
 route action, published reviews and review submission; `/places/suggest` place
 suggestion form with own suggestion statuses), the lost-pet board at `/lost-pets`
@@ -77,6 +78,20 @@ personal «Мои …» sections; `/community/new`, `/lost-pets/new`, `/places/s
 and private areas still require sign-in. API `429 rate_limited` responses are
 shown as «Слишком много запросов. Попробуйте чуть позже.» with the normal retry
 state.
+
+Maps (P1-1): `/map` renders `DogMap` with Leaflet 1.9.4 and OSM raster tiles
+from `NEXT_PUBLIC_MAP_TILE_URL` (default `https://tile.openstreetmap.org/{z}/{x}/{y}.png`;
+an empty value disables the tile layer for tests/offline while keeping
+attribution). The map shows the anchor and result `circleMarker`s with DOM-text
+tooltips/popups linking to place cards, always displays OSM/ODbL attribution
+and a «Сообщить об ошибке на карте» link, never prefetches/downloads tiles for
+offline use, and animations are disabled to avoid pending frames on unmount.
+The «Поиск по адресу» card is enabled after choosing a city, calls the public
+`/api/v1/geo/search` proxy only on explicit «Найти адрес» submit (no
+autocomplete), renders loading/unavailable/empty/result states, and selecting
+a result sets the `address` anchor, runs the existing nearby search from its
+coordinates and updates markers. Playwright `webServer.env` sets
+`NEXT_PUBLIC_MAP_TILE_URL=""` so tests make no OSM tile requests.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community MVP is a text-only city feed with
@@ -86,7 +101,9 @@ not implemented. Email/push notifications beyond the P0-1 verification email
 of published content, audit export, production AV operations/signature
 monitoring, quarantine retention/release policy, human media moderation, PDF
 metadata rewriting, reports photos for found or
-no-profile dogs, and place photos/comments are not implemented. There are no
-embedded map tiles or chosen map provider yet. Playwright specs use their own
+no-profile dogs, and place photos/comments are not implemented. Maps use
+configurable public OSM tiles and a Nominatim-compatible proxy; the production
+provider choice, SLA-dependent self-hosting/commercial option and Новосибирск
+coverage review remain open. Playwright specs use their own
 explicit API mocks and do not ship demo accounts or data. Open product questions
 live in `../docs/open-questions.md`.

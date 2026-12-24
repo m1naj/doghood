@@ -17,6 +17,11 @@ export default defineConfig({
   webServer: {
     command: "npm run dev -- --hostname 127.0.0.1 --port 3000",
     url: "http://127.0.0.1:3000",
+    env: {
+      // Automated tests never hit public OSM tile servers; the map still renders
+      // markers, controls and attribution with the tile layer disabled.
+      NEXT_PUBLIC_MAP_TILE_URL: "",
+    },
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
   },

@@ -37,6 +37,16 @@ export type ResendVerificationResponse = {
   status: string;
 };
 
+export type GeocodeResult = {
+  displayName: string;
+  lat: number;
+  lon: number;
+};
+
+export type GeocodeSearchResponse = {
+  results: GeocodeResult[];
+};
+
 export type DogSex = "MALE" | "FEMALE" | "UNKNOWN";
 
 export type Attachment = {
@@ -646,6 +656,8 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   account_blocked: "Аккаунт заблокирован администратором. Обратитесь в поддержку.",
   rate_limited: "Слишком много запросов. Попробуйте чуть позже.",
   city_required: "Выберите город, чтобы смотреть публичную ленту.",
+  geocoding_unavailable:
+    "Поиск по адресу временно недоступен. Попробуйте позже или выберите точку на карте.",
   invalid_password: "Неверный пароль. Введите текущий пароль аккаунта.",
   confirmation_mismatch: "Для подтверждения введите слово УДАЛИТЬ заглавными буквами.",
   account_not_found: "Аккаунт не найден или уже удалён.",
@@ -1015,6 +1027,17 @@ export const api = {
     if (params.offset !== undefined) query.set("offset", String(params.offset));
     return request<PlaceSearchResponse>(
       `/api/v1/places/nearby?${query.toString()}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  searchAddress(token: string | null | undefined, params: { q: string; cityId?: string }) {
+    const query = new URLSearchParams();
+    query.set("q", params.q);
+    if (params.cityId) query.set("cityId", params.cityId);
+    return request<GeocodeSearchResponse>(
+      `/api/v1/geo/search?${query.toString()}`,
       { method: "GET" },
       token,
     );

@@ -84,6 +84,7 @@ public class SecurityConfig {
                         ).authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/cities",
+                                "/api/v1/geo/search",
                                 "/api/v1/places/categories",
                                 "/api/v1/places/nearby",
                                 "/api/v1/places/*",

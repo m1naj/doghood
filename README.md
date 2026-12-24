@@ -16,8 +16,11 @@ reports, account blocks and the admin panel with an audit journal)**,
 **P0-3 (ClamAV scanning before storage, EXIF/GPS metadata stripping and a
 private quarantine for infected uploads)**, **P0-4 (irreversible account
 deletion with an anonymized tombstone and a JSON data export with temporary
-attachment links)** and **P0-5 (database-backed rate limiting/anti-spam and
-public read access to published/opt-in content)**. See
+attachment links)**, **P0-5 (database-backed rate limiting/anti-spam and
+public read access to published/opt-in content)** and the first P1 slice
+**P1-1 maps (interactive Leaflet/OpenStreetMap view with attribution,
+configurable tile URL and a cached, throttled Nominatim-compatible address
+geocoder proxy)**. See
 `Doghood_Full_TZ_Superapp_2026.docx`
 (source of truth) and `Doghood_OpenCode_Master_Prompt_2026.md` (working rules).
 Product decisions that are not made yet are listed in
@@ -63,17 +66,19 @@ notifications; improved lost-pet reports; public card discovery. **P2 growth** �
 community comments/reactions/photos/author profiles/blocking/reports; place
 photos/comments; more cities.
 
-The repository currently implements the technical baseline through slice 8 and
-**all five P0 slices**: P0-1 email confirmation, P0-2 moderation/admin panel,
-P0-3 file security, P0-4 account deletion/data export and P0-5 rate
-limiting/anti-spam with public read access. Next are the **P1** items (maps,
-family access, push/email notifications, improved lost-pet reports, public card
-discovery/anti-scraping). Production email provider/sender domain/DNS
-configuration, operational assignment of `ADMIN` accounts, SLA escalation
-notifications (push/email, P1), production antivirus operations/signature
-monitoring, media moderation workflow, quarantine retention policy, the final
-legal retention/grace-period policy for deleted accounts, production edge/WAF
-or CAPTCHA anti-bot controls and rate limit tuning remain open items.
+The repository currently implements the technical baseline through slice 8,
+**all five P0 slices** (P0-1 email confirmation, P0-2 moderation/admin panel,
+P0-3 file security, P0-4 account deletion/data export, P0-5 rate
+limiting/anti-spam with public read access) and **P1-1 maps** (OpenStreetMap
+tiles + geocoder proxy/UI). Next P1 items: family access, push/email
+notifications, improved lost-pet reports, public card discovery/anti-scraping.
+Production email provider/sender domain/DNS configuration, operational
+assignment of `ADMIN` accounts, SLA escalation notifications (push/email, P1),
+production antivirus operations/signature monitoring, media moderation workflow,
+quarantine retention policy, the final legal retention/grace-period policy for
+deleted accounts, production edge/WAF or CAPTCHA anti-bot controls, rate limit
+tuning, production OSM tile/Nominatim provider choice (self-hosted/commercial)
+and pre-launch map coverage checks remain open items.
 
 ## Prerequisites
 
@@ -144,6 +149,19 @@ P0-5 default table below. Anonymous reads of public endpoints are limited per
 socket peer IP (configure trusted forwarded headers at the server/container
 level behind a reverse proxy, never client-supplied `X-Forwarded-For`);
 authenticated public reads are limited per user.
+Maps (P1-1): the backend calls a Nominatim-compatible provider configured by
+`DOG_GEOCODING_BASE_URL` (default `https://nominatim.openstreetmap.org`),
+`DOG_GEOCODING_USER_AGENT` (must identify Doghood with a real contact before
+launch), timeouts, `DOG_GEOCODING_MIN_INTERVAL` (default `PT1S`, public
+Nominatim max 1 req/s), `DOG_GEOCODING_CACHE_TTL` (default `PT24H`),
+`DOG_GEOCODING_MAX_RESULTS` (5), `DOG_GEOCODING_ACCEPT_LANGUAGE` (`ru`) and
+`DOG_GEOCODING_COUNTRY_CODES` (`ru`); `DOG_GEOCODING_ENABLED=false` disables
+address search (endpoint returns `503 geocoding_unavailable`). The frontend
+loads OSM raster tiles from `NEXT_PUBLIC_MAP_TILE_URL` (default
+`https://tile.openstreetmap.org/{z}/{x}/{y}.png`; empty value disables tiles for
+tests/offline use while keeping attribution). Public Nominatim/tile servers are
+best-effort with no SLA: before launch review coverage/cost/licence/usage policy
+and switch to a self-hosted or commercial provider for production scale.
 
 ## Implemented API
 
@@ -156,6 +174,7 @@ authenticated public reads are limited per user.
 | POST | `/api/v1/auth/login` | no | Issue an opaque 12-hour bearer token (unverified → `403 email_not_verified`; blocked → `403 account_blocked`) |
 | POST | `/api/v1/auth/logout` | yes | Revoke current session |
 | GET | `/api/v1/cities?q=&limit=` | no | Public read: featured test cities by default; search across all cities of Russia |
+| GET | `/api/v1/geo/search?q=&cityId=` | no | Public read: cached/throttled Nominatim-compatible address search (`{results:[{displayName,lat,lon}]}`; `400 invalid_filter`, `503 geocoding_unavailable`) |
 | GET | `/api/v1/me` | yes | Current owner profile (includes role and city/region) |
 | PATCH | `/api/v1/me/onboarding` | yes | Save city and locale |
 | PATCH | `/api/v1/me/city` | yes | Change the owner's city (`{cityId}`) after onboarding |
@@ -590,6 +609,97 @@ until the product auth decision is made.
   configuration, distributed limiter outside PostgreSQL and public read
   caching remain operational/product follow-ups.
 
+### Maps: OpenStreetMap view and address geocoder (P1-1)
+
+- **Provider research/constraints (checked 2026-12-24):** OpenStreetMap data is
+  ODbL (attribution + share-alike for derived data, https://www.openstreetmap.org/copyright).
+  The community tile server `tile.openstreetmap.org` is best-effort without SLA:
+  correct HTTPS URL, visible attribution, accurate Referer/User-Agent, respecting
+  HTTP caching (≥7 days fallback), no bulk/prefetch/offline downloading; the
+  public Nominatim server allows max 1 request/second per application, requires
+  a valid identifying User-Agent, proxy and caching, forbids autocomplete and
+  bulk/systematic geocoding, and has no SLA. Both services may change policy or
+  be unavailable; production must review coverage, cost/licence and either
+  self-host or use a commercial OSM-derived provider.
+  Leaflet 1.9.4 (BSD-2-Clause) is used as the client map library.
+- **Backend geocoding module (`com.doghood.geocoding`):**
+  `GET /api/v1/geo/search?q=&cityId=` is a public GET in the P0-5 allowlist
+  and counted in the `public-read` rate limit bucket. `GeocodingService`
+  validates `q` (trimmed 3..160 chars, no control chars) and optional `cityId`
+  (valid existing city; malformed/unknown → `400 invalid_filter`), then
+  `NominatimGeocoder` proxies to `<base-url>/search` with
+  `format=jsonv2&limit=5&countrycodes=ru&accept-language=ru&q=<city, address>`
+  (city name is prepended when `cityId` is supplied; without it the query is
+  sent as-is) and the configured identifying `User-Agent`/`Accept` headers.
+  Upstream requests are globally throttled (`min-interval`, default 1 s;
+  requests that would wait >1.5 s fail fast with `503 geocoding_unavailable`),
+  results (including empty lists) are cached in memory for `cache-ttl` (24 h
+  default, bounded cache), malformed JSON/timeouts/non-200 upstream responses
+  return generic `503 geocoding_unavailable`, and queries/upstream bodies are
+  never logged or echoed in errors. `DOG_GEOCODING_ENABLED=false` makes the
+  endpoint return `503 geocoding_unavailable` without upstream calls.
+  No autocomplete: the frontend only calls the geocoder on explicit submit.
+- **Frontend (Leaflet):** `/map` renders an interactive `DogMap` (Leaflet
+  `circleMarker` anchor + result markers, popups with links to place cards,
+  no default marker image assets, `animate:false` updates and clean
+  `map.stop()/remove()` on unmount). Tile layer uses
+  `NEXT_PUBLIC_MAP_TILE_URL` (default `https://tile.openstreetmap.org/{z}/{x}/{y}.png`;
+  empty disables tiles for automated tests/offline while keeping attribution).
+  Attribution control always shows `© OpenStreetMap contributors` linked to
+  the OSM copyright page; map metadata also links «Сообщить об ошибке на карте»
+  (`https://www.openstreetmap.org/fixthemap`). No offline/prefetch/download
+  feature, no restrictive Referrer-Policy is added, and tiles are loaded
+  directly by the browser so HTTP caching headers are honored.
+- **Address search UI:** a separate «Поиск по адресу» card appears in the
+  «Точка поиска» flow. The input is enabled after a city is selected (profile
+  city for signed-in users, guest city chooser for anonymous visitors); an
+  explicit «Найти адрес» button calls the backend proxy with `q` + `cityId`,
+  shows loading/error/empty/result states (localized `geocoding_unavailable`
+  and `400 invalid_filter` errors), lists up to 5 `display_name` results as
+  buttons, and selecting one sets a new anchor kind `address` (status text
+  says coordinates came from OpenStreetMap), immediately runs the existing
+  PostGIS nearby place search from those coordinates, and shows both anchor and
+  place markers on the map. Place-list search, filters, pagination, guest city
+  chooser and geolocation behavior from P0-5 remain.
+- **Attribution/links:** `© OpenStreetMap contributors` (ODbL) is shown on the
+  map; geocoder result list is sourced from the same OSM data; the UI links to
+  the OSM copyright and "report a map issue" pages.
+- **Tests/live:** `NominatimGeocoderTest` (4 unit tests with a local HTTP stub:
+  request params/User-Agent/Accept-Language, valid-result mapping with malformed
+  item skipping, cache reuse/normalization, throttle/busy rejection, upstream
+  errors/timeouts/malformed/disabled fail-closed); `GeocodingIntegrationTest`
+  (3 Testcontainers Postgres tests with a static local stub: anonymous city
+  prefix + headers + cache, invalid query/city 400 matrix without upstream calls,
+  upstream 503/empty/POST-protected/private-401); `RateLimitIntegrationTest`
+  also verifies `/geo/search` shares the public-read bucket. Full `./mvnw -B
+  verify` passed **69 tests, 0 failures**. Playwright `tests/map.spec.ts` (2
+  scenarios × mobile/desktop: guest selects city, validates short address,
+  submits explicit geocoder request, chooses a result, verifies nearby request
+  coordinates, Leaflet container/attribution/markers with tiles disabled and
+  no OSM tile requests; localized unavailable/empty geocoder retry) plus the
+  existing suite passed **82 tests**; lint/typecheck/build 0. Playwright
+  `webServer.env` sets `NEXT_PUBLIC_MAP_TILE_URL=""` so tests never hit public
+  OSM tile servers.
+- **Live:** real backend + PostgreSQL + local Nominatim-compatible HTTP stub
+  (no external Nominatim call) with `DOG_GEOCODING_BASE_URL` pointing to the
+  stub, identifying test `User-Agent`, `DOG_GEOCODING_MIN_INTERVAL=PT1S`,
+  `DOG_GEOCODING_CACHE_TTL=PT24H`: 40 assertions passed (anonymous address
+  search with city prefix/provider params/User-Agent, normalized cache reuse,
+  ~1 req/s throttle delay, empty result, validation 400s without upstream calls,
+  upstream failure and malformed response → generic 503, public GET-only and
+  private 401 checks, clean logs). Backend stopped, port 8080 free, rate-limit
+  buckets cleaned; the local geocoder stub closed and no external Nominatim call
+  was made.
+- **Limits / not in this slice:** no reverse geocoding/click-on-map pin, no
+  route navigation (only the existing optional external route template), no
+  geocoder autocomplete, no map clustering/caching proxy, no self-hosted
+  Nominatim/tile stack, and no real-place coverage verification for
+  Новосибирск yet. Default public Nominatim/tiles remain a pre-launch technical
+  fallback (no SLA); configure a self-hosted/commercial provider before launch
+  and complete the open question #2 coverage/cost/licence check. Geocoder cache
+  is per-instance in memory (bounded, resets on restart); coordinate queries are
+  not stored in the database.
+
 ### Dog photo and public card
 
 - A profile photo is optional. The owner uploads it with `PUT /dogs/{id}/photo`;
@@ -673,13 +783,17 @@ until the product auth decision is made.
   with `400 review_not_allowed`.
 - The city API/`City` response includes nullable `centerLat`/`centerLon`; the
   Москва center (`55.751244, 37.618423`) is used only as an explicit fallback
-  search anchor. No map or geocoding provider is chosen (open question #2).
-- Frontend `/map` is a list-based search (no embedded map tiles because the map
-  provider is still an open question). Exact browser geolocation is requested
-  only after clicking “Искать рядом”, sent only as search coordinates and never
+  search anchor. P1-1 implements OpenStreetMap raster tiles and a
+  Nominatim-compatible geocoder proxy (configurable provider, attribution,
+  caching, throttle); the pre-launch provider/coverage/cost/licence review
+  remains open question #2.
+- Frontend `/map` shows an interactive Leaflet OpenStreetMap view with anchor
+  and place markers next to the list-based PostGIS search and an explicit
+  address-search card backed by the geocoder proxy. Exact browser geolocation is requested
+  only after clicking "Искать рядом", sent only as search coordinates and never
   saved in the profile; if permission is denied or unavailable, the user can
   search from the city center. `/places/{id}` shows category, status, source,
-  last-verified date or “не проводилась”, all attributes with their source,
+  last-verified date or "не проводилась", all attributes with their source,
   unknown fields as not specified, and a route action that stays disabled unless
   `NEXT_PUBLIC_ROUTE_URL_TEMPLATE` is configured with `{lat}` and `{lon}`
   placeholders. The route provider is not chosen in code.

@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P0-5)
+# Architecture (ADR-0001, accepted for slice 0; updated for P1-1 maps)
 
 ## Shape
 
@@ -48,7 +48,9 @@ EXIF/GPS metadata stripping and private quarantine), P0-4 (irreversible
 account deletion with anonymized tombstones and JSON data export with temporary
 attachment links) and P0-5 (PostgreSQL-backed fixed-window rate limiting with
 hashed identifiers and public read access to published/opt-in content) are
-implemented; all five P0 slices are complete and P1/P2 items remain pending.
+implemented; all five P0 slices are complete, P1-1 maps (Leaflet + configurable
+OSM tile URL + cached/throttled Nominatim-compatible geocoder proxy) is
+implemented, and the remaining P1/P2 items are pending.
 
 ## Boundaries
 
@@ -177,6 +179,25 @@ Implemented:
   and records `ACCOUNT_DELETED` via `AuditLogService`; private S3 objects are
   deleted after commit through `S3StorageService.deleteQuietly` (transient
   retries, no PII logs).
+- `geocoding` — P1-1 maps address search. `GET /api/v1/geo/search?q=&cityId=`
+  is public GET in the P0-5 allowlist/public-read bucket. `GeocodingService`
+  validates query (3..160 chars, no control chars) and optional existing city;
+  `NominatimGeocoder` proxies to configurable `<base-url>/search` with
+  `format=jsonv2`, `limit`, `countrycodes=ru`, `accept-language=ru`, city name
+  prepended when `cityId` is supplied and a configured identifying `User-Agent`/
+  `Accept` header. A global throttle enforces `min-interval` (default 1 req/s,
+  waits ≤1.5s, otherwise fail-fast 503); normalized results including `[]` are
+  cached in bounded in-memory cache (default 24h); malformed JSON/timeouts/non-200
+  return generic `503 geocoding_unavailable`; queries/upstream bodies are never
+  logged/echoed. `GeocodingProperties` configures enabled/base URL/User-Agent/
+  timeouts/min interval/cache TTL/max results/locale/country codes. No
+  autocomplete; `GeocodingController`/DTOs/exceptions only expose
+  `{results:[{displayName,lat,lon}]}` or unified errors (`invalid_filter`,
+  `geocoding_unavailable`). Frontend `DogMap` (Leaflet 1.9.4, BSD-2-Clause)
+  renders configurable OSM raster tiles, attribution + fixthemap link, anchor
+  and place circle markers; the `/map` address-search card calls this proxy only
+  on explicit submit and selecting a result runs the existing PostGIS nearby
+  search. Map data remains separate from the vendor-neutral `places` domain.
 - `platform.ratelimit` — P0-5 abuse protection. `RateLimitService` uses
   `V15__rate_limiting.sql` (`rate_limit_buckets`) with an atomic PostgreSQL
   fixed-window upsert; identifiers are stored only as
@@ -197,7 +218,9 @@ Implemented:
   also hosts the data-export card and the account-deletion danger zone with an
   «Аккаунт удалён» success screen. Public `/map`, `/places/{id}`, `/community`,
   `/lost-pets`, `/dogs/{id}` and `PublicCityChooser` allow guest read-only
-  browsing with login CTAs for write actions.
+  browsing with login CTAs for write actions. `/map` also renders `DogMap`
+  (Leaflet, `NEXT_PUBLIC_MAP_TILE_URL`, OSM/ODbL attribution) and explicit
+  address-search UI over the geocoder proxy.
 - `lostpets` — `LostPetReport` (`LOST`/`FOUND`, approximate area, optional coarse
   coordinates rounded to two decimals, optional linked own dog, statuses
   `NEEDS_REVIEW`/`ACTIVE`/`CLOSED`/`REJECTED` plus read-time `EXPIRED`;
@@ -261,6 +284,10 @@ Implemented:
 - `community` depends on `OwnerProfileRepository` (author's city) and
   `CityRepository` (city names); it owns posts and their moderation state and
   has no direct dependency on places, pets or attachments.
+- `geocoding` depends only on `identity.CityRepository` for city names and on
+  the configured external Nominatim-compatible HTTP provider; it writes no DB
+  rows and never logs queries. `places` keeps its own PostGIS search and has no
+  dependency on the geocoder; `map` UI combines both only through API responses.
 - `identity` city rows carry optional `center_lat`/`center_lon`; the Москва test
   city center is a search fallback anchor, not a pilot-city decision. Owners can
   change city later via `PATCH /api/v1/me/city`; existing reminders keep the time
@@ -270,7 +297,7 @@ Implemented:
   purpose cannot be used in the other flow.
 
 Planned, not yet implemented (in agreed priority order): **P1**
-OpenStreetMap tiles + geocoder adapters, `household` family access and roles,
+`household` family access and roles,
 push+email notifications with topic preferences (beyond the P0-1 verification
 mail port and P0-2 audit/journal), lost-pet extension/found-dog photos/nearby
 alerts/reports, public dog card discovery and anti-scraping; **P2** community
@@ -282,8 +309,9 @@ the final legal-retention/grace-period policy for deleted accounts, orphan S3
 object reconciliation, production antivirus operations/signature monitoring,
 quarantine auto-retention/release policy, human media-moderation queue, PDF
 metadata rewriting, production rate-limit thresholds, CAPTCHA/spam scoring,
-edge/WAF anti-bot rules, trusted forward-header configuration and public read
-caching remain open. The domain model will not depend on a map vendor.
+edge/WAF anti-bot rules, trusted forward-header configuration, public read
+caching and the production OSM tile/Nominatim provider choice + Новосибирск
+coverage review remain open. The domain model will not depend on a map vendor.
 Future household sharing must extend the same server-side access checks instead
 of adding client-side visibility rules.
 
@@ -303,6 +331,7 @@ of adding client-side visibility rules.
 | File security | ClamAV daemon over TCP INSTREAM (Compose locally) + `FileMetadataSanitizer` + private `quarantined_files` metadata | Pre-storage fail-closed antivirus scan, lossless EXIF/GPS/XMP stripping, metadata-only quarantine; no extra media library |
 | Account lifecycle (P0-4) | Owner-scoped JDBC export/erasure repositories + `AppUser` tombstone with anonymized id + post-commit S3 cleanup | Immediate personal-data erasure within the ACID transaction while foreign keys and anonymized moderation/audit history stay valid without PII |
 | Abuse protection (P0-5) | PostgreSQL `rate_limit_buckets` fixed windows + HMAC-hashed identifiers (`RateLimitService`) + MVC public-read interceptor | Shared across instances, no raw IP/email/user ids, fail-closed, one consistent `429 rate_limited` contract; no new runtime dependency (no Redis yet) |
+| Maps/geocoder (P1-1) | Leaflet 1.9.4 (BSD-2-Clause) + configurable OSM raster tiles; backend `NominatimGeocoder` proxy with 1 req/s throttle, bounded in-memory cache, identifying User-Agent | Interactive map + address search without tying `places` to a vendor, respecting OSM/Nominatim attribution/cache/no-autocomplete policies; provider can be switched via env |
 | CI | GitHub Actions | Lint/test/build on every PR |
 | City reference data | `hflabs/city` (Wikipedia city list), CC BY-SA 4.0 | Full Russian city directory with coordinates; attribution recorded in README/migration |
 
@@ -352,6 +381,18 @@ of adding client-side visibility rules.
   coordinates and never stored or logged. Places are visible only in public
   statuses; `NEEDS_REVIEW` and `REJECTED` (and disabled demo rows) return the
   same `404 place_not_found`.
+- Maps/geocoder (P1-1): `/api/v1/geo/search` is an explicit-submit public GET
+  in the public-read rate limit bucket; there is no autocomplete and no
+  geocoder call on page load. Queries (addresses) are not logged or stored in
+  the DB; normalized results are kept only in a bounded in-memory per-instance
+  cache (24h default) and upstream requests are throttled to ~1/s with a
+  configured identifying User-Agent. Timeouts/errors return generic 503 without
+  upstream bodies. OSM raster tiles load directly from configurable
+  `NEXT_PUBLIC_MAP_TILE_URL` with visible OSM/ODbL attribution and a
+  "report a map issue" link; no bulk/prefetch/offline features, no restrictive
+  Referrer-Policy. Leaflet text is inserted via DOM `textContent`/React text to
+  avoid HTML injection from place/geocoder names. Public Nominatim/tile servers
+  have no SLA; pre-launch coverage/provider review remains open.
 - Rate limiting/anti-spam (P0-5): DB-backed fixed windows with HMAC-hashed
   identifiers (pepper configured via `DOG_RATE_LIMIT_PEPPER`, never raw
   IP/email/user id in `rate_limit_buckets` or logs); attempts counted in a

@@ -9,13 +9,15 @@ claims a decision is done when it is not.
 
 Implementation progress: **P0-1 email confirmation**, **P0-2 moderation
 workflow + admin panel**, **P0-3 file security**, **P0-4 account deletion +
-data export** and **P0-5 rate limiting/anti-spam + public read access** are
-implemented (2026-12-22/24; see the corresponding defaults sections below). All
-five P0 slices are complete; P1 and P2 are still pending. Production SMTP
-provider/sender domain/DNS, operational ADMIN assignment, SLA escalation
+data export**, **P0-5 rate limiting/anti-spam + public read access** and
+**P1-1 maps (OpenStreetMap + geocoder proxy)** are implemented (2026-12-22/24;
+see the corresponding defaults sections below). All five P0 slices and the
+first P1 slice are complete; the other P1/P2 items are still pending. Production
+SMTP provider/sender domain/DNS, operational ADMIN assignment, SLA escalation
 notifications, production antivirus operations/retention, the final
 legal-retention/grace-period policy for deleted accounts, production rate-limit
-tuning/CAPTCHA/WAF policy and trusted-proxy configuration remain open
+tuning/CAPTCHA/WAF policy, trusted-proxy configuration and the production
+OSM/Nominatim provider + pre-launch map coverage review remain open
 operational/product items.
 
 ### P0 — before launch
@@ -44,7 +46,10 @@ operational/product items.
 ### P1 — full MVP
 
 - Maps (OpenStreetMap + compatible geocoder; check coverage, cost, licences and
-  attribution before launch).
+  attribution before launch) — **done (P1-1)** with documented technical
+  defaults below (Leaflet + configurable OSM tile URL + cached/throttled
+  Nominatim-compatible geocoder proxy; production provider and Novosibirsk
+  coverage/POI completeness review remain open).
 - Family access (invitations; roles owner, family admin, member; owner manages
   access).
 - Push notifications and email notifications, configurable per topic (reminders,
@@ -67,7 +72,7 @@ operational/product items.
 | # | Decision | Current implementation status / what remains |
 | --- | --- | --- |
 | 1 | Launch starts with **Новосибирск**. Москва, Санкт-Петербург and Красноярск stay test cities. Later open all of Russia. | Directory has all 1116 cities of Russia; the four featured test cities are Москва, Санкт-Петербург, Новосибирск, Красноярск. No launch-city flag, launch-only feed filtering or curated real-place base yet. |
-| 2 | Use **OpenStreetMap + a compatible geocoder**. Before launch check coverage, cost, licences and attribution. | Not implemented: list-based PostGIS search without tiles/geocoder. Optional external route template env exists; OSM tiles/geocoder integration is P1. |
+| 2 | Use **OpenStreetMap + a compatible geocoder**. Before launch check coverage, cost, licences and attribution. | **P1-1 implemented with technical defaults:** Leaflet 1.9.4 (BSD-2-Clause) renders OSM raster tiles from configurable `NEXT_PUBLIC_MAP_TILE_URL` (default public `tile.openstreetmap.org`, visible attribution + fixthemap link, no bulk/offline/prefetch, empty URL disables tiles for tests/offline); `GET /api/v1/geo/search` proxies a configurable Nominatim-compatible provider (`DOG_GEOCODING_BASE_URL`, identifying User-Agent, 1 req/s-style throttle, 24h bounded in-memory cache, `ru` locale/`ru` country codes, explicit submit only, no autocomplete, no query logging) and feeds an address-search card + markers on `/map`; place search remains local PostGIS. Public OSM services are best-effort without SLA; pre-launch Novosibirsk coverage/POI completeness check and production self-hosted/commercial provider choice remain open. Optional route template untouched. |
 | 3 | Keep the **city feed** of publications; do not add walks/meetups for now. | Slice 8 city-local text feed is implemented (pre-moderation, own statuses, delete). Walks/meetups are intentionally not in scope. |
 | 4 | Moderate **all new publications**; review within **up to 24 hours**; rejection **with a reason**; **appeal** possible. | **P0-2 implemented:** unified queue/decisions for places, reviews, lost pets and community posts with 24 h SLA fields (`slaDueAt`/`overdue`, admin overview counts; no automatic escalation notification yet), mandatory rejection reason from a controlled vocabulary + optional comment visible to the author, single appeal within 14 days decided by `ADMIN` (uphold/overturn; overturn publishes the material). Rejection reason vocabulary, window and admin decider are technical defaults pending product review; push/email notifications are P1. |
 | 5 | Registration: **email + password, email confirmation**. Phone and social login later. | **Implemented in P0-1:** email + password (BCrypt) with opaque 12-hour bearer sessions; registration creates an unverified account, queues a verification email in `email_outbox` (SMTP; Mailpit locally), and returns no session. Links are single-use, stored hashed and expire after 24 h; login before confirmation returns `403 email_not_verified`; the verification endpoint returns a normal session; resend is generic `202` with a 60 s cooldown. Production SMTP provider/sender domain/DNS is still open; phone/social login later. |
@@ -126,8 +131,15 @@ before or during the relevant slice:
   anti-bot rules, trusted reverse-proxy forwarded-header configuration and
   public read caching remain open. Existing pre-moderation/validation/unique
   constraints are the anti-spam baseline.
-- **Maps (P1):** OSM tile provider/usage policy and attribution details,
-  compatible geocoder choice, route deep-link template.
+- **Maps (P1-1 follow-ups):** technical defaults now use Leaflet 1.9.4 with
+  configurable OSM raster tiles and a Nominatim-compatible proxy (max 1 req/s
+  upstream throttle, in-memory cache, identifying User-Agent, `ru`/`ru`). Before
+  launch: verify OSM coverage/POI completeness for Новосибирск, review current
+  OSM tile/Nominatim usage policies (best-effort, no SLA, ODbL attribution), set
+  a real `DOG_GEOCODING_USER_AGENT` contact, and decide whether to self-host
+  Nominatim/tiles or use a commercial OSM provider. Deferred: reverse geocoding,
+  click-on-map pin, route deep-link template decision, geocoder cache shared
+  across instances, map clustering and mobile SDK strategy.
 - **Notifications (P1):** production push VAPID contact/subject and email
   provider; default per-topic preferences (reminders, lost pets, moderation,
   community) and consent/opt-out wording.
@@ -618,6 +630,91 @@ replaces them. They do not override the product decisions above.
   forwarded headers (`server.forward-headers-strategy`) so socket IP reflects
   real clients behind a proxy, public read caching/CDN, and whether fixed
   windows should become sliding windows/Redis in a larger deployment.
+
+### P1-1 maps and geocoder defaults
+
+- **Policy research (2026-12-24):** OSM data is ODbL, requiring attribution and
+  share-alike for derived databases. `tile.openstreetmap.org` is best-effort
+  with no SLA; requires the exact HTTPS URL, visible attribution, accurate
+  Referer/User-Agent, honoring HTTP cache (or ≥7-day cache), forbids bulk
+  downloads/prefetch/offline and no-cache defaults. Public Nominatim allows max
+  1 request/second per application, requires a valid identifying User-Agent,
+  proxy + caching and attribution, forbids autocomplete, bulk/systematic
+  queries and has no SLA; it is not suitable for guaranteed commercial scale.
+  Technical default uses Leaflet 1.9.4 (BSD-2-Clause) and configurable public
+  services; production should self-host or choose a commercial OSM provider
+  after the pre-launch coverage/cost/licence check.
+- **Backend (`com.doghood.geocoding`):** `GET /api/v1/geo/search?q=&cityId=`
+  is a public GET (in `SecurityConfig` allowlist and public-read interceptor
+  bucket). `q` is trimmed 3..160 chars, no ISO control chars; optional `cityId`
+  must parse as UUID and exist (otherwise `400 invalid_filter`). With `cityId`
+  the provider query is `<city name>, <q>`; without it the query is sent as-is.
+  `NominatimGeocoder` calls `<base-url>/search` with
+  `format=jsonv2&limit=<max-results>&countrycodes=<country-codes>&accept-language=<accept-language>&q=<encoded>`,
+  configured `User-Agent`, `Accept: application/json`, `Accept-Language`,
+  connect/request timeouts. Results map `display_name`, numeric `lat`/`lon`,
+  skip malformed/out-of-range items, cap at `max-results`. A global
+  synchronized slot enforces `min-interval` (default `PT1S`, max 10s); waits up
+  to 1.5s are allowed, longer waits fail fast with `503 geocoding_unavailable`.
+  Results including `[]` are cached in memory (`PT24H` default, bounded ~1000
+  entries, normalized city+query key, per-instance, reset on restart).
+  Non-200, timeout, malformed JSON or non-array fail closed to generic
+  `503 geocoding_unavailable`; queries/upstream bodies are never logged or
+  echoed. `DOG_GEOCODING_ENABLED=false` returns `503` without upstream calls.
+  Env: `DOG_GEOCODING_BASE_URL` (default `https://nominatim.openstreetmap.org`),
+  `DOG_GEOCODING_USER_AGENT` (must name Doghood + real contact before launch),
+  `DOG_GEOCODING_CONNECT_TIMEOUT` (`PT3S`), `DOG_GEOCODING_REQUEST_TIMEOUT`
+  (`PT5S`), `DOG_GEOCODING_MIN_INTERVAL` (`PT1S`), `DOG_GEOCODING_CACHE_TTL`
+  (`PT24H`), `DOG_GEOCODING_MAX_RESULTS` (`5`, 1..10),
+  `DOG_GEOCODING_ACCEPT_LANGUAGE` (`ru`), `DOG_GEOCODING_COUNTRY_CODES` (`ru`).
+- **Frontend:** Leaflet 1.9.4 / `@types/leaflet` 1.9.23 added. `DogMap.tsx`
+  dynamically imports Leaflet in `useEffect` (SSR-safe), creates circles via
+  `circleMarker` (no marker image assets), DOM-text tooltips/popups (no HTML
+  injection from place/geocode text), `animate:false` view updates,
+  `map.stop()/remove()` cleanup, `invalidateSize({animate:false})`; tile layer
+  only if `NEXT_PUBLIC_MAP_TILE_URL` is non-empty (default public OSM URL;
+  empty disables tiles for tests/offline); attribution control always shows
+  `© OpenStreetMap contributors` with copyright link and meta link
+  «Сообщить об ошибке на карте» (`fixthemap`). `/map` keeps public city chooser,
+  geolocation and PostGIS search/filters, adds the map card once center/anchor
+  exists (placeholder before) and the «Поиск по адресу» card: disabled input
+  until city chosen, explicit submit only (no autocomplete), validation
+  «минимум 3 символа», loading/error/empty/result states, up to 5 result
+  buttons; selecting one sets anchor kind `address` (status text), runs the
+  nearby place search from those coords and shows anchor + place markers.
+  `api.searchAddress` adds optional token/cityId; `geocoding_unavailable`
+  maps to a Russian error. `playwright.config.ts` sets
+  `NEXT_PUBLIC_MAP_TILE_URL=""` in webServer env so tests never request OSM
+  tiles; attribution/markers still render.
+- **Tests/live:** `NominatimGeocoderTest` (4 unit tests with local HTTP stub:
+  request params/User-Agent/Accept-Language, mapping + malformed item skipping,
+  normalized cache reuse, throttle delay + busy rejection, upstream
+  errors/malformed/timeout/disabled), `GeocodingIntegrationTest` (3
+  Testcontainers Postgres + static stub: anonymous city prefix/headers/cache,
+  invalid query/city matrix 400 without upstream, upstream 503/empty/POST 401/me
+  401), `RateLimitIntegrationTest` verifies `/geo/search` shares public-read
+  bucket (geocoding disabled for that test). Full `./mvnw -B verify` passed **69
+  tests, 0 failures**. Playwright `tests/map.spec.ts` (2 scenarios ×2 projects:
+  guest city selection, short-address validation with no geocode request,
+  explicit address search/result choice/nearby coords/map attribution+markers
+  and zero tile `<img>` elements with tiles disabled; unavailable + empty
+  geocoder retry) and full suite passed **82 tests**; lint/typecheck/build 0.
+  Live check real backend + PostgreSQL + local Node Nominatim-compatible stub
+  with `DOG_GEOCODING_BASE_URL=http://localhost:18091`,
+  `DOG_GEOCODING_USER_AGENT=DoghoodLiveCheck/1.0 (...)`,
+  `DOG_GEOCODING_MIN_INTERVAL=PT1S`, cache `PT24H`: **40 assertions passed**
+  (stub saw configured UA/format/limit/countrycodes/locale/q with city prefix;
+  normalized repeat cached; second distinct request delayed ≥800ms; empty
+  result; invalid q/city 400 without upstream; upstream 500/malformed generic
+  503; POST 401; `/me` 401; backend logs without address queries/upstream body;
+  buckets cleaned; backend stopped, ports 8080/18091 free; no external
+  Nominatim call).
+- **Open:** verify OSM coverage/POI completeness for Новосибирск before launch;
+  recheck tile/Nominatim policies and choose self-hosted or commercial provider
+  with SLA; set real contact in `DOG_GEOCODING_USER_AGENT`; reverse geocoding,
+  click-on-map pin, route deep-link provider/template, shared geocoder cache,
+  map clustering, tile caching proxy/CDN and mobile SDK strategy remain
+  follow-ups.
 
 Per `Doghood_OpenCode_Master_Prompt_2026.md`: if requirements conflict, stop and
 ask; unresolved product details are recorded here as `OPEN QUESTION`.

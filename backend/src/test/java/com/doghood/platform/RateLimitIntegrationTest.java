@@ -37,6 +37,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @SpringBootTest(properties = {
         "doghood.notifications.scheduling-enabled=false",
         "doghood.files.antivirus.mode=disabled",
+        "doghood.geocoding.enabled=false",
         "doghood.rate-limit.enabled=true",
         "doghood.rate-limit.pepper=test-rate-limit-pepper",
         "doghood.rate-limit.register-ip.limit=2",
@@ -232,6 +233,15 @@ class RateLimitIntegrationTest {
         assertThat(read("/api/v1/me", user.token(), ip1).getResponse().getStatus())
                 .isEqualTo(200);
         assertThat(read("/api/v1/me", null, ip2).getResponse().getStatus()).isEqualTo(401);
+
+        // Address search shares the public-read bucket; geocoding is disabled here,
+        // so the limit decision is verified independently of an upstream provider.
+        String geoIp = "10.73.0.3";
+        assertThat(read("/api/v1/geo/search?q=test", null, geoIp).getResponse().getStatus())
+                .isEqualTo(503);
+        assertThat(read("/api/v1/geo/search?q=test", null, geoIp).getResponse().getStatus())
+                .isEqualTo(503);
+        expectRateLimited(read("/api/v1/geo/search?q=test", null, geoIp), 2, 60);
     }
 
     @Test

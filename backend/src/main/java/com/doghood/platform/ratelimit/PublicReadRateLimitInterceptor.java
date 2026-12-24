@@ -47,6 +47,7 @@ public class PublicReadRateLimitInterceptor implements HandlerInterceptor {
             path = path.substring(contextPath.length());
         }
         if (path.equals("/api/v1/cities")
+                || path.equals("/api/v1/geo/search")
                 || path.equals("/api/v1/places/categories")
                 || path.equals("/api/v1/places/nearby")
                 || path.equals("/api/v1/community/posts")
