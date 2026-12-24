@@ -1,8 +1,10 @@
 package com.doghood.reviews.service;
 
+import com.doghood.blocks.service.BlockVisibilityService;
 import com.doghood.common.moderation.AppealTargetInfo;
 import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.common.moderation.ReportTargetInfo;
+import com.doghood.common.safety.BlockTargetInfo;
 import com.doghood.moderation.domain.ModerationTargetType;
 import com.doghood.notifications.service.NotificationService;
 import com.doghood.platform.ratelimit.RateLimitRule;
@@ -31,10 +33,12 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -43,22 +47,27 @@ public class ReviewService {
     public static final int DEFAULT_LIMIT = 10;
     public static final int MAX_LIMIT = 50;
     private static final int MAX_OFFSET = 10_000;
+    private static final List<UUID> NO_HIDDEN_AUTHORS =
+            List.of(UUID.fromString("00000000-0000-0000-0000-000000000001"));
 
     private final PlaceReviewRepository reviews;
     private final PlaceService places;
     private final RateLimitService rateLimits;
     private final NotificationService notifications;
+    private final BlockVisibilityService blockVisibility;
 
     public ReviewService(
             PlaceReviewRepository reviews,
             PlaceService places,
             RateLimitService rateLimits,
-            NotificationService notifications
+            NotificationService notifications,
+            BlockVisibilityService blockVisibility
     ) {
         this.reviews = reviews;
         this.places = places;
         this.rateLimits = rateLimits;
         this.notifications = notifications;
+        this.blockVisibility = blockVisibility;
     }
 
     @Transactional
@@ -97,12 +106,20 @@ public class ReviewService {
     }
 
     @Transactional(readOnly = true)
-    public PlaceReviewPageResponse listPublished(UUID placeId, String limitRaw, String offsetRaw) {
+    public PlaceReviewPageResponse listPublished(
+            UUID viewerId,
+            UUID placeId,
+            String limitRaw,
+            String offsetRaw
+    ) {
         places.getReviewTarget(placeId);
         int limit = parseLimit(limitRaw);
         int offset = parseOffset(offsetRaw);
+        Set<UUID> hidden = blockVisibility.hiddenAuthorIds(viewerId);
+        List<UUID> excludedAuthors = hidden.isEmpty() ? NO_HIDDEN_AUTHORS : new ArrayList<>(hidden);
 
-        long total = reviews.countByPlaceIdAndModerationStatus(placeId, ReviewModerationStatus.PUBLISHED);
+        long total = reviews.countVisiblePublished(
+                placeId, ReviewModerationStatus.PUBLISHED, excludedAuthors);
         if (total == 0) {
             return new PlaceReviewPageResponse(List.of(), 0, null, limit, offset);
         }
@@ -110,9 +127,10 @@ public class ReviewService {
         // Offset paging over a bounded window: offset is capped at 10000 and limit at 50.
         int fetchSize = offset + limit;
         Sort newestFirst = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
-        List<PlaceReview> window = reviews.findByPlaceIdAndModerationStatus(
+        List<PlaceReview> window = reviews.findVisiblePublished(
                 placeId,
                 ReviewModerationStatus.PUBLISHED,
+                excludedAuthors,
                 PageRequest.of(0, fetchSize, newestFirst)
         );
         List<PlaceReviewResponse> items = window.stream()
@@ -121,7 +139,8 @@ public class ReviewService {
                 .map(PlaceReviewResponse::from)
                 .toList();
 
-        Double rawAverage = reviews.averageRating(placeId, ReviewModerationStatus.PUBLISHED);
+        Double rawAverage = reviews.averageVisibleRating(
+                placeId, ReviewModerationStatus.PUBLISHED, excludedAuthors);
         Double averageRating = rawAverage == null
                 ? null
                 : BigDecimal.valueOf(rawAverage).setScale(1, RoundingMode.HALF_UP).doubleValue();
@@ -186,6 +205,16 @@ public class ReviewService {
     public java.util.Optional<ReportTargetInfo> getReportTarget(UUID reviewId) {
         return reviews.findById(reviewId)
                 .map(review -> new ReportTargetInfo(
+                        review.getId(),
+                        review.getUserId(),
+                        review.getModerationStatus() == ReviewModerationStatus.PUBLISHED
+                ));
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<BlockTargetInfo> getBlockTarget(UUID reviewId) {
+        return reviews.findById(reviewId)
+                .map(review -> new BlockTargetInfo(
                         review.getId(),
                         review.getUserId(),
                         review.getModerationStatus() == ReviewModerationStatus.PUBLISHED

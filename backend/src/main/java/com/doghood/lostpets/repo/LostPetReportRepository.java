@@ -23,31 +23,65 @@ public interface LostPetReportRepository extends JpaRepository<LostPetReport, UU
     @Query("select report from LostPetReport report where report.id = :id")
     Optional<LostPetReport> findForUpdate(@Param("id") UUID id);
 
-    List<LostPetReport> findByCityIdAndStatusAndExpiresAtAfter(
-            UUID cityId,
-            LostPetReportStatus status,
-            Instant now,
+    @Query("""
+            select report from LostPetReport report
+            where report.cityId = :cityId
+              and report.status = :status
+              and report.expiresAt > :now
+              and report.authorId not in :excludedAuthorIds
+            """)
+    List<LostPetReport> findVisibleFeed(
+            @Param("cityId") UUID cityId,
+            @Param("status") LostPetReportStatus status,
+            @Param("now") Instant now,
+            @Param("excludedAuthorIds") List<UUID> excludedAuthorIds,
             Pageable pageable
     );
 
-    long countByCityIdAndStatusAndExpiresAtAfter(
-            UUID cityId,
-            LostPetReportStatus status,
-            Instant now
+    @Query("""
+            select count(report) from LostPetReport report
+            where report.cityId = :cityId
+              and report.status = :status
+              and report.expiresAt > :now
+              and report.authorId not in :excludedAuthorIds
+            """)
+    long countVisibleFeed(
+            @Param("cityId") UUID cityId,
+            @Param("status") LostPetReportStatus status,
+            @Param("now") Instant now,
+            @Param("excludedAuthorIds") List<UUID> excludedAuthorIds
     );
 
-    List<LostPetReport> findByCityIdAndStatusAndReportTypeAndExpiresAtAfter(
-            UUID cityId,
-            LostPetReportStatus status,
-            LostPetReportType reportType,
-            Instant now,
+    @Query("""
+            select report from LostPetReport report
+            where report.cityId = :cityId
+              and report.status = :status
+              and report.reportType = :reportType
+              and report.expiresAt > :now
+              and report.authorId not in :excludedAuthorIds
+            """)
+    List<LostPetReport> findVisibleFeedByType(
+            @Param("cityId") UUID cityId,
+            @Param("status") LostPetReportStatus status,
+            @Param("reportType") LostPetReportType reportType,
+            @Param("now") Instant now,
+            @Param("excludedAuthorIds") List<UUID> excludedAuthorIds,
             Pageable pageable
     );
 
-    long countByCityIdAndStatusAndReportTypeAndExpiresAtAfter(
-            UUID cityId,
-            LostPetReportStatus status,
-            LostPetReportType reportType,
-            Instant now
+    @Query("""
+            select count(report) from LostPetReport report
+            where report.cityId = :cityId
+              and report.status = :status
+              and report.reportType = :reportType
+              and report.expiresAt > :now
+              and report.authorId not in :excludedAuthorIds
+            """)
+    long countVisibleFeedByType(
+            @Param("cityId") UUID cityId,
+            @Param("status") LostPetReportStatus status,
+            @Param("reportType") LostPetReportType reportType,
+            @Param("now") Instant now,
+            @Param("excludedAuthorIds") List<UUID> excludedAuthorIds
     );
 }

@@ -41,11 +41,13 @@ public class PlaceReviewController {
 
     @GetMapping
     public PlaceReviewPageResponse list(
+            @AuthenticationPrincipal AuthenticatedUser viewer,
             @PathVariable UUID placeId,
             @RequestParam(required = false) String limit,
             @RequestParam(required = false) String offset
     ) {
-        return reviews.listPublished(placeId, limit, offset);
+        return reviews.listPublished(
+                viewer == null ? null : viewer.userId(), placeId, limit, offset);
     }
 
     @GetMapping("/me")

@@ -20,12 +20,13 @@ city-local notifications)** and **P1-5 public dog card discovery, reports and
 anti-scraping (city-scoped opt-in directory with name/breed and sex search,
 `PUBLIC_DOG_CARD` reports in the shared admin queue, immediate opt-out/block
 hiding and dedicated search/card rate limits)** are implemented (2026-12-22/24;
-see the corresponding defaults sections below). **P2-1 user-level blocking in
-the community feed** (block a published post's author, mutual feed and
-community-notification hiding, `/blocks` management, `block-user` rate limit and
+see the corresponding defaults sections below). **P2-1/P2-2 user-level blocking**
+across community posts, lost-pet reports, place reviews and public dog cards
+(target authors from any supported content type, mutual feed/detail/review/
+directory/notification hiding, `/blocks` management, `block-user` rate limit and
 export/erasure integration) is also implemented (2026-12-24). All five P0 slices
-and all five planned P1 slices are complete; P2-1 is the first P2 slice.
-Production
+and all five planned P1 slices are complete; P2-1 and P2-2 are the first two P2
+slices. Production
 SMTP provider/sender domain/DNS, production VAPID key/contact operations,
 operational ADMIN assignment, automatic SLA escalation
 notifications, production antivirus operations/retention, the final
@@ -90,12 +91,14 @@ operational/product items.
 ### P2 — growth
 
 - Community next stage: comments, reactions, photos, author profiles (not yet
-  implemented); user-level blocking in the city community feed — **done (P2-1)**
-  with documented defaults below (mutual hiding in feed and community
-  notifications, `/blocks`, `block-user` rate limit, export/erasure; cross-section
-  blocking and block journal remain open); reports on community posts and public
-  cards — **done (P0-2 / P1-5)**. Separate groups and private messages are not
-  needed now.
+  implemented); user-level blocking across the city community feed, lost-pet
+  reports, place reviews and public dog cards — **done (P2-1/P2-2)** with
+  documented defaults below (mutual hiding in feeds, detail links, review
+  lists/ratings, card directory and community/lost-pet notifications, `/blocks`,
+  `block-user` rate limit, export/erasure; admin block journal/reasons remain
+  open); reports on community posts, lost pets, reviews and public cards —
+  **done (P0-2 / P1-5)**. Separate groups and private messages are not needed
+  now.
 - Place photos and comments (moderated) — not implemented.
 - Expanded community and additional cities (launch in Novosibirsk first; the
   other test cities stay test; open all of Russia later).
@@ -116,12 +119,12 @@ operational/product items.
 | 10 | Family access: invite family members; roles **owner, family admin, member**; owner manages access. | **P1-2 implemented:** owner invites by email (single-use hashed token, 7-day default TTL, email via transactional outbox `/family?invite=` link, 10 invites/hour); only the matching verified email can accept/decline; owner can list members/invitations/shared-with-me, change `FAMILY_ADMIN`↔`MEMBER`, revoke pending invites and remove members (immediate revocation). `OWNER` full control; `FAMILY_ADMIN` edits dog/photo/health/reminders and links shared dog to lost-pet reports, but cannot change public visibility, delete dog or manage access; `MEMBER` reads shared dog/photo/health/reminders and completes reminders. Shared dogs appear in lists with `accessRole`; foreign dogs 404; known shared dog without permission 403. Attachments belong to dog owner; member account deletion removes links without breaking shared data. Open: member leave flow/ownership transfer/per-dog granularity/role-change notifications/shared-dog export for members. |
 | 11 | Photos: up to 10 MB, format checks, antivirus, EXIF location stripping; medical documents private. | **P0-3 implemented:** files are scanned before storage by ClamAV INSTREAM (`DOG_FILES_ANTIVIRUS_MODE=clamav`, fail-closed → `503 file_scan_unavailable`); infected uploads are rejected (`422 file_infected`) and isolated in a private quarantine prefix with admin-only metadata list/purge; JPEG/PNG/WebP are structurally validated and stripped of EXIF/GPS/XMP/comments/unknown ancillary/trailing data before the sanitized bytes are stored; PDFs are kept byte-for-byte but scanned and owner-private; 10 MB limit, magic-byte checks, private signed URLs and cleanup remain. Remaining: production AV engine/host operations, signature updates/monitoring, quarantine auto-retention policy and a human media-moderation queue. |
 | 12 | Notifications: **Push + email**; configurable notifications about reminders, lost pets, moderation and community activity. | **P1-3 implemented with technical defaults:** `V17__notifications.sql` adds per-user `notification_preferences` (independent email/push booleans for `REMINDERS`, `LOST_PETS`, `MODERATION`, `COMMUNITY`), `push_subscriptions` and `push_outbox`; reminders/lost pets/moderation default on, community off. `GET /api/v1/notifications/settings`, `PATCH /api/v1/notifications/preferences`, `POST/DELETE /api/v1/notifications/push/subscriptions` (HTTPS + known push-service host allowlist, P-256/16-byte key validation, max 10 devices, no secrets in responses/logs). Notification emails use the transactional `email_outbox`; Web Push uses VAPID + RFC 8291/8188 `aes128gcm` with JDK crypto and a 5-attempt retry outbox, removing subscriptions on 404/410. Events: due reminders to owner + household members (row lock/`last_notified_due_at` prevents duplicates), moderation decisions and appeal outcomes to the author, published lost pets/community posts to matching-city residents excluding the author, all honoring per-topic preferences. Account deletion removes prefs/subscriptions/queued pushes; export includes `notificationPreferences` without push secrets. Frontend `/notifications` + service worker `push`/`notificationclick`. Open: production VAPID contact/subject and SMTP provider, default opt-in wording/consent, automatic SLA escalation to moderators, batching for large city fan-out, digest/quiet hours and per-device labels. |
-| 13 | Public dog cards only with the owner's voluntary consent; add public card search, reports and protection from mass scraping. | **P1-5 implemented with technical defaults:** opt-in `publicProfile` cards remain readable by link and are now discoverable through a city-scoped public directory `GET /api/v1/public/dogs?cityId=&q=&sex=&limit=&offset=` (name/breed escaped ILIKE and sex only; city required for guests / profile-city fallback for authenticated callers; no nationwide listing; capped paging 1..50 / offset ≤10000). Only cards with owner consent whose owner is active, non-deleted and onboarded are listed; blocking/deleting the owner or withdrawing consent hides directory + direct card immediately (hidden/private/blocked/missing direct cards all `404 dog_not_found`). Safe fields only: name, breed, sex, age months, signed profile photo — never notes, birth date, owner id/email or contacts. Authenticated users report public cards via `POST /api/v1/reports` target `PUBLIC_DOG_CARD` (hidden/private/unknown `404 report_target_not_found`, own `400 report_own_content`, duplicate `409 report_already_exists`); admin report queue shows «Публичная карточка собаки», `name · breed`, owner/reporter emails and no notes, resolved/dismissed via the existing admin flow. Anti-scraping: dedicated hashed fixed-window rules `public-dog-search` (30/min) and `public-dog-card` (60/min) stacked on `public-read`, both 429 + `Retry-After`, city scoping and opt-out/block hiding. Frontend `/dogs` + `ReportForm` on `/dogs/{id}` + admin label. Open: full-text/fuzzy/ranked search, geolocation-radius search, CAPTCHA/edge WAF/CDN/public caching, automatic takedown or owner notification on report, user-level blocking hiding public cards (P2-1 blocks currently cover the community feed only), and whether un-onboarded owners should appear. |
+| 13 | Public dog cards only with the owner's voluntary consent; add public card search, reports and protection from mass scraping. | **P1-5 implemented with technical defaults:** opt-in `publicProfile` cards remain readable by link and are now discoverable through a city-scoped public directory `GET /api/v1/public/dogs?cityId=&q=&sex=&limit=&offset=` (name/breed escaped ILIKE and sex only; city required for guests / profile-city fallback for authenticated callers; no nationwide listing; capped paging 1..50 / offset ≤10000). Only cards with owner consent whose owner is active, non-deleted and onboarded are listed; blocking/deleting the owner or withdrawing consent hides directory + direct card immediately (hidden/private/blocked/missing direct cards all `404 dog_not_found`). Safe fields only: name, breed, sex, age months, signed profile photo — never notes, birth date, owner id/email or contacts. Authenticated users report public cards via `POST /api/v1/reports` target `PUBLIC_DOG_CARD` (hidden/private/unknown `404 report_target_not_found`, own `400 report_own_content`, duplicate `409 report_already_exists`); admin report queue shows «Публичная карточка собаки», `name · breed`, owner/reporter emails and no notes, resolved/dismissed via the existing admin flow. Anti-scraping: dedicated hashed fixed-window rules `public-dog-search` (30/min) and `public-dog-card` (60/min) stacked on `public-read`, both 429 + `Retry-After`, city scoping and opt-out/block hiding. Frontend `/dogs` + `ReportForm` on `/dogs/{id}` + admin label. Open: full-text/fuzzy/ranked search, geolocation-radius search, CAPTCHA/edge WAF/CDN/public caching, automatic takedown or owner notification on report, user-level blocking of guest-visible public cards (authenticated blocks hide cards in P2-2), and whether un-onboarded owners should appear. |
 | 14 | Public viewing of allowed materials is allowed; creating publications only after authorization; rate limiting and anti-spam protection. | **P0-5 implemented:** anonymous public GET allowlist for cities, place categories/search/detail, published reviews, active lost-pet feed/detail, published community feed and opt-in dog cards; city feeds require `cityId` for guests; all writes, own lists, profile, dogs/health/reminders, attachments, moderation/admin/export stay authenticated. DB-backed fixed-window rate limits (per IP/email/user, hashed identifiers) return `429 rate_limited` with `Retry-After`/`X-RateLimit-*`; public read limited per anonymous IP or authenticated user. **P1-5** adds city-scoped public dog directory/search and dedicated `public-dog-search` (30/min) / `public-dog-card` (60/min) anti-scraping buckets stacked on `public-read`. Frontend public pages show a guest city chooser and login CTAs for write actions. Remaining: production thresholds/edge WAF/CAPTCHA/spam scoring, trusted proxy headers, caching (open). |
 | 15 | Place photos and comments: add later; they must pass moderation. | Not implemented. Place reviews (text + rating, moderated) exist; place photos/comments are P2. |
 | 16 | Separate **admin panel** for administrators: users, moderators, reports, publications, blocks and action journal. | **P0-2 implemented:** ADMIN-only `/admin` and `/api/v1/admin/**` with overview, user search/list, `USER`↔`MODERATOR` role toggle, account block/unblock (reason required, sessions revoked, `403 account_blocked`), content reports queue (resolve/dismiss with note), appeals queue (uphold/overturn), all-publications list with state/type filters and pending approve/reject via moderation endpoints, and audit journal (actor/target emails + codes/ids only). `ADMIN` role itself is still assigned via SQL, never through API; publishing-content takedown from a report is not implemented. |
 | 17 | Lost-pet reports: 30-day publication, possible **+30-day extension**; allow photos for found dogs; nearby notifications, reports, closing after found. | **P1-4 implemented with technical defaults:** report approval sets 30-day expiry (`DOG_LOST_PETS_EXPIRY_DAYS`); author can extend an active non-expired report once by +30 days (`POST /lost-pet-reports/{id}/extend`, `DOG_LOST_PETS_EXTENSION_DAYS`, `extendedAt`; second time `409 report_already_extended`, inactive `409 report_not_active`). `V18__lost_pet_improvements.sql` adds `lost_pet_report_photos`; pending `FOUND`/no-profile `LOST` reports accept one private JPEG/PNG/WebP ≤10 MB via `PUT/DELETE .../photo` with magic-byte checks, fail-closed antivirus, EXIF/GPS/comment stripping, signed URLs, moderator queue preview and quarantine support (`quarantined_files.lost_pet_report_id`, nullable `dog_id`); photos lock after approval and linked-dog reports use the profile photo (`409 report_photo_not_allowed`). Content complaints use P0-2 `POST /reports` (`LOST_PET_REPORT`) and the feed form; closing after found is author-only (`POST .../close`); export includes `lostPetReportPhotos` and `extendedAt`, erasure deletes metadata/S3 objects. Published reports notify same-city users via P1-3 `LOST_PETS` preferences (author excluded). Open: user-location radius/frequency targeting (only city is stored), photo replacement/editing after publication and human media queue. |
-| 18 | Community next stage: comments, reactions, photos, author profiles, blocking, reports. Separate groups and private messages are not needed now. | **Partially implemented:** slice 8 city text feed, reports on published posts (P0-2), community notifications (P1-3) and **P2-1 user-level blocking** (block a published post's author; mutual hiding in the city feed and community notifications; `/blocks` list/unblock; 30/h `block-user` limit; export/erasure integration). Still P2: comments, reactions, photos, author display profiles; separate groups/DMs remain out of scope. Blocking currently covers the community feed only (not lost pets, reviews or public cards). |
+| 18 | Community next stage: comments, reactions, photos, author profiles, blocking, reports. Separate groups and private messages are not needed now. | **Partially implemented:** slice 8 city text feed, reports on published posts (P0-2), community notifications (P1-3) and **P2-1/P2-2 user-level blocking** (block a published content author; mutual hiding across community posts, lost-pet reports, place reviews and public dog cards in feeds, detail links, review lists/averages, directory search and community/lost-pet notifications; `/blocks` list/unblock; 30/h `block-user` limit; export/erasure integration). Still P2: comments, reactions, photos, author display profiles; separate groups/DMs remain out of scope. Guest-visible content is unaffected by blocks (no viewer identity). |
 
 ## Remaining open sub-questions (OPEN QUESTION)
 
@@ -200,15 +203,15 @@ before or during the relevant slice:
 - **Public cards (P1-5 follow-ups) and community (P2):** technical defaults now
   implement opt-in city-scoped card search, `PUBLIC_DOG_CARD` reports via the
   shared admin queue, immediate opt-out/block hiding and dedicated
-  `public-dog-search`/`public-dog-card` rate limits. P2-1 adds user-level
-  blocking inside the community feed (mutual feed and notification hiding,
+  `public-dog-search`/`public-dog-card` rate limits. P2-1/P2-2 add user-level
+  blocking across community posts, lost pets, place reviews and public dog cards
+  (mutual hiding in feeds/details/review lists/directory/notifications,
   `/blocks`, export/erasure). Open: search ranking/fuzzy or full-text matching,
   geolocation-radius discovery, CAPTCHA/edge WAF/CDN bot rules and public-read
   caching, automatic unpublish/takedown or owner notification after a report,
-  applying user-level blocks across lost pets/reviews/public cards, admin/support
-  visibility of blocks and block reasons, author profiles/display names (needed
-  for clearer block lists), and the remaining P2 community features
-  (comments/reactions/photos).
+  admin/support visibility of blocks and block reasons, author profiles/display
+  names (needed for clearer block lists), guest-visible blocking and the
+  remaining P2 community features (comments/reactions/photos).
 
 ## Technical defaults that are not product decisions
 
@@ -319,10 +322,10 @@ replaces them. They do not override the product decisions above.
   from the feed and moderation queue.
 - Author identity is not exposed in responses or the moderation queue; UI uses
   the neutral label “Пользователь Doghood” because owner profiles have no
-  display name. Decision #18: reports (P0-2), notifications (P1-3) and P2-1
-  user-level blocking inside the community feed are implemented; comments,
-  reactions, photos and author profiles remain P2; separate groups/DMs are not
-  needed.
+  display name. Decision #18: reports (P0-2), notifications (P1-3) and P2-1/P2-2
+  user-level blocking across community posts, lost pets, reviews and public dog
+  cards are implemented; comments, reactions, photos and author profiles remain
+  P2; separate groups/DMs are not needed.
 
 ### P0-1 email confirmation defaults
 
@@ -1085,8 +1088,9 @@ replaces them. They do not override the product decisions above.
   synthetic rows cleaned; backend stopped, port 8080 free).
 - **Open:** search ranking/full-text/fuzzy search, geolocation-radius search,
   CAPTCHA/edge WAF/CDN bot controls and public caching, automatic takedown or
-  owner notification after a report, user-level blocking across card/lost-pet/
-  review surfaces, and whether un-onboarded owners' cards should appear anywhere.
+  owner notification after a report, guest-visible blocking, and whether
+  un-onboarded owners' cards should appear anywhere. Cross-section hiding across
+  lost pets/reviews/dog cards is implemented in P2-2.
 
 ### P2-1 user-level blocking defaults
 
@@ -1137,10 +1141,67 @@ replaces them. They do not override the product decisions above.
   block removal on account deletion, hashed-only buckets, clean logs with no
   emails/tokens/post markers/PEPPER, synthetic rows cleaned; backend stopped,
   port 8080 free).
-- **Open:** whether blocks should also hide lost pets, place reviews and public
-  dog cards; admin/support visibility or audit of user blocks; block reasons and
+- **Open:** admin/support visibility or audit of user blocks; block reasons and
   reporting integration; author display names for a clearer block list; and
-  guest-visible content remains unaffected.
+  guest-visible content remains unaffected. Cross-section visibility across lost
+  pets, place reviews and public dog cards is implemented in P2-2 below.
+
+### P2-2 cross-section blocking defaults
+
+- **Schema:** `V21__cross_section_blocking.sql` extends
+  `user_blocks_target_type_allowed` to `COMMUNITY_POST`, `LOST_PET_REPORT`,
+  `PLACE_REVIEW`, `PUBLIC_DOG_CARD`. One block per `(blocker_id, blocked_id)`
+  remains global across all supported surfaces.
+- **Targets:** `UserBlockService` resolves authors via `BlockTargetInfo` ports:
+  `CommunityPostService` (currently `PUBLISHED`), `LostPetReportService`
+  (`isPubliclyReadable()` — active, closed or expired; pending/rejected hidden),
+  `ReviewService` (`PUBLISHED` only), `DogService` (`findPublicCardById` — public
+  opt-in card with active/non-deleted owner). Pending/private/hidden/unknown
+  `404 block_target_not_found`; own content across all types `400
+  block_own_content`; duplicate `409 block_already_exists`; unknown enum
+  `400 invalid_request`; missing fields `400 validation_error`.
+- **Visibility:** authenticated viewers with mutual block relationships:
+  - lost-pet feed queries (`findVisibleFeed`/`findVisibleFeedByType` + counts)
+    exclude hidden authors before paging/total; direct `GET
+    /lost-pet-reports/{id}` returns `404 lost_pet_report_not_found` for hidden
+    authors;
+  - place review list (`findVisiblePublished`, `countVisiblePublished`,
+    `averageVisibleRating`) hides blocked authors and recomputes `total` and
+    `averageRating` over visible published reviews;
+  - public dog directory native SQL excludes `user_blocks` relationships in
+    both directions for an optional authenticated `viewerId` (counts and paging
+    filtered); direct `GET /api/v1/public/dogs/{id}` returns `404 dog_not_found`
+    for hidden owners;
+  - community feed (P2-1) and P1-3 community/lost-pet published notifications
+    skip recipients with a block relationship to the author in either direction
+    (`cityResidents` exclusion using `BlockVisibilityService`).
+  Guests, unrelated users, own lists (`/mine`, `/reviews/me`) and
+  moderation/admin queues are unaffected; unblock restores visibility
+  immediately; erasure removes blocks both ways.
+- **Frontend:** `BlockAuthorAction` takes `targetType` (plus confirm/success
+  copy) and is used on `/community` (`COMMUNITY_POST`), `/lost-pets`
+  (`LOST_PET_REPORT`), review cards on `/places/{id}` (`PLACE_REVIEW`, reloads
+  reviews with new totals/averages) and `/dogs/{id}` (`PUBLIC_DOG_CARD`, shows a
+  «Карточка скрыта» state with catalog link after success). `/blocks` lists
+  labels «Автор публикации в сообществе», «Автор объявления о потеряшке»,
+  «Автор отзыва о месте», «Владелец публичной карточки собаки» and updated
+  cross-section hints; own content and guests see no block button.
+- **Tests/live:** `UserBlockIntegrationTest` adds the cross-section Testcontainers
+  test (2 tests total), `NotificationsIntegrationTest` adds
+  `lostPetNotificationsSkipBlockedAuthorsInBothDirections` (7 tests).
+  Full backend `./mvnw -B verify` passed **95 tests**. Playwright
+  `tests/cross-blocking.spec.ts` (4 scenarios ×2) and full suite **114 tests**;
+  lint/typecheck/build 0. Live check real backend + PostgreSQL V21 + Mailpit +
+  MinIO passed **192 assertions** (V21 target constraint, validation per target,
+  block via dog card/lost pet/review, mutual hiding in lost-pet feeds/details,
+  reviews totals/averages, dog directory/direct links, lost-pet notification
+  exclusion both ways, export/foreign unblock guards, unblock restore +
+  notification resumed, hashed-only buckets, clean logs with no emails/tokens/
+  markers/PEPPER, synthetic rows cleaned; backend stopped, port 8080 free).
+- **Open:** admin/moderation visibility and block journal/reasons; guest-visible
+  blocking (no viewer identity); per-content-type scoping vs global per-author
+  block; author display names for block lists; comments/reactions/photos and
+  place photos/comments remain P2.
 
 Per `Doghood_OpenCode_Master_Prompt_2026.md`: if requirements conflict, stop and
 ask; unresolved product details are recorded here as `OPEN QUESTION`.

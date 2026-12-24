@@ -4,6 +4,7 @@ import Link from "next/link";
 import { use, useEffect, useState, type FormEvent } from "react";
 import { AppealSection } from "@/components/AppealSection";
 import { ReportForm } from "@/components/ReportForm";
+import { BlockAuthorAction } from "@/components/BlockAuthorAction";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
 import {
@@ -76,6 +77,7 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
   const [reviewsReloadKey, setReviewsReloadKey] = useState(0);
   const [reviewsLoadingMore, setReviewsLoadingMore] = useState(false);
   const [reviewsLoadMoreError, setReviewsLoadMoreError] = useState<string | null>(null);
+  const [reviewsNotice, setReviewsNotice] = useState<string | null>(null);
 
   const [ownReview, setOwnReview] = useState<PlaceReview | null>(null);
   const [ownReviewStatus, setOwnReviewStatus] = useState<OwnReviewStatus>("idle");
@@ -215,6 +217,11 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
     setOwnReviewStatus("loading");
     setOwnReviewError(null);
     setReviewsReloadKey((key) => key + 1);
+  }
+
+  function handleAuthorBlocked(message: string): void {
+    setReviewsNotice(message);
+    retryReviews();
   }
 
   async function handleLoadMoreReviews(): Promise<void> {
@@ -465,6 +472,12 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
                 отзыва; перед визитом смотрите статус и дату проверки карточки.
               </p>
 
+              {reviewsNotice ? (
+                <p className="success-note" role="status">
+                  {reviewsNotice}
+                </p>
+              ) : null}
+
               {reviewsStatus === "idle" || reviewsStatus === "loading" ? (
                 <StatePanel
                   kind="loading"
@@ -527,6 +540,14 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
                               token={authToken}
                               targetType="PLACE_REVIEW"
                               targetId={review.id}
+                            />
+                            <BlockAuthorAction
+                              token={authToken}
+                              targetType="PLACE_REVIEW"
+                              targetId={review.id}
+                              confirmText="Скрыть отзывы этого автора? Вы перестанете видеть его отзывы, а он — ваши."
+                              successMessage="Автор отзыва заблокирован. Его отзывы скрыты из списка."
+                              onBlocked={handleAuthorBlocked}
                             />
                           </div>
                         ) : null}

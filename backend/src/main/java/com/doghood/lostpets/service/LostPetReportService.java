@@ -1,9 +1,11 @@
 package com.doghood.lostpets.service;
 
+import com.doghood.blocks.service.BlockVisibilityService;
 import com.doghood.common.api.CityRequiredException;
 import com.doghood.common.moderation.AppealTargetInfo;
 import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.common.moderation.ReportTargetInfo;
+import com.doghood.common.safety.BlockTargetInfo;
 import com.doghood.common.security.AuthenticatedUser;
 import com.doghood.identity.domain.City;
 import com.doghood.moderation.domain.ModerationTargetType;
@@ -62,6 +64,8 @@ public class LostPetReportService {
     public static final int DEFAULT_LIMIT = 20;
     public static final int MAX_LIMIT = 50;
     private static final int MAX_OFFSET = 10_000;
+    private static final List<UUID> NO_HIDDEN_AUTHORS =
+            List.of(UUID.fromString("00000000-0000-0000-0000-000000000001"));
 
     private final LostPetReportRepository reports;
     private final OwnerProfileRepository profiles;
@@ -71,6 +75,7 @@ public class LostPetReportService {
     private final RateLimitService rateLimits;
     private final NotificationService notifications;
     private final LostPetReportPhotoService reportPhotos;
+    private final BlockVisibilityService blockVisibility;
     private final long expiryDays;
     private final long extensionDays;
 
@@ -83,6 +88,7 @@ public class LostPetReportService {
             RateLimitService rateLimits,
             NotificationService notifications,
             LostPetReportPhotoService reportPhotos,
+            BlockVisibilityService blockVisibility,
             @Value("${doghood.lost-pets.expiry-days:30}") long expiryDays,
             @Value("${doghood.lost-pets.extension-days:30}") long extensionDays
     ) {
@@ -100,6 +106,7 @@ public class LostPetReportService {
         this.rateLimits = rateLimits;
         this.notifications = notifications;
         this.reportPhotos = reportPhotos;
+        this.blockVisibility = blockVisibility;
         this.expiryDays = expiryDays;
         this.extensionDays = extensionDays;
     }
@@ -184,18 +191,20 @@ public class LostPetReportService {
                 offset + limit,
                 Sort.by(Sort.Order.desc("publishedAt"), Sort.Order.desc("id"))
         );
+        Set<UUID> hidden = viewer == null ? Set.of() : blockVisibility.hiddenAuthorIds(viewer.userId());
+        List<UUID> excludedAuthors = hidden.isEmpty() ? NO_HIDDEN_AUTHORS : new ArrayList<>(hidden);
         List<LostPetReport> rows;
         long total;
         if (type == null) {
-            rows = reports.findByCityIdAndStatusAndExpiresAtAfter(
-                    city.getId(), LostPetReportStatus.ACTIVE, now, window);
-            total = reports.countByCityIdAndStatusAndExpiresAtAfter(
-                    city.getId(), LostPetReportStatus.ACTIVE, now);
+            rows = reports.findVisibleFeed(
+                    city.getId(), LostPetReportStatus.ACTIVE, now, excludedAuthors, window);
+            total = reports.countVisibleFeed(
+                    city.getId(), LostPetReportStatus.ACTIVE, now, excludedAuthors);
         } else {
-            rows = reports.findByCityIdAndStatusAndReportTypeAndExpiresAtAfter(
-                    city.getId(), LostPetReportStatus.ACTIVE, type, now, window);
-            total = reports.countByCityIdAndStatusAndReportTypeAndExpiresAtAfter(
-                    city.getId(), LostPetReportStatus.ACTIVE, type, now);
+            rows = reports.findVisibleFeedByType(
+                    city.getId(), LostPetReportStatus.ACTIVE, type, now, excludedAuthors, window);
+            total = reports.countVisibleFeedByType(
+                    city.getId(), LostPetReportStatus.ACTIVE, type, now, excludedAuthors);
         }
 
         List<LostPetReport> page = rows.stream().skip(offset).limit(limit).toList();
@@ -213,9 +222,11 @@ public class LostPetReportService {
      * Pending and rejected reports look identical to missing ones (404).
      */
     @Transactional(readOnly = true)
-    public LostPetReportResponse get(UUID reportId) {
+    public LostPetReportResponse get(AuthenticatedUser viewer, UUID reportId) {
         LostPetReport report = reports.findById(reportId)
                 .filter(LostPetReport::isPubliclyReadable)
+                .filter(candidate -> viewer == null
+                        || !blockVisibility.hiddenAuthorIds(viewer.userId()).contains(candidate.getAuthorId()))
                 .orElseThrow(LostPetReportNotFoundException::new);
         return toResponses(List.of(report), Instant.now()).get(0);
     }
@@ -390,6 +401,16 @@ public class LostPetReportService {
     public java.util.Optional<ReportTargetInfo> getReportTarget(UUID reportId) {
         return reports.findById(reportId)
                 .map(report -> new ReportTargetInfo(
+                        report.getId(),
+                        report.getAuthorId(),
+                        report.isPubliclyReadable()
+                ));
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<BlockTargetInfo> getBlockTarget(UUID reportId) {
+        return reports.findById(reportId)
+                .map(report -> new BlockTargetInfo(
                         report.getId(),
                         report.getAuthorId(),
                         report.isPubliclyReadable()

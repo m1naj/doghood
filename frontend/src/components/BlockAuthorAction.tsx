@@ -1,15 +1,30 @@
 "use client";
 
 import { useState } from "react";
-import { ApiError, api, errorMessage } from "@/lib/api";
+import { ApiError, api, errorMessage, type BlockTargetType } from "@/lib/api";
 
 type BlockAuthorActionProps = {
   token: string;
-  postId: string;
+  targetType: BlockTargetType;
+  targetId: string;
   onBlocked: (message: string) => void;
+  confirmText?: string;
+  successMessage?: string;
 };
 
-export function BlockAuthorAction({ token, postId, onBlocked }: BlockAuthorActionProps) {
+const DEFAULT_CONFIRM_TEXT =
+  "Скрыть публикации этого автора из вашей ленты? Вы тоже перестанете быть видимы для него в сообществе.";
+const DEFAULT_SUCCESS_MESSAGE =
+  "Автор публикации заблокирован. Его публикации скрыты из вашей ленты.";
+
+export function BlockAuthorAction({
+  token,
+  targetType,
+  targetId,
+  onBlocked,
+  confirmText = DEFAULT_CONFIRM_TEXT,
+  successMessage = DEFAULT_SUCCESS_MESSAGE,
+}: BlockAuthorActionProps) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,11 +48,11 @@ export function BlockAuthorAction({ token, postId, onBlocked }: BlockAuthorActio
     setPending(true);
     setError(null);
     try {
-      await api.createBlock(token, { targetType: "COMMUNITY_POST", targetId: postId });
-      onBlocked("Автор публикации заблокирован. Его публикации скрыты из вашей ленты.");
+      await api.createBlock(token, { targetType, targetId });
+      onBlocked(successMessage);
     } catch (cause) {
       if (cause instanceof ApiError && cause.code === "block_already_exists") {
-        onBlocked("Автор уже был заблокирован — его публикации скрыты из вашей ленты.");
+        onBlocked("Автор уже был заблокирован — его публикации скрыты.");
         return;
       }
       setError(errorMessage(cause));
@@ -48,10 +63,7 @@ export function BlockAuthorAction({ token, postId, onBlocked }: BlockAuthorActio
 
   return (
     <div className="block-confirm" role="group" aria-label="Подтверждение блокировки автора">
-      <p className="form-hint">
-        Скрыть публикации этого автора из вашей ленты? Вы тоже перестанете быть видимы
-        для него в сообществе.
-      </p>
+      <p className="form-hint">{confirmText}</p>
       {error ? (
         <p className="form-error" role="alert">
           {error}

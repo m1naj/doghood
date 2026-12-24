@@ -364,7 +364,8 @@ export default function CommunityPage() {
                         />
                         <BlockAuthorAction
                           token={authToken}
-                          postId={post.id}
+                          targetType="COMMUNITY_POST"
+                          targetId={post.id}
                           onBlocked={handleAuthorBlocked}
                         />
                       </div>

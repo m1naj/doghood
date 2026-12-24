@@ -11,6 +11,9 @@ export const COMMUNITY_AUTHOR_LABEL = "Пользователь Doghood";
 
 export const BLOCK_TARGET_LABELS: Record<BlockTargetType, string> = {
   COMMUNITY_POST: "Автор публикации в сообществе",
+  LOST_PET_REPORT: "Автор объявления о потеряшке",
+  PLACE_REVIEW: "Автор отзыва о месте",
+  PUBLIC_DOG_CARD: "Владелец публичной карточки собаки",
 };
 
 export function blockTargetLabel(type: string): string {

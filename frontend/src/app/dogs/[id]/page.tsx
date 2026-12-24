@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { use, useEffect, useState } from "react";
+import { BlockAuthorAction } from "@/components/BlockAuthorAction";
 import { DogPhoto } from "@/components/DogPhoto";
 import { ReportForm } from "@/components/ReportForm";
 import { Screen } from "@/components/Screen";
@@ -18,6 +19,7 @@ export default function PublicDogPage({ params }: { params: Promise<{ id: string
   const [dog, setDog] = useState<PublicDogProfile | null>(null);
   const [status, setStatus] = useState<PublicCardStatus>("loading");
   const [error, setError] = useState<string | null>(null);
+  const [blockedMessage, setBlockedMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -42,6 +44,19 @@ export default function PublicDogPage({ params }: { params: Promise<{ id: string
     return (
       <Screen title="Карточка питомца" subtitle="Публичная карточка, открытая владельцем">
         <StatePanel kind="loading" title="Загружаем карточку" description="Подождите немного." />
+      </Screen>
+    );
+  }
+
+  if (blockedMessage) {
+    return (
+      <Screen title="Карточка питомца" subtitle="Публичная карточка, открытая владельцем">
+        <StatePanel
+          kind="empty"
+          title="Карточка скрыта"
+          description={blockedMessage}
+          action={{ href: "/dogs", label: "К публичным карточкам" }}
+        />
       </Screen>
     );
   }
@@ -89,7 +104,20 @@ export default function PublicDogPage({ params }: { params: Promise<{ id: string
           </p>
         </div>
         {token ? (
-          <ReportForm token={token} targetType="PUBLIC_DOG_CARD" targetId={dog.id} />
+          <div className="public-dog-report__actions">
+            <ReportForm token={token} targetType="PUBLIC_DOG_CARD" targetId={dog.id} />
+            <BlockAuthorAction
+              token={token}
+              targetType="PUBLIC_DOG_CARD"
+              targetId={dog.id}
+              confirmText="Скрыть публичные карточки этого владельца? Вы перестанете видеть их в каталоге, а он не увидит ваши."
+              successMessage="Владелец карточки заблокирован. Его публичные карточки скрыты из каталога."
+              onBlocked={(message) => {
+                setBlockedMessage(message);
+                setDog(null);
+              }}
+            />
+          </div>
         ) : (
           <>
             <p className="form-hint">

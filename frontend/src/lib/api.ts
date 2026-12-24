@@ -420,7 +420,11 @@ export type CommunityPostInput = {
   body: string;
 };
 
-export type BlockTargetType = "COMMUNITY_POST";
+export type BlockTargetType =
+  | "COMMUNITY_POST"
+  | "LOST_PET_REPORT"
+  | "PLACE_REVIEW"
+  | "PUBLIC_DOG_CARD";
 
 export type BlockedAuthor = {
   id: string;

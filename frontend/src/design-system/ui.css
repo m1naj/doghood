@@ -2670,3 +2670,23 @@ a {
     width: auto;
   }
 }
+
+/* P2-2: cross-section blocking surfaces */
+
+.public-dog-report__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+@media (max-width: 520px) {
+  .public-dog-report__actions {
+    flex-direction: column;
+  }
+
+  .public-dog-report__actions .button {
+    width: 100%;
+  }
+}

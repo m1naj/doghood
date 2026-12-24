@@ -61,8 +61,11 @@ public class LostPetReportController {
     }
 
     @GetMapping("/{id}")
-    public LostPetReportResponse get(@PathVariable UUID id) {
-        return reports.get(id);
+    public LostPetReportResponse get(
+            @AuthenticationPrincipal AuthenticatedUser viewer,
+            @PathVariable UUID id
+    ) {
+        return reports.get(viewer, id);
     }
 
     @PostMapping("/{id}/close")

@@ -142,24 +142,28 @@ directory visibility and links to the catalog, and `/admin` shows
 «Публичная карточка собаки» in the shared reports queue. Localized errors
 include `invalid_filter` and `rate_limited`; Playwright covers the directory,
 429 retry/load-more, reporting and admin safe preview.
-User-level blocking (P2-1): `/community` post cards for authenticated non-own
-posts show «Заблокировать автора» next to «Пожаловаться» with inline
-confirm/cancel, pending and inline error states; success shows a notice and
-reloads the feed from the server (the blocked author's posts disappear and the
-same applies in reverse). `/blocks` (linked from `/profile` as «Открыть
-блокировки») lists own blocked authors with source label/date and unblock with
-per-row error/success, loading/error/retry, empty and guest login states.
-Localized errors: `block_target_not_found`, `block_own_content`,
-`block_already_exists`, `block_not_found`. Playwright `tests/blocks.spec.ts`
-covers the inline flow and the blocks page; blocking applies only to the
-community feed.
+User-level blocking (P2-1/P2-2): `/community` post cards, `/lost-pets` feed
+cards, review cards on `/places/{id}` and `/dogs/{id}` show «Заблокировать
+автора» for authenticated visitors (never for own content or guests) with
+inline confirm/cancel, pending and error states; success shows a notice and
+reloads the surface (lost-pet feed, reviews with updated total/average and own
+review state), while a blocked public dog card shows a «Карточка скрыта» state
+with a catalog link. Blocking via any of the four target types hides the author
+mutually across all four surfaces. `/blocks` (linked from `/profile` as
+«Открыть блокировки») lists own blocked authors with all four neutral source
+labels and dates, unblock with per-row error/success, loading/error/retry,
+empty and guest login states. Localized errors: `block_target_not_found`,
+`block_own_content`, `block_already_exists`, `block_not_found`. Playwright
+`tests/blocks.spec.ts` covers the community inline flow and blocks page;
+`tests/cross-blocking.spec.ts` covers lost-pet, place-review and dog-card block
+flows plus all four `/blocks` labels.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community is a text-only city feed with
-pre-moderation and P2-1 user-level blocking inside the feed; comments,
-reactions, groups, media, author display names, cross-section blocking (lost
-pets/reviews/public cards), admin block visibility and guest-visible blocking
-are not implemented. Automatic SLA escalation notifications, post-report takedown
+pre-moderation and P2-1/P2-2 user-level blocking across community posts, lost
+pets, place reviews and public dog cards; comments, reactions, groups, media,
+author display names, admin block visibility and guest-visible blocking are not
+implemented. Automatic SLA escalation notifications, post-report takedown
 of published content, audit export, production AV operations/signature
 monitoring, quarantine retention/release policy, human media moderation, PDF
 metadata rewriting, ranked/fuzzy public card search, CAPTCHA/WAF anti-scraping

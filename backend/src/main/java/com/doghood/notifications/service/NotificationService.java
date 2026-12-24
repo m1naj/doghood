@@ -231,7 +231,8 @@ public class NotificationService {
         if (city == null) {
             return;
         }
-        List<AppUser> recipients = cityResidents(city.getId(), report.getAuthorId(), Set.of());
+        Set<UUID> hiddenByBlock = blockVisibility.hiddenAuthorIds(report.getAuthorId());
+        List<AppUser> recipients = cityResidents(city.getId(), report.getAuthorId(), hiddenByBlock);
         if (recipients.isEmpty()) {
             return;
         }

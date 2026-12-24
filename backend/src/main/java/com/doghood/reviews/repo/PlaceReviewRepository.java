@@ -23,20 +23,40 @@ public interface PlaceReviewRepository extends JpaRepository<PlaceReview, UUID> 
     @Query("select review from PlaceReview review where review.id = :id")
     Optional<PlaceReview> findForUpdate(@Param("id") UUID id);
 
-    List<PlaceReview> findByPlaceIdAndModerationStatus(
-            UUID placeId,
-            ReviewModerationStatus moderationStatus,
+    @Query("""
+            select review from PlaceReview review
+            where review.placeId = :placeId
+              and review.moderationStatus = :status
+              and review.userId not in :excludedAuthorIds
+            """)
+    List<PlaceReview> findVisiblePublished(
+            @Param("placeId") UUID placeId,
+            @Param("status") ReviewModerationStatus status,
+            @Param("excludedAuthorIds") List<UUID> excludedAuthorIds,
             Pageable pageable
     );
 
-    long countByPlaceIdAndModerationStatus(UUID placeId, ReviewModerationStatus moderationStatus);
+    @Query("""
+            select count(review) from PlaceReview review
+            where review.placeId = :placeId
+              and review.moderationStatus = :status
+              and review.userId not in :excludedAuthorIds
+            """)
+    long countVisiblePublished(
+            @Param("placeId") UUID placeId,
+            @Param("status") ReviewModerationStatus status,
+            @Param("excludedAuthorIds") List<UUID> excludedAuthorIds
+    );
 
     @Query("""
             select avg(review.rating) from PlaceReview review
-            where review.placeId = :placeId and review.moderationStatus = :status
+            where review.placeId = :placeId
+              and review.moderationStatus = :status
+              and review.userId not in :excludedAuthorIds
             """)
-    Double averageRating(
+    Double averageVisibleRating(
             @Param("placeId") UUID placeId,
-            @Param("status") ReviewModerationStatus status
+            @Param("status") ReviewModerationStatus status,
+            @Param("excludedAuthorIds") List<UUID> excludedAuthorIds
     );
 }

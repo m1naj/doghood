@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppealSection } from "@/components/AppealSection";
+import { BlockAuthorAction } from "@/components/BlockAuthorAction";
 import { LostPetPhotoControl } from "@/components/LostPetPhotoControl";
 import { PublicCityChooser } from "@/components/PublicCityChooser";
 import { ReportForm } from "@/components/ReportForm";
@@ -284,6 +285,11 @@ export default function LostPetsPage() {
     setFeedReloadKey((key) => key + 1);
   }
 
+  function handleAuthorBlocked(message: string): void {
+    setNotice(message);
+    retryFeed();
+  }
+
   function retryMine(): void {
     setMineStatus("loading");
     setMineError(null);
@@ -523,6 +529,14 @@ export default function LostPetsPage() {
                           token={authToken}
                           targetType="LOST_PET_REPORT"
                           targetId={report.id}
+                        />
+                        <BlockAuthorAction
+                          token={authToken}
+                          targetType="LOST_PET_REPORT"
+                          targetId={report.id}
+                          confirmText="Скрыть объявления этого автора из вашей ленты? Вы тоже перестанете быть видимы для него в сообществе и на доске объявлений."
+                          successMessage="Автор объявления заблокирован. Его объявления скрыты из вашей ленты."
+                          onBlocked={handleAuthorBlocked}
                         />
                       </div>
                     ) : null}

@@ -11,8 +11,11 @@ import com.doghood.blocks.domain.UserBlock;
 import com.doghood.blocks.repo.UserBlockRepository;
 import com.doghood.common.safety.BlockTargetInfo;
 import com.doghood.community.service.CommunityPostService;
+import com.doghood.lostpets.service.LostPetReportService;
+import com.doghood.pets.service.DogService;
 import com.doghood.platform.ratelimit.RateLimitRule;
 import com.doghood.platform.ratelimit.RateLimitService;
+import com.doghood.reviews.service.ReviewService;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,15 +30,24 @@ public class UserBlockService {
 
     private final UserBlockRepository blocks;
     private final CommunityPostService communityPosts;
+    private final LostPetReportService lostPetReports;
+    private final ReviewService reviews;
+    private final DogService dogs;
     private final RateLimitService rateLimits;
 
     public UserBlockService(
             UserBlockRepository blocks,
             CommunityPostService communityPosts,
+            LostPetReportService lostPetReports,
+            ReviewService reviews,
+            DogService dogs,
             RateLimitService rateLimits
     ) {
         this.blocks = blocks;
         this.communityPosts = communityPosts;
+        this.lostPetReports = lostPetReports;
+        this.reviews = reviews;
+        this.dogs = dogs;
         this.rateLimits = rateLimits;
     }
 
@@ -88,6 +100,9 @@ public class UserBlockService {
     private java.util.Optional<BlockTargetInfo> findTarget(BlockTargetType type, UUID targetId) {
         return switch (type) {
             case COMMUNITY_POST -> communityPosts.getBlockTarget(targetId);
+            case LOST_PET_REPORT -> lostPetReports.getBlockTarget(targetId);
+            case PLACE_REVIEW -> reviews.getBlockTarget(targetId);
+            case PUBLIC_DOG_CARD -> dogs.getBlockTarget(targetId);
         };
     }
 }

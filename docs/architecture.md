@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P2-1 user-level blocking)
+# Architecture (ADR-0001, accepted for slice 0; updated for P2-2 cross-section blocking)
 
 ## Shape
 
@@ -43,8 +43,9 @@ decision log is in [open-questions.md](open-questions.md). Architecture impact:
   indistinguishable 404s. No nationwide listing, full-text ranking or CAPTCHA/
   edge WAF yet.
 - **Community (P2 evolution):** city text feed stays. Implemented: reports
-  (P0-2/P1-5), notifications (P1-3) and **P2-1 user-level blocking** of community
-  authors (mutual hiding in the city feed and community notifications, `/blocks`,
+  (P0-2/P1-5), notifications (P1-3) and **P2-1/P2-2 user-level blocking** across
+  community posts, lost-pet reports, place reviews and public dog cards (mutual
+  hiding in feeds/details/review lists/directory/notifications, `/blocks`,
   export/erasure). Still P2: comments, reactions, photos, author display
   profiles; separate groups and private messages are not needed now.
 - **Storage:** S3-compatible cloud storage with private files and backups
@@ -69,11 +70,15 @@ VAPID subscriptions/outbox, reminder/moderation/lost-pet/community events),
 P1-4 lost-pet improvements (one-time +30-day extension, private report photos
 with AV/EXIF/quarantine, complaints, closing, city-local alerts), P1-5 public
 dog card discovery (V19 city-scoped opt-in directory, `PUBLIC_DOG_CARD` reports
-in the admin queue and dedicated search/card rate limits) and P2-1 user-level
-blocking in the community feed (`V20__user_blocks.sql`, mutual feed/notification
-hiding, `/blocks`, `block-user` rate limit, export/erasure) are implemented. All
-five planned P1 slices are complete and P2-1 is the first P2 slice; remaining
-items are radius-based lost-pet alerts and the rest of the P2 growth items.
+in the admin queue and dedicated search/card rate limits), P2-1 user-level
+blocking (`V20__user_blocks.sql`, mutual community feed/notification hiding,
+`/blocks`, `block-user` rate limit, export/erasure) and P2-2 cross-section
+blocking (`V21__cross_section_blocking.sql`; target authors of lost-pet reports,
+place reviews and public dog cards; hide them mutually in lost-pet feeds/detail,
+review lists/ratings, card directory/direct links and lost-pet notifications)
+are implemented. All five planned P1 slices are complete and P2-1/P2-2 are the
+first P2 slices; remaining items are radius-based lost-pet alerts and the rest
+of the P2 growth items.
 
 ## Boundaries
 
@@ -299,10 +304,11 @@ Implemented:
   `/lost-pets`, `/dogs`, `/dogs/{id}` and `PublicCityChooser` allow guest read-only
   browsing with login CTAs for write actions; `/dogs` lists the city-scoped
   opt-in directory with filters, and `/dogs/{id}` includes `ReportForm` for
-  authorized visitors. `/community` adds P2-1 inline «Заблокировать автора»
-  confirmation for authenticated non-own posts, and `/blocks` (linked from
-  `/profile`) lists own blocked community authors with unblock and
-  loading/error/success/empty/guest states. `/map` also renders `DogMap`
+  authorized visitors. P2-1 adds inline «Заблокировать автора» on `/community`
+  posts and `/blocks` (linked from `/profile`) with unblock and
+  loading/error/success/empty/guest states; P2-2 adds the same action to
+  lost-pet feed cards, place review cards and `/dogs/{id}` (showing a hidden
+  card state) with cross-section labels on `/blocks`. `/map` also renders `DogMap`
   (Leaflet, `NEXT_PUBLIC_MAP_TILE_URL`, OSM/ODbL attribution) and explicit
   address-search UI over the geocoder proxy. `/profile` links to `/family`
   (owner invites/roles/removal/revoke + shared-with-me + accept/decline link);
@@ -338,17 +344,21 @@ Implemented:
   404). Responses contain no author id, email or display name (owner profiles
   have no display name yet). Separate groups, comments, reactions, media and
   messaging are not implemented.
-- `blocks` — P2-1 user-level blocking (`UserBlock`, `V20__user_blocks.sql`):
-  `POST /api/v1/blocks` accepts `{targetType:"COMMUNITY_POST", targetId}`,
-  resolves the author via `CommunityPostService.getBlockTarget` (a
-  `BlockTargetInfo` port) and stores a unique `(blocker_id, blocked_id)` pair
-  with `block-user` rate limiting; `GET /api/v1/blocks` and
+- `blocks` — P2-1/P2-2 user-level blocking (`UserBlock`, `V20__user_blocks.sql`,
+  target types extended by `V21__cross_section_blocking.sql`):
+  `POST /api/v1/blocks` accepts `{targetType, targetId}` for
+  `COMMUNITY_POST`, `LOST_PET_REPORT`, `PLACE_REVIEW` or `PUBLIC_DOG_CARD`,
+  resolves the author via content-module `BlockTargetInfo` ports
+  (`CommunityPostService`, `LostPetReportService`, `ReviewService`,
+  `DogService`) and stores a unique `(blocker_id, blocked_id)` pair with
+  `block-user` rate limiting; `GET /api/v1/blocks` and
   `DELETE /api/v1/blocks/{id}` are owner-only. Responses expose only
   `{id,targetType,createdAt}` (no author/post identity). `BlockVisibilityService`
-  is the read port used by `community` feed filtering and
-  `NotificationService.notifyCommunityPostPublished` (mutual exclusion from
-  community notifications); account erasure removes blocks on both sides and
-  export lists own blocks without third-party identifiers.
+  is the read port used by `community` and `lostpets` feed/detail filtering,
+  `ReviewService` visible review list/rating, `DogService` direct card hiding,
+  and `NotificationService` community/lost-pet notifications (mutual exclusion);
+  export lists own blocks without third-party identifiers and account erasure
+  removes blocks on both sides.
 
 - Cross-module access goes through ports/services and checks ownership on the
   server: `identity` depends on `notifications.email.EmailOutboxService` (and
@@ -366,14 +376,17 @@ Implemented:
 - `places` owns `Place`, `PlaceCategory`, `PlaceAttribute`, `PlaceSuggestion`
   and its search SQL; it reads cities for the demo seeder and the owner profile
   repository for the suggestion's city (same pattern as reminders).
-- `reviews` depends on `PlaceService.getReviewTarget`; `moderation` depends on
+- `reviews` depends on `PlaceService.getReviewTarget` and
+  `BlockVisibilityService` (P2-2 review list/total/average filtering) and
+  exposes `BlockTargetInfo`; `moderation` depends on
   `PlaceSuggestionService`, `ReviewService`, `LostPetReportService`,
   `CommunityPostService` and `PlaceService.getPlaceNames` and owns the audit
   repository/`AuditLogService`. The moderation queue response contains no
   submitter or author identity. Owning services expose minimal read-only
   `AppealTargetInfo`/`ReportTargetInfo` checks and overturn methods so
-  moderation/reports never read foreign publication repositories; `community`
-  also exposes `BlockTargetInfo` to `blocks` for P2-1 author resolution. `admin`
+  moderation/reports never read foreign publication repositories; `community`,
+  `lostpets`, `reviews` and `pets` expose `BlockTargetInfo` to `blocks` for
+  P2-1/P2-2 author resolution. `admin`
   depends on the owning services for every write and on `AdminReadRepository`
   for read-only cross-table projections (including `AppUser`/`AuthSession`
   operations via `AdminUserService`). `reports` depends on review/lost-pet/
@@ -388,7 +401,8 @@ Implemented:
   `AuditLogService` for `ACCOUNT_DELETED`; it exposes no foreign-module write
   methods and is the only module that tombstones accounts.
 - `lostpets` depends on `OwnerProfileRepository` (author's city), `CityRepository`
-  (city names), `DogAccessService` (ownership check and report previews),
+  (city names), `BlockVisibilityService` (P2-2 mutual feed/detail filtering),
+  `DogAccessService` (ownership check and report previews),
   `DogPhotoGateway` (5-minute signed photo for the explicitly linked dog),
   `attachments.storage.S3StorageService`/`StorageProperties` and `filesecurity`
   (`AntivirusScanner`, `FileMetadataSanitizer`, `QuarantineService`) for private
@@ -397,10 +411,12 @@ Implemented:
   `CityRepository` (city names) and `BlockVisibilityService` (P2-1 feed
   filtering); it owns posts and their moderation state and has no direct
   dependency on places, pets or attachments. `blocks` depends on
-  `CommunityPostService.getBlockTarget` for author resolution, `UserBlockRepository`
+  `CommunityPostService`, `LostPetReportService`, `ReviewService` and
+  `DogService` `getBlockTarget` ports for author resolution, `UserBlockRepository`
   for storage and `RateLimitService` (`block-user`); notifications read
-  `BlockVisibilityService` to skip blocked pairs for community post
-  notifications.
+  `BlockVisibilityService` to skip blocked pairs for community and lost-pet
+  notifications. `pets`/`DogService` also reads `BlockVisibilityService` for
+  direct card hiding and uses `user_blocks` in `DogRepository` directory SQL.
 - `geocoding` depends only on `identity.CityRepository` for city names and on
   the configured external Nominatim-compatible HTTP provider; it writes no DB
   rows and never logs queries. `places` keeps its own PostGIS search and has no
@@ -470,7 +486,7 @@ extend these checks instead of adding client-side visibility rules.
 | Notifications (P1-3) | Per-topic `notification_preferences` + VAPID Web Push (`push_subscriptions`/`push_outbox`, JDK crypto RFC 8291/8188/8292) + transactional `email_outbox` + scheduled reminder/push dispatchers (`V17`) | Email and push independently configurable per topic; no third-party push library or vendor lock-in; fail-closed allowlist prevents SSRF; optional VAPID keys keep email working while push is disabled; transactional outbox avoids losing events |
 | Lost-pet improvements (P1-4) | `extended_at` + `lost_pet_report_photos` + report-target quarantine (`V18`) + existing `FileMetadataSanitizer`/`AntivirusScanner`/private S3/`QuarantineService` + P0-2 reports/P1-3 city notifications | One-time +30-day extension without re-moderation; photos for found/no-profile dogs reuse the same fail-closed AV/EXIF pipeline and signed URLs as dog photos; infected report uploads are quarantined without inventing dog profiles; complaints/closing/city alerts reuse existing flows; no fabricated nearby radius without user location |
 | Public dog cards (P1-5) | V19 indexes + `DogRepository` opt-in city-scoped search + `PUBLIC_DOG_CARD` in `ContentReport`/admin queue + stacked `public-dog-search`/`public-dog-card` rate-limit rules | Owner consent and active/onboarded owner checks enforced in SQL; no nationwide listing or extra search dependency; safe public DTO unchanged; reports reuse P0-2 moderation/admin; scraping limited by hashed fixed windows while keeping ops simple |
-| User-level blocking (P2-1) | `user_blocks` unique block pair (`V20`) + `BlockVisibilityService` read port + `CommunityPostRepository` filtered feed + `block-user` rule + export/erasure integration | Blocking keyed by content target so anonymous author ids stay private; mutual hiding computed before feed paging/counting; notifications skip blocked pairs in both directions; no display names required; erasure handles tombstones explicitly |
+| User-level blocking (P2-1/P2-2) | `user_blocks` unique block pair (`V20`, target types extended by `V21`) + `BlockVisibilityService` read port + filtered community/lost-pet/place-review queries + dog directory SQL + `block-user` rule + export/erasure integration | Blocking keyed by content target so anonymous author ids stay private; mutual hiding computed before paging/counting/rating; notifications skip blocked pairs both directions; no display names required; guests unaffected; erasure handles tombstones explicitly |
 | CI | GitHub Actions | Lint/test/build on every PR |
 | City reference data | `hflabs/city` (Wikipedia city list), CC BY-SA 4.0 | Full Russian city directory with coordinates; attribution recorded in README/migration |
 
@@ -646,13 +662,14 @@ extend these checks instead of adding client-side visibility rules.
   author id, email or display name; the UI uses the neutral label “Пользователь
   Doghood”. Posts are plain text (no HTML, media, comments or reactions rendered),
   and only the author can delete a post (foreign and missing posts are
-  indistinguishable). Reporting published posts is available (P0-2). P2-1 adds
-  user-level blocking inside the community feed: only a published post's author
-  can be blocked, blocks are mutual for feed visibility and community post
-  notifications, responses/lists/exports never reveal blocked user ids/emails or
-  source post ids, no notification is sent to the blocked user, and account
-  erasure removes blocks on both sides. Blocks do not affect lost pets, reviews,
-  public dog cards, moderation queues or guests; cross-section blocking, admin
+  indistinguishable). Reporting published posts is available (P0-2). P2-1/P2-2
+  add user-level blocking across community posts, lost-pet reports, place
+  reviews and public dog cards: blocks are mutual for feed/detail/review/
+  directory visibility and community/lost-pet notifications, review totals and
+  averages are recomputed over visible reviews, responses/lists/exports never
+  reveal blocked user ids/emails or source ids, no notification is sent to the
+  blocked user, and account erasure removes blocks on both sides. Guests,
+  unrelated users, own lists and moderation/admin queues are unaffected. Admin
   block visibility/reasons, display-name author profiles and media/comments
   moderation remain open (#4, #14, #18).
 - No map tiles or geocoding provider is embedded. The external route action on

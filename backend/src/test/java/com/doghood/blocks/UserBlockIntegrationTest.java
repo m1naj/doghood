@@ -20,6 +20,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -101,7 +102,7 @@ class UserBlockIntegrationTest {
         assertError(postBlock(authorA, "COMMUNITY_POST", UNKNOWN_ID), 404, "block_target_not_found");
         assertError(postBlock(authorA, "COMMUNITY_POST", postA), 400, "block_own_content");
         MvcResult invalidType = postJson("/api/v1/blocks", Map.of(
-                "targetType", "LOST_PET_REPORT", "targetId", postB1
+                "targetType", "UNKNOWN_TARGET", "targetId", postB1
         ), authorA);
         assertThat(invalidType.getResponse().getStatus()).isEqualTo(400);
         assertThat(readJson(invalidType).get("code").asText()).isEqualTo("invalid_request");
@@ -225,7 +226,287 @@ class UserBlockIntegrationTest {
         assertThat(feedIds(authorB)).containsExactlyInAnyOrder(postB1, postB2, postC);
     }
 
+    @Test
+    void crossSectionBlockingHidesLostPetsReviewsPublicCardsAndCommunityMutually() throws Exception {
+        String cityId = jdbcTemplate.queryForObject(
+                "SELECT id::text FROM cities ORDER BY featured_order ASC NULLS LAST, name ASC, id ASC "
+                        + "OFFSET 1 LIMIT 1",
+                String.class);
+        Account authorA = registerAndOnboardCity("cross-a", cityId);
+        Account authorB = registerAndOnboardCity("cross-b", cityId);
+        Account authorC = registerAndOnboardCity("cross-c", cityId);
+        Account moderator = register("cross-moderator");
+        jdbcTemplate.update("UPDATE app_users SET role = 'MODERATOR' WHERE id = ?", UUID.fromString(moderator.id()));
+
+        // Published content of A and B in every blockable surface.
+        String postA = createPost(authorA, "Кросс-пост A: гуляем в парке каждый вечер.");
+        String postB = createPost(authorB, "Кросс-пост B: ищем компанию для прогулки.");
+        approve(moderator, postA);
+        approve(moderator, postB);
+
+        String reportA = createLostPet(authorA, "LOST", "Бим", "Потерялся Бим около парка, очень ласковый и контактный.");
+        String reportB = createLostPet(authorB, "FOUND", "Найда", "Найдена собака около метро, спокойная и контактная.");
+        String reportBPending = createLostPet(authorB, "LOST", "Рекс", "Черновик объявления, которое ещё не опубликовано.");
+        approveLostPet(moderator, reportA);
+        approveLostPet(moderator, reportB);
+
+        String placeId = createApprovedPlace(authorB, moderator);
+        String reviewA = createApprovedReview(authorA, moderator, placeId, 4, "Хороший парк для прогулок с собакой.");
+        String reviewB = createApprovedReview(authorB, moderator, placeId, 5, "Отличный парк, всегда чисто и много места.");
+
+        String dogA = createDog(authorA, "Альфа", true);
+        String dogB = createDog(authorB, "Бета", true);
+        String dogBPrivate = createDog(authorB, "Скрытая", false);
+
+        // Validation guards for each new target type.
+        assertError(postBlock(authorA, "PLACE_REVIEW", reviewA), 400, "block_own_content");
+        assertError(postBlock(authorA, "PLACE_REVIEW", UNKNOWN_ID), 404, "block_target_not_found");
+        assertError(postBlock(authorA, "LOST_PET_REPORT", reportA), 400, "block_own_content");
+        assertError(postBlock(authorA, "LOST_PET_REPORT", reportBPending), 404, "block_target_not_found");
+        assertError(postBlock(authorA, "LOST_PET_REPORT", UNKNOWN_ID), 404, "block_target_not_found");
+        assertError(postBlock(authorA, "PUBLIC_DOG_CARD", dogA), 400, "block_own_content");
+        assertError(postBlock(authorA, "PUBLIC_DOG_CARD", dogBPrivate), 404, "block_target_not_found");
+        assertError(postBlock(authorA, "PUBLIC_DOG_CARD", UNKNOWN_ID), 404, "block_target_not_found");
+
+        // Baseline: all content visible to A, B and guests.
+        assertThat(lostPetFeedIds(authorA, cityId)).containsExactlyInAnyOrder(reportA, reportB);
+        assertThat(lostPetFeedIds(authorB, cityId)).containsExactlyInAnyOrder(reportA, reportB);
+        assertThat(lostPetFeedIds(null, cityId)).containsExactlyInAnyOrder(reportA, reportB);
+        assertThat(reviewIds(authorA, placeId)).containsExactlyInAnyOrder(reviewA, reviewB);
+        assertThat(reviewIds(authorB, placeId)).containsExactlyInAnyOrder(reviewA, reviewB);
+        assertThat(reviewIds(null, placeId)).containsExactlyInAnyOrder(reviewA, reviewB);
+        assertThat(publicDogIds(authorA, cityId)).containsExactlyInAnyOrder(dogA, dogB);
+        assertThat(publicDogIds(authorB, cityId)).containsExactlyInAnyOrder(dogA, dogB);
+        assertThat(publicDogIds(null, cityId)).containsExactlyInAnyOrder(dogA, dogB);
+
+        // 1. Block via a public dog card: mutual hiding across all surfaces.
+        MvcResult blockedByCard = postBlock(authorA, "PUBLIC_DOG_CARD", dogB);
+        assertThat(blockedByCard.getResponse().getStatus()).isEqualTo(201);
+        JsonNode blockJson = readJson(blockedByCard);
+        String blockId = blockJson.get("id").asText();
+        assertThat(blockJson.get("targetType").asText()).isEqualTo("PUBLIC_DOG_CARD");
+        String blockText = blockedByCard.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(blockText)
+                .doesNotContain(authorB.id())
+                .doesNotContain(authorB.email())
+                .doesNotContain(dogB)
+                .doesNotContain("targetId");
+        assertThat(listBlockTypes(authorA)).containsExactly("PUBLIC_DOG_CARD");
+
+        // Community feed (already P2-1) also respects the cross-section block.
+        assertThat(feedIds(authorA)).containsExactly(postA);
+        assertThat(feedIds(authorB)).containsExactly(postB);
+        assertThat(feedIdsInCity(null, cityId)).containsExactlyInAnyOrder(postA, postB);
+
+        // Lost pets: mutual feed hiding and detail 404 for the hidden pair only.
+        assertThat(lostPetFeedIds(authorA, cityId)).containsExactly(reportA);
+        assertThat(lostPetFeedTotal(authorA, cityId)).isEqualTo(1);
+        assertThat(lostPetFeedIds(authorB, cityId)).containsExactly(reportB);
+        assertThat(lostPetFeedTotal(authorB, cityId)).isEqualTo(1);
+        assertThat(lostPetFeedIds(authorC, cityId)).containsExactlyInAnyOrder(reportA, reportB);
+        assertThat(lostPetFeedIds(null, cityId)).containsExactlyInAnyOrder(reportA, reportB);
+        assertError(getWithToken("/api/v1/lost-pet-reports/" + reportB, authorA), 404, "lost_pet_report_not_found");
+        assertError(getWithToken("/api/v1/lost-pet-reports/" + reportA, authorB), 404, "lost_pet_report_not_found");
+        assertThat(getWithToken("/api/v1/lost-pet-reports/" + reportA, authorA).getResponse().getStatus())
+                .isEqualTo(200);
+        assertThat(getWithToken("/api/v1/lost-pet-reports/" + reportB, authorC).getResponse().getStatus())
+                .isEqualTo(200);
+        assertThat(getWithToken("/api/v1/lost-pet-reports/" + reportB, null).getResponse().getStatus())
+                .isEqualTo(200);
+
+        // Reviews: hidden in list + total/average recomputed over visible reviews.
+        assertThat(reviewIds(authorA, placeId)).containsExactly(reviewA);
+        assertThat(reviewPage(authorA, placeId).get("total").asLong()).isEqualTo(1);
+        assertThat(reviewPage(authorA, placeId).get("averageRating").asDouble()).isEqualTo(4.0);
+        assertThat(reviewIds(authorB, placeId)).containsExactly(reviewB);
+        assertThat(reviewPage(authorB, placeId).get("total").asLong()).isEqualTo(1);
+        assertThat(reviewPage(authorB, placeId).get("averageRating").asDouble()).isEqualTo(5.0);
+        assertThat(reviewIds(authorC, placeId)).containsExactlyInAnyOrder(reviewA, reviewB);
+        assertThat(reviewPage(authorC, placeId).get("averageRating").asDouble()).isEqualTo(4.5);
+        assertThat(reviewPage(null, placeId).get("averageRating").asDouble()).isEqualTo(4.5);
+
+        // Public dog cards: directory/search hidden mutually; direct link is 404 for the blocked pair.
+        assertThat(publicDogIds(authorA, cityId)).containsExactly(dogA);
+        assertThat(publicDogIds(authorB, cityId)).containsExactly(dogB);
+        assertThat(publicDogIds(authorC, cityId)).containsExactlyInAnyOrder(dogA, dogB);
+        assertThat(publicDogIds(null, cityId)).containsExactlyInAnyOrder(dogA, dogB);
+        assertThat(publicDogPage(authorA, cityId).get("total").asLong()).isEqualTo(1);
+        assertThat(publicDogPage(authorB, cityId).get("total").asLong()).isEqualTo(1);
+        assertError(getWithToken("/api/v1/public/dogs/" + dogB, authorA), 404, "dog_not_found");
+        assertError(getWithToken("/api/v1/public/dogs/" + dogA, authorB), 404, "dog_not_found");
+        assertThat(getWithToken("/api/v1/public/dogs/" + dogB, authorC).getResponse().getStatus()).isEqualTo(200);
+        assertThat(getWithToken("/api/v1/public/dogs/" + dogA, null).getResponse().getStatus()).isEqualTo(200);
+
+        // Unblock restores all surfaces.
+        mockMvc.perform(delete("/api/v1/blocks/" + blockId).header(AUTH, authorA.bearer()))
+                .andExpect(status().isNoContent());
+        assertThat(lostPetFeedIds(authorA, cityId)).containsExactlyInAnyOrder(reportA, reportB);
+        assertThat(lostPetFeedIds(authorB, cityId)).containsExactlyInAnyOrder(reportA, reportB);
+        assertThat(getWithToken("/api/v1/lost-pet-reports/" + reportB, authorA).getResponse().getStatus())
+                .isEqualTo(200);
+        assertThat(reviewIds(authorA, placeId)).containsExactlyInAnyOrder(reviewA, reviewB);
+        assertThat(publicDogIds(authorA, cityId)).containsExactlyInAnyOrder(dogA, dogB);
+        assertThat(getWithToken("/api/v1/public/dogs/" + dogB, authorA).getResponse().getStatus())
+                .isEqualTo(200);
+        assertThat(feedIds(authorA)).containsExactlyInAnyOrder(postA, postB);
+
+        // 2. Block via a lost pet report.
+        MvcResult blockedByReport = postBlock(authorA, "LOST_PET_REPORT", reportB);
+        assertThat(blockedByReport.getResponse().getStatus()).isEqualTo(201);
+        assertThat(readJson(blockedByReport).get("targetType").asText()).isEqualTo("LOST_PET_REPORT");
+        String reportBlockId = readJson(blockedByReport).get("id").asText();
+        assertThat(listBlockTypes(authorA)).containsExactly("LOST_PET_REPORT");
+        assertThat(lostPetFeedIds(authorA, cityId)).containsExactly(reportA);
+        assertThat(publicDogIds(authorA, cityId)).containsExactly(dogA);
+        assertThat(reviewIds(authorA, placeId)).containsExactly(reviewA);
+        mockMvc.perform(delete("/api/v1/blocks/" + reportBlockId).header(AUTH, authorA.bearer()))
+                .andExpect(status().isNoContent());
+
+        // 3. Block via a place review.
+        MvcResult blockedByReview = postBlock(authorA, "PLACE_REVIEW", reviewB);
+        assertThat(blockedByReview.getResponse().getStatus()).isEqualTo(201);
+        assertThat(readJson(blockedByReview).get("targetType").asText()).isEqualTo("PLACE_REVIEW");
+        String reviewBlockId = readJson(blockedByReview).get("id").asText();
+        assertThat(listBlockTypes(authorA)).containsExactly("PLACE_REVIEW");
+        assertThat(reviewIds(authorA, placeId)).containsExactly(reviewA);
+        assertThat(lostPetFeedIds(authorA, cityId)).containsExactly(reportA);
+        assertThat(publicDogIds(authorA, cityId)).containsExactly(dogA);
+        assertThat(feedIds(authorA)).containsExactly(postA);
+        mockMvc.perform(delete("/api/v1/blocks/" + reviewBlockId).header(AUTH, authorA.bearer()))
+                .andExpect(status().isNoContent());
+        assertThat(lostPetFeedIds(authorA, cityId)).containsExactlyInAnyOrder(reportA, reportB);
+        assertThat(publicDogIds(authorA, cityId)).containsExactlyInAnyOrder(dogA, dogB);
+        assertThat(reviewIds(authorA, placeId)).containsExactlyInAnyOrder(reviewA, reviewB);
+    }
+
     // --- helpers ---
+
+    private String createLostPet(Account author, String type, String petName, String description) throws Exception {
+        MvcResult created = postJson("/api/v1/lost-pet-reports", Map.of(
+                "reportType", type,
+                "petName", petName,
+                "description", description,
+                "approximateArea", "Район парка"
+        ), author);
+        assertThat(created.getResponse().getStatus()).isEqualTo(201);
+        return readJson(created).get("id").asText();
+    }
+
+    private void approveLostPet(Account moderator, String reportId) throws Exception {
+        mockMvc.perform(post("/api/v1/moderation/lost-pet-reports/" + reportId + "/approve")
+                        .header(AUTH, moderator.bearer()))
+                .andExpect(status().isOk());
+    }
+
+    private String createApprovedPlace(Account author, Account moderator) throws Exception {
+        MvcResult created = postJson("/api/v1/places/suggestions", Map.of(
+                "name", "Парк для проверки блокировок",
+                "categorySlug", "park",
+                "address", "ул. Тестовая, 1",
+                "lat", 55.751,
+                "lon", 37.618,
+                "description", "Синтетическое место для интеграционного теста."
+        ), author);
+        assertThat(created.getResponse().getStatus()).isEqualTo(201);
+        JsonNode suggestion = readJson(created);
+        String suggestionId = suggestion.get("id").asText();
+        String placeId = suggestion.get("placeId").asText();
+        mockMvc.perform(post("/api/v1/moderation/place-suggestions/" + suggestionId + "/approve")
+                        .header(AUTH, moderator.bearer()))
+                .andExpect(status().isOk());
+        return placeId;
+    }
+
+    private String createApprovedReview(
+            Account author,
+            Account moderator,
+            String placeId,
+            int rating,
+            String text
+    ) throws Exception {
+        MvcResult created = postJson("/api/v1/places/" + placeId + "/reviews",
+                Map.of("rating", rating, "text", text), author);
+        assertThat(created.getResponse().getStatus()).isEqualTo(201);
+        String reviewId = readJson(created).get("id").asText();
+        mockMvc.perform(post("/api/v1/moderation/reviews/" + reviewId + "/approve")
+                        .header(AUTH, moderator.bearer()))
+                .andExpect(status().isOk());
+        return reviewId;
+    }
+
+    private String createDog(Account owner, String name, boolean isPublic) throws Exception {
+        MvcResult created = postJson("/api/v1/dogs", Map.of(
+                "name", name, "breed", "Метис", "sex", "MALE"
+        ), owner);
+        assertThat(created.getResponse().getStatus()).isEqualTo(201);
+        String dogId = readJson(created).get("id").asText();
+        if (isPublic) {
+            mockMvc.perform(patch("/api/v1/dogs/" + dogId + "/visibility")
+                            .header(AUTH, owner.bearer())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("publicProfile", true))))
+                    .andExpect(status().isOk());
+        }
+        return dogId;
+    }
+
+    private MvcResult getWithToken(String path, Account account) throws Exception {
+        var request = get(path);
+        if (account != null) {
+            request.header(AUTH, account.bearer());
+        }
+        return mockMvc.perform(request).andReturn();
+    }
+
+    private Set<String> lostPetFeedIds(Account viewer, String cityId) throws Exception {
+        return ids(lostPetFeed(viewer, cityId).get("items"));
+    }
+
+    private long lostPetFeedTotal(Account viewer, String cityId) throws Exception {
+        return lostPetFeed(viewer, cityId).get("total").asLong();
+    }
+
+    private JsonNode lostPetFeed(Account viewer, String cityId) throws Exception {
+        MvcResult result = viewer == null
+                ? mockMvc.perform(get("/api/v1/lost-pet-reports").param("cityId", cityId))
+                        .andExpect(status().isOk()).andReturn()
+                : mockMvc.perform(get("/api/v1/lost-pet-reports").header(AUTH, viewer.bearer()))
+                        .andExpect(status().isOk()).andReturn();
+        return readJson(result);
+    }
+
+    private JsonNode reviewPage(Account viewer, String placeId) throws Exception {
+        MvcResult result = getWithToken("/api/v1/places/" + placeId + "/reviews", viewer);
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        return readJson(result);
+    }
+
+    private Set<String> reviewIds(Account viewer, String placeId) throws Exception {
+        return ids(reviewPage(viewer, placeId).get("items"));
+    }
+
+    private JsonNode publicDogPage(Account viewer, String cityId) throws Exception {
+        MvcResult result = viewer == null
+                ? mockMvc.perform(get("/api/v1/public/dogs").param("cityId", cityId))
+                        .andExpect(status().isOk()).andReturn()
+                : getWithToken("/api/v1/public/dogs", viewer);
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        return readJson(result);
+    }
+
+    private Set<String> publicDogIds(Account viewer, String cityId) throws Exception {
+        return ids(publicDogPage(viewer, cityId).get("items"));
+    }
+
+    private List<String> listBlockTypes(Account account) throws Exception {
+        JsonNode list = readJson(mockMvc.perform(get("/api/v1/blocks").header(AUTH, account.bearer()))
+                .andExpect(status().isOk()).andReturn());
+        List<String> types = new java.util.ArrayList<>();
+        for (JsonNode item : list) {
+            types.add(item.get("targetType").asText());
+        }
+        return types;
+    }
 
     private MvcResult postBlock(Account blocker, String targetType, String targetId) throws Exception {
         return postJson("/api/v1/blocks", Map.of("targetType", targetType, "targetId", targetId), blocker);
@@ -240,11 +521,15 @@ class UserBlockIntegrationTest {
     }
 
     private Set<String> feedIds(Account viewer, String... extraParams) throws Exception {
+        return feedIdsInCity(viewer, MOSCOW_CITY_ID, extraParams);
+    }
+
+    private Set<String> feedIdsInCity(Account viewer, String cityId, String... extraParams) throws Exception {
         MockHttpServletRequestBuilder request = get("/api/v1/community/posts");
         if (viewer != null) {
             request.header(AUTH, viewer.bearer());
         } else {
-            request.param("cityId", MOSCOW_CITY_ID);
+            request.param("cityId", cityId);
         }
         for (int i = 0; i + 1 < extraParams.length; i += 2) {
             request.param(extraParams[i], extraParams[i + 1]);
@@ -296,6 +581,16 @@ class UserBlockIntegrationTest {
                         .header(AUTH, account.bearer())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("cityId", MOSCOW_CITY_ID, "locale", "ru"))))
+                .andExpect(status().isOk());
+        return account;
+    }
+
+    private Account registerAndOnboardCity(String prefix, String cityId) throws Exception {
+        Account account = register(prefix);
+        mockMvc.perform(patch("/api/v1/me/onboarding")
+                        .header(AUTH, account.bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("cityId", cityId, "locale", "ru"))))
                 .andExpect(status().isOk());
         return account;
     }

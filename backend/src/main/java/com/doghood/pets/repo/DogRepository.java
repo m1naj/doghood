@@ -39,6 +39,11 @@ public interface DogRepository extends JpaRepository<Dog, UUID> {
               AND p.onboarding_completed_at IS NOT NULL
               AND u.enabled = true
               AND u.deleted_at IS NULL
+              AND (CAST(:viewerId AS uuid) IS NULL OR NOT EXISTS (
+                  SELECT 1 FROM user_blocks ub
+                  WHERE (ub.blocker_id = CAST(:viewerId AS uuid) AND ub.blocked_id = d.owner_id)
+                     OR (ub.blocker_id = d.owner_id AND ub.blocked_id = CAST(:viewerId AS uuid))
+              ))
               AND (CAST(:sex AS varchar) IS NULL OR d.sex = CAST(:sex AS varchar))
               AND (CAST(:pattern AS text) IS NULL
                    OR d.name ILIKE CAST(:pattern AS text) ESCAPE '\\'
@@ -50,6 +55,7 @@ public interface DogRepository extends JpaRepository<Dog, UUID> {
             @Param("cityId") UUID cityId,
             @Param("sex") String sex,
             @Param("pattern") String pattern,
+            @Param("viewerId") UUID viewerId,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
@@ -63,6 +69,11 @@ public interface DogRepository extends JpaRepository<Dog, UUID> {
               AND p.onboarding_completed_at IS NOT NULL
               AND u.enabled = true
               AND u.deleted_at IS NULL
+              AND (CAST(:viewerId AS uuid) IS NULL OR NOT EXISTS (
+                  SELECT 1 FROM user_blocks ub
+                  WHERE (ub.blocker_id = CAST(:viewerId AS uuid) AND ub.blocked_id = d.owner_id)
+                     OR (ub.blocker_id = d.owner_id AND ub.blocked_id = CAST(:viewerId AS uuid))
+              ))
               AND (CAST(:sex AS varchar) IS NULL OR d.sex = CAST(:sex AS varchar))
               AND (CAST(:pattern AS text) IS NULL
                    OR d.name ILIKE CAST(:pattern AS text) ESCAPE '\\'
@@ -71,6 +82,7 @@ public interface DogRepository extends JpaRepository<Dog, UUID> {
     long countPublicCards(
             @Param("cityId") UUID cityId,
             @Param("sex") String sex,
-            @Param("pattern") String pattern
+            @Param("pattern") String pattern,
+            @Param("viewerId") UUID viewerId
     );
 }

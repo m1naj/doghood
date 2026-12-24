@@ -1,7 +1,9 @@
 package com.doghood.pets.service;
 
+import com.doghood.blocks.service.BlockVisibilityService;
 import com.doghood.common.api.CityRequiredException;
 import com.doghood.common.moderation.ReportTargetInfo;
+import com.doghood.common.safety.BlockTargetInfo;
 import com.doghood.common.security.AuthenticatedUser;
 import com.doghood.household.domain.HouseholdRole;
 import com.doghood.identity.domain.City;
@@ -54,6 +56,7 @@ public class DogService {
     private final DogAccessService access;
     private final OwnerProfileRepository profiles;
     private final CityRepository cities;
+    private final BlockVisibilityService blockVisibility;
 
     public DogService(
             DogRepository dogs,
@@ -61,7 +64,8 @@ public class DogService {
             DogPhotoGateway photos,
             DogAccessService access,
             OwnerProfileRepository profiles,
-            CityRepository cities
+            CityRepository cities,
+            BlockVisibilityService blockVisibility
     ) {
         this.dogs = dogs;
         this.events = events;
@@ -69,6 +73,7 @@ public class DogService {
         this.access = access;
         this.profiles = profiles;
         this.cities = cities;
+        this.blockVisibility = blockVisibility;
     }
 
     @Transactional
@@ -182,13 +187,17 @@ public class DogService {
 
     /**
      * Read-only card for any visitor. A missing dog, a dog whose owner has not
-     * enabled the public profile, and a dog of a blocked/deleted owner are
-     * indistinguishable (404).
+     * enabled the public profile, a dog of a blocked/deleted owner and a card
+     * hidden by a user-level block are indistinguishable (404).
      */
     @Transactional(readOnly = true)
-    public PublicDogResponse getPublicProfile(UUID dogId) {
+    public PublicDogResponse getPublicProfile(AuthenticatedUser viewer, UUID dogId) {
         Dog dog = dogs.findPublicCardById(dogId)
                 .orElseThrow(DogNotFoundException::new);
+        if (viewer != null
+                && blockVisibility.hiddenAuthorIds(viewer.userId()).contains(dog.getOwnerId())) {
+            throw new DogNotFoundException();
+        }
         return toPublicResponse(dog);
     }
 
@@ -213,8 +222,10 @@ public class DogService {
         int limit = parsePublicLimit(limitRaw);
         int offset = parsePublicOffset(offsetRaw);
         String sexValue = sex == null ? null : sex.name();
-        List<Dog> rows = dogs.searchPublicCards(cityId, sexValue, pattern, limit, offset);
-        long total = dogs.countPublicCards(cityId, sexValue, pattern);
+        UUID viewerId = viewer == null ? null : viewer.userId();
+        List<Dog> rows = dogs.searchPublicCards(
+                cityId, sexValue, pattern, viewerId, limit, offset);
+        long total = dogs.countPublicCards(cityId, sexValue, pattern, viewerId);
         List<PublicDogResponse> items = rows.stream().map(this::toPublicResponse).toList();
         return new PublicDogPageResponse(items, total, limit, offset);
     }
@@ -224,6 +235,13 @@ public class DogService {
     public Optional<ReportTargetInfo> getReportTarget(UUID dogId) {
         return dogs.findPublicCardById(dogId)
                 .map(dog -> new ReportTargetInfo(dog.getId(), dog.getOwnerId(), true));
+    }
+
+    /** Block target port for public dog cards (P2-2). */
+    @Transactional(readOnly = true)
+    public Optional<BlockTargetInfo> getBlockTarget(UUID dogId) {
+        return dogs.findPublicCardById(dogId)
+                .map(dog -> new BlockTargetInfo(dog.getId(), dog.getOwnerId(), true));
     }
 
     @Transactional

@@ -732,6 +732,49 @@ class NotificationsIntegrationTest {
         assertThat(emailCount(fan.email(), "Новое в сообществе — Москва", null)).isEqualTo(3);
     }
 
+    @Test
+    @Order(7)
+    void lostPetNotificationsSkipBlockedAuthorsInBothDirections() throws Exception {
+        Account blocker = register("block-lost-blocker");
+        Account blocked = register("block-lost-blocked");
+        Account fan = register("block-lost-fan");
+        Account moderator = register("block-lost-moderator");
+        onboard(blocker, MOSCOW_CITY_ID);
+        onboard(blocked, MOSCOW_CITY_ID);
+        onboard(fan, MOSCOW_CITY_ID);
+        jdbcTemplate.update("UPDATE app_users SET role = 'MODERATOR' WHERE id = ?", UUID.fromString(moderator.id()));
+        updatePreferences(blocker, true, false, true, false, true, false, false, false);
+        updatePreferences(blocked, true, false, true, false, true, false, false, false);
+        updatePreferences(fan, true, false, true, false, true, false, false, false);
+
+        String blockedReport1 = createLostPet(blocked, "Рекс",
+                "Потерялся Рекс около парка, очень ласковый и контактный.", "Район парка");
+        assertThat(postJson("/api/v1/moderation/lost-pet-reports/" + blockedReport1 + "/approve",
+                null, moderator.bearer()).getResponse().getStatus()).isEqualTo(200);
+        assertThat(emailCount(blocker.email(), "Потерялся питомец — Москва", null)).isEqualTo(1);
+        assertThat(emailCount(fan.email(), "Потерялся питомец — Москва", null)).isEqualTo(1);
+        assertThat(emailCount(blocked.email(), "Потерялся питомец — Москва", null)).isZero();
+
+        MvcResult block = postJson("/api/v1/blocks",
+                Map.of("targetType", "LOST_PET_REPORT", "targetId", blockedReport1), blocker.bearer());
+        assertThat(block.getResponse().getStatus()).isEqualTo(201);
+
+        String blockedReport2 = createLostPet(blocked, "Лайка",
+                "Потерялась Лайка в другом районе, очень контактная.", "Район сквера");
+        assertThat(postJson("/api/v1/moderation/lost-pet-reports/" + blockedReport2 + "/approve",
+                null, moderator.bearer()).getResponse().getStatus()).isEqualTo(200);
+        assertThat(emailCount(blocker.email(), "Потерялся питомец — Москва", null)).isEqualTo(1);
+        assertThat(emailCount(fan.email(), "Потерялся питомец — Москва", null)).isEqualTo(2);
+
+        String blockerReport = createLostPet(blocker, "Бим",
+                "Потерялся Бим около дома, очень ласковый и контактный.", "Район дома");
+        assertThat(postJson("/api/v1/moderation/lost-pet-reports/" + blockerReport + "/approve",
+                null, moderator.bearer()).getResponse().getStatus()).isEqualTo(200);
+        assertThat(emailCount(blocked.email(), "Потерялся питомец — Москва", null)).isZero();
+        assertThat(emailCount(blocker.email(), "Потерялся питомец — Москва", null)).isEqualTo(1);
+        assertThat(emailCount(fan.email(), "Потерялся питомец — Москва", null)).isEqualTo(3);
+    }
+
     // --- helpers ---
 
     private Account register(String prefix) throws Exception {
