@@ -89,6 +89,7 @@ public class SecurityConfig {
                                 "/api/v1/places/nearby",
                                 "/api/v1/places/*",
                                 "/api/v1/places/*/reviews",
+                                "/api/v1/public/dogs",
                                 "/api/v1/public/dogs/*",
                                 "/api/v1/lost-pet-reports",
                                 "/api/v1/lost-pet-reports/*",

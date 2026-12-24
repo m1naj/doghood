@@ -21,6 +21,8 @@ public record RateLimitProperties(
         Rule resendEmail,
         Rule verifyIp,
         Rule publicRead,
+        Rule publicDogCard,
+        Rule publicDogSearch,
         Rule communityPostUser,
         Rule lostPetUser,
         Rule placeSuggestionUser,
@@ -47,6 +49,8 @@ public record RateLimitProperties(
         resendEmail = require(resendEmail, "resend-email");
         verifyIp = require(verifyIp, "verify-ip");
         publicRead = require(publicRead, "public-read");
+        publicDogCard = require(publicDogCard, "public-dog-card");
+        publicDogSearch = require(publicDogSearch, "public-dog-search");
         communityPostUser = require(communityPostUser, "community-post-user");
         lostPetUser = require(lostPetUser, "lost-pet-user");
         placeSuggestionUser = require(placeSuggestionUser, "place-suggestion-user");
@@ -68,6 +72,8 @@ public record RateLimitProperties(
             case RESEND_EMAIL -> resendEmail;
             case VERIFY_IP -> verifyIp;
             case PUBLIC_READ -> publicRead;
+            case PUBLIC_DOG_CARD -> publicDogCard;
+            case PUBLIC_DOG_SEARCH -> publicDogSearch;
             case COMMUNITY_POST_USER -> communityPostUser;
             case LOST_PET_USER -> lostPetUser;
             case PLACE_SUGGESTION_USER -> placeSuggestionUser;

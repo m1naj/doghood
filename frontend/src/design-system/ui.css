@@ -2427,3 +2427,161 @@ a {
   object-fit: contain;
   background: var(--color-bg);
 }
+
+/* P1-5: public dog card discovery, reports and anti-scraping */
+
+.dogs-page {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.home-public-dogs-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.home-public-dogs-entry .form-hint {
+  margin-top: var(--space-1);
+}
+
+.home-public-dogs-entry .button {
+  flex-shrink: 0;
+  width: 100%;
+  text-decoration: none;
+}
+
+.public-dog-directory {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.dogs-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: end;
+}
+
+.dogs-filters .form-field {
+  margin: 0;
+}
+
+.dogs-filters__actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.dogs-filters__actions .button {
+  width: 100%;
+  white-space: nowrap;
+}
+
+.public-dog-directory__summary {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.public-dog-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.public-dog-tile {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: var(--space-2);
+  min-width: 0;
+  text-align: center;
+}
+
+.public-dog-tile__name {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.public-dog-tile__link {
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.public-dog-tile__link:hover,
+.public-dog-tile__link:focus-visible {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
+.public-dog-tile__meta {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  overflow-wrap: anywhere;
+}
+
+.public-dog-tile__note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+}
+
+.public-dog-directory__more {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: stretch;
+}
+
+.public-dog-directory__more .button {
+  width: 100%;
+}
+
+.public-dog-report {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+@media (min-width: 560px) {
+  .public-dog-list {
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  }
+
+  .public-dog-directory__more {
+    justify-items: start;
+  }
+
+  .public-dog-directory__more .button {
+    width: auto;
+  }
+}
+
+@media (min-width: 720px) {
+  .home-public-dogs-entry {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .home-public-dogs-entry .button {
+    width: auto;
+  }
+
+  .dogs-filters {
+    grid-template-columns: minmax(0, 1fr) minmax(160px, 220px) auto;
+  }
+
+  .dogs-filters__actions {
+    flex-direction: row;
+  }
+
+  .dogs-filters__actions .button {
+    width: auto;
+  }
+}

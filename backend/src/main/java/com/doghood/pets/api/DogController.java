@@ -4,6 +4,7 @@ import com.doghood.common.security.AuthenticatedUser;
 import com.doghood.pets.api.dto.DogProfileRequest;
 import com.doghood.pets.api.dto.DogResponse;
 import com.doghood.pets.api.dto.DogVisibilityRequest;
+import com.doghood.pets.api.dto.PublicDogPageResponse;
 import com.doghood.pets.api.dto.PublicDogResponse;
 import com.doghood.pets.service.DogService;
 import jakarta.validation.Valid;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
@@ -103,6 +105,22 @@ public class DogController {
     ) {
         dogs.deleteForOwner(owner, id);
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Public opt-in directory for any visitor. Guests must pass {@code cityId};
+     * authenticated callers fall back to their completed profile city.
+     */
+    @GetMapping("/public/dogs")
+    public PublicDogPageResponse searchPublicProfiles(
+            @AuthenticationPrincipal AuthenticatedUser viewer,
+            @RequestParam(required = false) String cityId,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String sex,
+            @RequestParam(required = false) String limit,
+            @RequestParam(required = false) String offset
+    ) {
+        return dogs.searchPublicProfiles(viewer, cityId, q, sex, limit, offset);
     }
 
     /**

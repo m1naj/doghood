@@ -167,6 +167,13 @@ export type PublicDogProfile = {
   photo: Attachment | null;
 };
 
+export type PublicDogPage = {
+  items: PublicDogProfile[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type HealthEventType =
   | "VACCINATION"
   | "TREATMENT"
@@ -537,7 +544,11 @@ export type ModerationRejectInput = {
   comment?: string;
 };
 
-export type ReportTargetType = "PLACE_REVIEW" | "LOST_PET_REPORT" | "COMMUNITY_POST";
+export type ReportTargetType =
+  | "PLACE_REVIEW"
+  | "LOST_PET_REPORT"
+  | "COMMUNITY_POST"
+  | "PUBLIC_DOG_CARD";
 
 export type ReportReason =
   | "SPAM"
@@ -1148,6 +1159,29 @@ export const api = {
 
   getPublicDog(token: string | null | undefined, dogId: string) {
     return request<PublicDogProfile>(`/api/v1/public/dogs/${dogId}`, { method: "GET" }, token);
+  },
+
+  searchPublicDogs(
+    token: string | null | undefined,
+    params: {
+      cityId?: string;
+      q?: string;
+      sex?: DogSex;
+      limit?: number;
+      offset?: number;
+    },
+  ) {
+    const query = new URLSearchParams();
+    if (params.cityId) query.set("cityId", params.cityId);
+    if (params.q) query.set("q", params.q);
+    if (params.sex) query.set("sex", params.sex);
+    if (params.limit !== undefined) query.set("limit", String(params.limit));
+    if (params.offset !== undefined) query.set("offset", String(params.offset));
+    return request<PublicDogPage>(
+      `/api/v1/public/dogs?${query.toString()}`,
+      { method: "GET" },
+      token,
+    );
   },
 
   uploadAttachment(token: string, dogId: string, file: File) {

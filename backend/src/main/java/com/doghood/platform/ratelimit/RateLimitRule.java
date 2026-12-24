@@ -9,6 +9,8 @@ public enum RateLimitRule {
     RESEND_EMAIL("resend-email"),
     VERIFY_IP("verify-ip"),
     PUBLIC_READ("public-read"),
+    PUBLIC_DOG_CARD("public-dog-card"),
+    PUBLIC_DOG_SEARCH("public-dog-search"),
     COMMUNITY_POST_USER("community-post-user"),
     LOST_PET_USER("lost-pet-user"),
     PLACE_SUGGESTION_USER("place-suggestion-user"),

@@ -1,13 +1,21 @@
 package com.doghood.pets.service;
 
+import com.doghood.common.api.CityRequiredException;
+import com.doghood.common.moderation.ReportTargetInfo;
 import com.doghood.common.security.AuthenticatedUser;
 import com.doghood.household.domain.HouseholdRole;
+import com.doghood.identity.domain.City;
+import com.doghood.identity.repo.CityRepository;
+import com.doghood.owner.domain.OwnerProfile;
+import com.doghood.owner.repo.OwnerProfileRepository;
 import com.doghood.pets.api.dto.DogPhotoResponse;
 import com.doghood.pets.api.dto.DogProfileRequest;
 import com.doghood.pets.api.dto.DogResponse;
 import com.doghood.pets.api.dto.DogVisibilityRequest;
+import com.doghood.pets.api.dto.PublicDogPageResponse;
 import com.doghood.pets.api.dto.PublicDogResponse;
 import com.doghood.pets.api.exception.DogNotFoundException;
+import com.doghood.pets.api.exception.InvalidPublicDogFilterException;
 import com.doghood.pets.domain.Dog;
 import com.doghood.pets.domain.DogSex;
 import com.doghood.pets.repo.DogRepository;
@@ -27,6 +35,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -34,21 +43,32 @@ import java.util.stream.Collectors;
 @Service
 public class DogService {
 
+    public static final int PUBLIC_DEFAULT_LIMIT = 20;
+    public static final int PUBLIC_MAX_LIMIT = 50;
+    private static final int PUBLIC_MAX_OFFSET = 10_000;
+    private static final int PUBLIC_MAX_QUERY_LENGTH = 80;
+
     private final DogRepository dogs;
     private final ApplicationEventPublisher events;
     private final DogPhotoGateway photos;
     private final DogAccessService access;
+    private final OwnerProfileRepository profiles;
+    private final CityRepository cities;
 
     public DogService(
             DogRepository dogs,
             ApplicationEventPublisher events,
             DogPhotoGateway photos,
-            DogAccessService access
+            DogAccessService access,
+            OwnerProfileRepository profiles,
+            CityRepository cities
     ) {
         this.dogs = dogs;
         this.events = events;
         this.photos = photos;
         this.access = access;
+        this.profiles = profiles;
+        this.cities = cities;
     }
 
     @Transactional
@@ -161,24 +181,49 @@ public class DogService {
     }
 
     /**
-     * Read-only card for any visitor. A missing dog and a dog whose owner has not
-     * enabled the public profile are indistinguishable (404).
+     * Read-only card for any visitor. A missing dog, a dog whose owner has not
+     * enabled the public profile, and a dog of a blocked/deleted owner are
+     * indistinguishable (404).
      */
     @Transactional(readOnly = true)
     public PublicDogResponse getPublicProfile(UUID dogId) {
-        Dog dog = dogs.findByIdAndPublicProfileTrue(dogId)
+        Dog dog = dogs.findPublicCardById(dogId)
                 .orElseThrow(DogNotFoundException::new);
-        DogPhotoResponse photo = dog.getPhotoAttachmentId() == null
-                ? null
-                : photos.findPublicDogPhoto(dog.getId(), dog.getPhotoAttachmentId());
-        return new PublicDogResponse(
-                dog.getId(),
-                dog.getName(),
-                dog.getBreed(),
-                dog.getSex().name(),
-                ageMonths(dog.getBirthDate()),
-                photo
-        );
+        return toPublicResponse(dog);
+    }
+
+    /**
+     * City-scoped directory of opt-in public cards. Guests must pass cityId;
+     * authenticated callers fall back to their completed profile city. Blocked
+     * or deleted owners, private dogs and cards outside the requested city are
+     * never returned. Search matches only name/breed (escaped ILIKE) and sex.
+     */
+    @Transactional(readOnly = true)
+    public PublicDogPageResponse searchPublicProfiles(
+            AuthenticatedUser viewer,
+            String cityIdRaw,
+            String qRaw,
+            String sexRaw,
+            String limitRaw,
+            String offsetRaw
+    ) {
+        UUID cityId = resolvePublicSearchCity(viewer, cityIdRaw);
+        DogSex sex = parsePublicSexFilter(sexRaw);
+        String pattern = parsePublicSearchPattern(qRaw);
+        int limit = parsePublicLimit(limitRaw);
+        int offset = parsePublicOffset(offsetRaw);
+        String sexValue = sex == null ? null : sex.name();
+        List<Dog> rows = dogs.searchPublicCards(cityId, sexValue, pattern, limit, offset);
+        long total = dogs.countPublicCards(cityId, sexValue, pattern);
+        List<PublicDogResponse> items = rows.stream().map(this::toPublicResponse).toList();
+        return new PublicDogPageResponse(items, total, limit, offset);
+    }
+
+    /** Report target port for public dog cards (P1-5). */
+    @Transactional(readOnly = true)
+    public Optional<ReportTargetInfo> getReportTarget(UUID dogId) {
+        return dogs.findPublicCardById(dogId)
+                .map(dog -> new ReportTargetInfo(dog.getId(), dog.getOwnerId(), true));
     }
 
     @Transactional
@@ -194,6 +239,102 @@ public class DogService {
             return null;
         }
         return photos.findAccessiblePhoto(caller, dog.getPhotoAttachmentId());
+    }
+
+    private PublicDogResponse toPublicResponse(Dog dog) {
+        DogPhotoResponse photo = dog.getPhotoAttachmentId() == null
+                ? null
+                : photos.findPublicDogPhoto(dog.getId(), dog.getPhotoAttachmentId());
+        return new PublicDogResponse(
+                dog.getId(),
+                dog.getName(),
+                dog.getBreed(),
+                dog.getSex().name(),
+                ageMonths(dog.getBirthDate()),
+                photo
+        );
+    }
+
+    private UUID resolvePublicSearchCity(AuthenticatedUser viewer, String cityIdRaw) {
+        if (cityIdRaw != null && !cityIdRaw.isBlank()) {
+            UUID cityId;
+            try {
+                cityId = UUID.fromString(cityIdRaw.trim());
+            } catch (IllegalArgumentException exception) {
+                throw new InvalidPublicDogFilterException();
+            }
+            if (cities.findById(cityId).isEmpty()) {
+                throw new InvalidPublicDogFilterException();
+            }
+            return cityId;
+        }
+        if (viewer == null) {
+            throw new CityRequiredException();
+        }
+        return profiles.findByUserId(viewer.userId())
+                .filter(OwnerProfile::isOnboardingCompleted)
+                .map(OwnerProfile::getCity)
+                .map(City::getId)
+                .orElseThrow(CityRequiredException::new);
+    }
+
+    private static DogSex parsePublicSexFilter(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return DogSex.valueOf(raw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            throw new InvalidPublicDogFilterException();
+        }
+    }
+
+    private static String parsePublicSearchPattern(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.length() > PUBLIC_MAX_QUERY_LENGTH) {
+            throw new InvalidPublicDogFilterException();
+        }
+        String escaped = trimmed
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
+    }
+
+    private static int parsePublicLimit(String raw) {
+        if (raw == null) {
+            return PUBLIC_DEFAULT_LIMIT;
+        }
+        try {
+            int value = Integer.parseInt(raw.trim());
+            if (value < 1 || value > PUBLIC_MAX_LIMIT) {
+                throw new InvalidPublicDogFilterException();
+            }
+            return value;
+        } catch (NumberFormatException exception) {
+            throw new InvalidPublicDogFilterException();
+        }
+    }
+
+    private static int parsePublicOffset(String raw) {
+        if (raw == null) {
+            return 0;
+        }
+        try {
+            int value = Integer.parseInt(raw.trim());
+            if (value < 0 || value > PUBLIC_MAX_OFFSET) {
+                throw new InvalidPublicDogFilterException();
+            }
+            return value;
+        } catch (NumberFormatException exception) {
+            throw new InvalidPublicDogFilterException();
+        }
     }
 
     private static DogPhotoResponse photoFor(Dog dog, Map<UUID, DogPhotoResponse> photosById) {

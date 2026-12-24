@@ -151,6 +151,21 @@ export default function HomePage() {
           Открыть объявления
         </Link>
       </section>
+
+      <section className="home-public-dogs-entry card" aria-labelledby="home-public-dogs-title">
+        <div>
+          <h2 className="section-title" id="home-public-dogs-title">
+            Публичные карточки
+          </h2>
+          <p className="form-hint">
+            Каталог собак, чьи владельцы сами открыли карточку для других. Поиск по городу,
+            кличке и породе; заметки, документы и контакты остаются скрыты.
+          </p>
+        </div>
+        <Link className="button button--secondary" href="/dogs">
+          Открыть каталог
+        </Link>
+      </section>
     </Screen>
   );
 }

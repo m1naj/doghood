@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { use, useEffect, useState } from "react";
 import { DogPhoto } from "@/components/DogPhoto";
+import { ReportForm } from "@/components/ReportForm";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
 import { api, errorMessage, type PublicDogProfile } from "@/lib/api";
@@ -70,10 +72,43 @@ export default function PublicDogPage({ params }: { params: Promise<{ id: string
         <h2 className="public-dog-card__name">{dog.name}</h2>
         <p className="public-dog-card__meta">{meta}</p>
         <p className="form-hint public-dog-card__note">
-          Владелец открыл эту карточку публично — она доступна всем, у кого есть ссылка.
-          Документы, заметки и контакты остаются приватными.
+          Владелец открыл эту карточку публично — она доступна всем посетителям по ссылке
+          и может показываться в городском каталоге публичных карточек. Документы, заметки
+          и контакты остаются приватными; точная дата рождения не публикуется.
         </p>
       </article>
+
+      <section className="card public-dog-report" aria-labelledby="public-dog-report-title">
+        <div>
+          <h2 className="section-title" id="public-dog-report-title">
+            Жалоба на карточку
+          </h2>
+          <p className="form-hint">
+            Если карточка нарушает правила, сообщите администратору. Владелец карточки не
+            увидит, кто отправил жалобу.
+          </p>
+        </div>
+        {token ? (
+          <ReportForm token={token} targetType="PUBLIC_DOG_CARD" targetId={dog.id} />
+        ) : (
+          <>
+            <p className="form-hint">
+              Пожаловаться на карточку могут только авторизованные пользователи.
+            </p>
+            <div className="form-actions">
+              <Link className="button button--secondary" href="/login">
+                Войти, чтобы пожаловаться
+              </Link>
+            </div>
+          </>
+        )}
+      </section>
+
+      <div className="section-actions">
+        <Link className="button button--secondary" href="/dogs">
+          Все публичные карточки
+        </Link>
+      </div>
     </Screen>
   );
 }

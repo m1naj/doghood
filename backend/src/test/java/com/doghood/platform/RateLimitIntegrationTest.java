@@ -56,6 +56,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "doghood.rate-limit.verify-ip.window=PT15M",
         "doghood.rate-limit.public-read.limit=2",
         "doghood.rate-limit.public-read.window=PT1M",
+        "doghood.rate-limit.public-dog-card.limit=1",
+        "doghood.rate-limit.public-dog-card.window=PT1M",
+        "doghood.rate-limit.public-dog-search.limit=1",
+        "doghood.rate-limit.public-dog-search.window=PT1M",
         "doghood.rate-limit.community-post-user.limit=2",
         "doghood.rate-limit.community-post-user.window=PT1H",
         "doghood.rate-limit.lost-pet-user.limit=1",
@@ -246,6 +250,30 @@ class RateLimitIntegrationTest {
         assertThat(read("/api/v1/geo/search?q=test", null, geoIp).getResponse().getStatus())
                 .isEqualTo(503);
         expectRateLimited(read("/api/v1/geo/search?q=test", null, geoIp), 2, 60);
+    }
+
+    @Test
+    void publicDogDirectoryAndCardHaveDedicatedAntiScrapingBuckets() throws Exception {
+        String cityId = jdbcTemplate.queryForObject(
+                "SELECT id::text FROM cities ORDER BY featured_order ASC NULLS LAST, name ASC, id ASC LIMIT 1",
+                String.class);
+        String searchIp = "10.74.0.1";
+        assertThat(read("/api/v1/public/dogs?cityId=" + cityId, null, searchIp).getResponse().getStatus())
+                .isEqualTo(200);
+        expectRateLimited(read("/api/v1/public/dogs?cityId=" + cityId, null, searchIp), 1, 60);
+        // A different client identity has its own dedicated search bucket.
+        assertThat(read("/api/v1/public/dogs?cityId=" + cityId, null, "10.74.0.2").getResponse().getStatus())
+                .isEqualTo(200);
+
+        String cardIp = "10.74.0.3";
+        String cardPath = "/api/v1/public/dogs/" + UUID.randomUUID();
+        assertThat(read(cardPath, null, cardIp).getResponse().getStatus()).isEqualTo(404);
+        expectRateLimited(read(cardPath, null, cardIp), 1, 60);
+        assertThat(read(cardPath, null, "10.74.0.4").getResponse().getStatus()).isEqualTo(404);
+
+        // The baseline public-read bucket still applies first; use a fresh IP with a
+        // non-dog public route to show it is unaffected by the dedicated buckets.
+        assertThat(read("/api/v1/cities", null, "10.74.0.5").getResponse().getStatus()).isEqualTo(200);
     }
 
     @Test

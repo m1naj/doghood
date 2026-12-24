@@ -128,6 +128,8 @@ public class AdminReadRepository {
                            SELECT 'Объявление о потеряшке' FROM lost_pet_reports lr WHERE lr.id = r.target_id)
                        WHEN 'COMMUNITY_POST' THEN (
                            SELECT 'Публикация сообщества' FROM community_posts cp WHERE cp.id = r.target_id)
+                       WHEN 'PUBLIC_DOG_CARD' THEN (
+                           SELECT 'Публичная карточка собаки' FROM dogs d WHERE d.id = r.target_id)
                    END AS target_title,
                    CASE r.target_type
                        WHEN 'PLACE_REVIEW' THEN (
@@ -137,6 +139,9 @@ public class AdminReadRepository {
                            FROM lost_pet_reports lr WHERE lr.id = r.target_id)
                        WHEN 'COMMUNITY_POST' THEN (
                            SELECT cp.body FROM community_posts cp WHERE cp.id = r.target_id)
+                       WHEN 'PUBLIC_DOG_CARD' THEN (
+                           SELECT d.name || coalesce(' · ' || d.breed, '')
+                           FROM dogs d WHERE d.id = r.target_id)
                    END AS target_preview,
                    CASE r.target_type
                        WHEN 'PLACE_REVIEW' THEN (
@@ -151,6 +156,10 @@ public class AdminReadRepository {
                            SELECT CASE WHEN au.deleted_at IS NULL THEN au.email ELSE NULL END
                            FROM community_posts cp JOIN app_users au ON au.id = cp.author_id
                            WHERE cp.id = r.target_id)
+                       WHEN 'PUBLIC_DOG_CARD' THEN (
+                           SELECT CASE WHEN au.deleted_at IS NULL THEN au.email ELSE NULL END
+                           FROM dogs d JOIN app_users au ON au.id = d.owner_id
+                           WHERE d.id = r.target_id)
                    END AS target_author_email
             FROM content_reports r
             JOIN app_users reporter ON reporter.id = r.reporter_id

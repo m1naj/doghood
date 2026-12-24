@@ -96,6 +96,7 @@ export const AUDIT_TARGET_LABELS: Record<string, string> = {
   PLACE_REVIEW: "отзыв",
   LOST_PET_REPORT: "объявление о потеряшке",
   COMMUNITY_POST: "публикация сообщества",
+  PUBLIC_DOG_CARD: "публичная карточка собаки",
   USER: "пользователь",
   CONTENT_REPORT: "жалоба",
   QUARANTINE_FILE: "карантин файла",
@@ -134,6 +135,7 @@ export const REPORT_TARGET_LABELS: Record<string, string> = {
   PLACE_REVIEW: "Отзыв",
   LOST_PET_REPORT: "Объявление о потеряшке",
   COMMUNITY_POST: "Публикация сообщества",
+  PUBLIC_DOG_CARD: "Публичная карточка собаки",
 };
 
 export const AUDIT_ACTION_LABELS: Record<string, string> = {

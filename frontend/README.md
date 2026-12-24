@@ -68,8 +68,8 @@ client validation, server errors for `invalid_password`/`confirmation_mismatch`,
 cancel, disabled/loading states, cleared in-memory session and an «Аккаунт
 удалён» screen with a fresh-registration link).
 
-Public read (P0-5): `/map`, `/places/{id}`, `/community`, `/lost-pets` and
-`/dogs/{id}` open without login. Guests choose a city through
+Public read (P0-5): `/map`, `/places/{id}`, `/community`, `/lost-pets`, `/dogs`
+and `/dogs/{id}` open without login. Guests choose a city through
 `PublicCityChooser` (public cities API, reusing `CityPicker`) before loading
 community/lost-pet feeds or a map center; `/map` also works with browser
 geolocation without choosing a city. Guests see published/active/public content
@@ -131,6 +131,17 @@ photo fails scanning/upload; linked-dog reports hide the separate photo field.
 `/moderation` lost-pet cards show the signed report photo when present; `/admin`
 quarantine shows either the dog id or lost-pet report id. Localized errors:
 `report_already_extended`, `report_photo_locked`, `report_photo_not_allowed`.
+Public dog card discovery (P1-5): `/dogs` is the city-scoped opt-in directory
+(guests pick a city via `PublicCityChooser`, signed-in users use their profile
+city; explicit-submit search by name/breed, sex filter, reset, summary
+«Найдено карточек…», loading/error/empty/load-more states and tiles linking to
+`/dogs/{id}`); `ReportForm` on `/dogs/{id}` reports `PUBLIC_DOG_CARD` with
+validation/error/success states and a «Войти, чтобы пожаловаться» link for
+guests. The home screen has a «Публичные карточки» entry, the dog page hints at
+directory visibility and links to the catalog, and `/admin` shows
+«Публичная карточка собаки» in the shared reports queue. Localized errors
+include `invalid_filter` and `rate_limited`; Playwright covers the directory,
+429 retry/load-more, reporting and admin safe preview.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community MVP is a text-only city feed with
@@ -138,9 +149,12 @@ pre-moderation; comments, reactions, groups, media and author display names are
 not implemented. Automatic SLA escalation notifications, post-report takedown
 of published content, audit export, production AV operations/signature
 monitoring, quarantine retention/release policy, human media moderation, PDF
-metadata rewriting, public dog card discovery/anti-scraping, radius-based
-lost-pet alerts (current alerts are city-local), post-publication report photo
-editing and place photos/comments are not implemented. Maps use
+metadata rewriting, ranked/fuzzy public card search, CAPTCHA/WAF anti-scraping
+and automatic card takedown after reports (the city-scoped opt-in directory,
+`PUBLIC_DOG_CARD` reports and dedicated search/card rate limits are implemented
+in P1-5), radius-based lost-pet alerts (current alerts are city-local),
+post-publication report photo editing and place photos/comments are not
+implemented. Maps use
 configurable public OSM tiles and a Nominatim-compatible proxy; the production
 provider choice, SLA-dependent self-hosting/commercial option and Новосибирск
 coverage review remain open. Family access uses owner-managed invitations and

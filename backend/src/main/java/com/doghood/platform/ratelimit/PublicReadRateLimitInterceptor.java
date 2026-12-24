@@ -32,24 +32,44 @@ public class PublicReadRateLimitInterceptor implements HandlerInterceptor {
             return true;
         }
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication != null && authentication.getPrincipal() instanceof AuthenticatedUser user) {
-            rateLimits.enforce(RateLimitRule.PUBLIC_READ, "user", user.userId().toString());
-        } else {
-            rateLimits.enforce(RateLimitRule.PUBLIC_READ, "ip", ClientIpResolver.resolve(request));
+        AuthenticatedUser user = authentication != null
+                && authentication.getPrincipal() instanceof AuthenticatedUser principal
+                ? principal
+                : null;
+        String scope = user != null ? "user" : "ip";
+        String identifier = user != null ? user.userId().toString() : ClientIpResolver.resolve(request);
+        rateLimits.enforce(RateLimitRule.PUBLIC_READ, scope, identifier);
+
+        // P1-5 anti-scraping: opt-in dog cards have stricter dedicated buckets
+        // in addition to the baseline public-read limit.
+        String path = normalizedPath(request);
+        if (path.equals("/api/v1/public/dogs")) {
+            rateLimits.enforce(RateLimitRule.PUBLIC_DOG_SEARCH, scope, identifier);
+        } else if (path.startsWith("/api/v1/public/dogs/")) {
+            String rest = path.substring("/api/v1/public/dogs/".length());
+            if (!rest.isEmpty() && !rest.contains("/")) {
+                rateLimits.enforce(RateLimitRule.PUBLIC_DOG_CARD, scope, identifier);
+            }
         }
         return true;
     }
 
-    static boolean isPublicReadPath(HttpServletRequest request) {
+    private static String normalizedPath(HttpServletRequest request) {
         String path = request.getRequestURI();
         String contextPath = request.getContextPath();
         if (contextPath != null && !contextPath.isEmpty() && path.startsWith(contextPath)) {
             path = path.substring(contextPath.length());
         }
+        return path;
+    }
+
+    static boolean isPublicReadPath(HttpServletRequest request) {
+        String path = normalizedPath(request);
         if (path.equals("/api/v1/cities")
                 || path.equals("/api/v1/geo/search")
                 || path.equals("/api/v1/places/categories")
                 || path.equals("/api/v1/places/nearby")
+                || path.equals("/api/v1/public/dogs")
                 || path.equals("/api/v1/community/posts")
                 || path.equals("/api/v1/lost-pet-reports")) {
             return true;

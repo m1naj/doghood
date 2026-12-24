@@ -1000,3 +1000,53 @@ test("author sees rejection reason, submits one appeal and reports someone else'
   ]);
   await expectNoHorizontalOverflow(page);
 });
+
+test("admin sees a reported public dog card with a safe preview", async ({ page }) => {
+  await mockLogin(page, ADMIN_PROFILE);
+  await mockOverview(page);
+  await page.route(/\/api\/v1\/admin\/reports(\?.*)?$/, async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() !== "GET") {
+      await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+      return;
+    }
+    await json(route, 200, {
+      items: [
+        {
+          id: "report-public-dog-open-1",
+          targetType: "PUBLIC_DOG_CARD",
+          targetId: "dog-public-1",
+          targetTitle: "Публичная карточка собаки",
+          targetPreview: "Бим · Корги",
+          targetAuthorEmail: "dog-owner@example.com",
+          reporterId: "reporter-dog-1",
+          reporterEmail: "reporter-dog@example.com",
+          reason: "PERSONAL_DATA",
+          comment: "На карточке замечены личные данные",
+          status: "OPEN",
+          createdAt: "2026-12-24T12:00:00Z",
+          resolvedAt: null,
+          resolvedByEmail: null,
+          resolutionNote: null,
+        },
+      ],
+      total: 1,
+      limit: 10,
+      offset: 0,
+    });
+  });
+
+  await signIn(page, ADMIN_PROFILE.email);
+  await page.getByRole("link", { name: "Открыть админ-панель" }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page.locator(".moderation-summary")).toHaveText("Жалоб: 1. Показано: 1.");
+
+  const card = page.locator("article.admin-card").filter({ hasText: "Бим · Корги" });
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("Публичная карточка собаки");
+  await expect(card).toContainText("dog-owner@example.com");
+  await expect(card).toContainText("reporter-dog@example.com");
+  await expect(card).toContainText("Персональные данные");
+  await expect(card).toContainText("На карточке замечены личные данные");
+  await expectNoHorizontalOverflow(page);
+});

@@ -75,10 +75,14 @@ limiting/anti-spam with public read access), **P1-1 maps** (OpenStreetMap
 tiles + geocoder proxy/UI), **P1-2 family access** (invitations, roles and
 shared pet permissions), **P1-3 notifications** (per-topic email/Web Push
 preferences, VAPID push subscriptions/outbox and reminder/moderation/lost-pet/
-community notifications) and **P1-4 improved lost-pet reports** (one-time
+community notifications), **P1-4 improved lost-pet reports** (one-time
 +30-day extension, photos for found/no-profile dogs through AV/EXIF stripping and
-quarantine, complaints, closing after found and city-local notifications). Next
-P1 item: public card discovery/anti-scraping. Production email provider/sender
+quarantine, complaints, closing after found and city-local notifications) and
+**P1-5 public dog card discovery, reports and anti-scraping** (city-scoped
+opt-in directory with name/breed and sex search, `PUBLIC_DOG_CARD` complaints in
+the shared admin queue, immediate opt-out/block hiding and dedicated search/card
+rate limits). All five P0 slices and all five planned P1 slices are implemented.
+Production email provider/sender
 domain/DNS
 configuration, production VAPID key/contact setup and operational
 assignment of `ADMIN` accounts, automatic SLA escalation notifications (author
@@ -158,6 +162,11 @@ P0-5 default table below. Anonymous reads of public endpoints are limited per
 socket peer IP (configure trusted forwarded headers at the server/container
 level behind a reverse proxy, never client-supplied `X-Forwarded-For`);
 authenticated public reads are limited per user.
+Public dog card discovery (P1-5) adds dedicated anti-scraping rules
+`DOG_RATE_LIMIT_PUBLIC_DOG_SEARCH_LIMIT/_WINDOW` (default 30/min for
+`GET /api/v1/public/dogs`) and `DOG_RATE_LIMIT_PUBLIC_DOG_CARD_LIMIT/_WINDOW`
+(default 60/min for `GET /api/v1/public/dogs/{id}`), both stacked on
+`public-read` and scoped per anonymous socket IP or authenticated user.
 Maps (P1-1): the backend calls a Nominatim-compatible provider configured by
 `DOG_GEOCODING_BASE_URL` (default `https://nominatim.openstreetmap.org`),
 `DOG_GEOCODING_USER_AGENT` (must identify Doghood with a real contact before
@@ -216,7 +225,8 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | PATCH | `/api/v1/dogs/{id}/visibility` | yes | Owner enables/disables the public card (`{publicProfile}`) |
 | PUT | `/api/v1/dogs/{id}/photo` | yes | Upload/replace profile photo (owner or `FAMILY_ADMIN`; antivirus scan + metadata stripping) |
 | DELETE | `/api/v1/dogs/{id}/photo` | yes | Remove profile photo (owner or `FAMILY_ADMIN`, idempotent) |
-| GET | `/api/v1/public/dogs/{id}` | no | Public read: opt-in dog card for any visitor (including guests), only if enabled; otherwise same 404 |
+| GET | `/api/v1/public/dogs?cityId=&q=&sex=&limit=&offset=` | no | Public read (P1-5): city-scoped directory of opt-in public dog cards (`q` matches name/breed, `sex` `MALE`/`FEMALE`/`UNKNOWN`, `limit` 1..50 default 20, `offset` 0..10000); guests must pass `cityId`, authenticated callers fall back to profile city; private cards and cards of blocked/deleted/un-onboarded owners are excluded; `400 city_required`/`invalid_filter` |
+| GET | `/api/v1/public/dogs/{id}` | no | Public read: opt-in dog card for any visitor (including guests), only while enabled and the owner is active; hidden/blocked/missing return the same `404 dog_not_found` |
 | POST | `/api/v1/dogs/{id}/attachments` | yes | Upload private health attachment (owner or `FAMILY_ADMIN`; antivirus scan + metadata stripping) |
 | GET | `/api/v1/attachments/{id}/download-url` | yes | Fresh 5-minute signed URL for a health attachment accessible to owner or household member |
 | GET | `/api/v1/dogs/{id}/health-events` | yes | List health journal entries (owner or household member, newest first) |
@@ -257,7 +267,7 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | POST | `/api/v1/moderation/community-posts/{id}/reject` | moderator/admin | Reject a pending post with `{reason, comment?}` |
 | POST | `/api/v1/appeals` | yes | Author appeals a rejected publication (`{targetType, targetId, text}`); once per publication within 14 days |
 | GET | `/api/v1/appeals/mine` | yes | Current author's appeals with status and decision note |
-| POST | `/api/v1/reports` | yes | Report a published review, lost-pet report or community post (`{targetType, targetId, reason, comment?}`) |
+| POST | `/api/v1/reports` | yes | Report a published review, lost-pet report, community post or public dog card (`PUBLIC_DOG_CARD`; `{targetType, targetId, reason, comment?}`); hidden/private cards return `404 report_target_not_found` |
 | GET | `/api/v1/admin/overview` | admin | Counters: pending/overdue publications, open reports, submitted appeals, blocked users (deleted tombstones excluded), quarantined files |
 | GET | `/api/v1/admin/publications?type=&state=&limit=&offset=` | admin | All publications with author email, status, rejection reason and SLA fields |
 | GET | `/api/v1/admin/reports?status=&limit=&offset=` | admin | Reports queue with previews/emails (default `OPEN`; `status=ALL`) |
@@ -592,6 +602,8 @@ until the product auth decision is made.
   | `resend-ip` / `resend-email` | 10/h / 3/h | `POST /api/v1/auth/resend-verification` per IP / normalized email (existing generic 202 + 60 s cooldown remain) |
   | `verify-ip` | 60/15 min | `POST /api/v1/auth/verify-email` per IP (invalid tokens count too) |
   | `public-read` | 120/min | public GET allowlist below, per anonymous IP or authenticated user |
+  | `public-dog-search` | 30/min | `GET /api/v1/public/dogs` per anonymous IP or authenticated user, stacked on `public-read` (P1-5 anti-scraping) |
+  | `public-dog-card` | 60/min | `GET /api/v1/public/dogs/{id}` per anonymous IP or authenticated user, stacked on `public-read` (P1-5 anti-scraping) |
   | `community-post-user`, `lost-pet-user`, `place-suggestion-user`, `review-user` | 10/h each | creating the corresponding publication per authenticated user |
   | `report-user` / `appeal-user` | 20/h / 10/h | submitting reports / appeals per authenticated user |
   | `upload-user` | 30/h | dog photo and health attachment uploads per authenticated user (before file validation/scan) |
@@ -600,8 +612,9 @@ until the product auth decision is made.
 - **Public read allowlist (GET only, `permitAll`):** `/api/v1/cities`,
   `/api/v1/places/categories`, `/api/v1/places/nearby`, `/api/v1/places/{id}`,
   `/api/v1/places/{id}/reviews` (published only, no author identity),
-  `/api/v1/public/dogs/{id}` (opt-in; hidden and missing look like the same
-  `404 dog_not_found`), `/api/v1/community/posts` (published only),
+  `/api/v1/public/dogs` (city-scoped opt-in directory; P1-5),
+  `/api/v1/public/dogs/{id}` (opt-in; hidden, blocked-owner and missing look like
+  the same `404 dog_not_found`), `/api/v1/community/posts` (published only),
   `/api/v1/lost-pet-reports` (active, non-expired only) and
   `/api/v1/lost-pet-reports/{id}` (active/closed/expired; pending/rejected 404).
   City feeds require `?cityId=<uuid>` for anonymous visitors (missing →
@@ -616,15 +629,19 @@ until the product auth decision is made.
   limits, one-review-per-place / one-report-per-target / one-appeal-per-post
   constraints, mandatory rejection reasons, reports and blocks. No CAPTCHA,
   device fingerprint or ML spam classifier is implemented; `public-read` is a
-  baseline per-IP anti-scraping limit, not the P1 public dog-card search /
-  anti-scraping design.
-- **Frontend:** `/map`, `/places/{id}`, `/community`, `/lost-pets` and
+  baseline per-IP limit, while P1-5 adds dedicated `public-dog-search` and
+  `public-dog-card` anti-scraping buckets, a city-scoped directory (no
+  nationwide listing) and capped paging. Production edge/WAF/CAPTCHA tuning
+  remains open.
+- **Frontend:** `/map`, `/places/{id}`, `/community`, `/lost-pets`, `/dogs` and
   `/dogs/{id}` open without login. Guests choose a city in `PublicCityChooser`
-  (reusing `CityPicker` over the public cities API) before loading a city feed
-  or map center; publishing/review/report/appeal/close controls are replaced by
-  a login CTA; `/community/new`, `/lost-pets/new`, `/places/suggest` and private
-  areas still ask to sign in. The dog public card shows a generic unavailable
-  state when hidden/missing.
+  (reusing `CityPicker` over the public cities API) before loading a city feed,
+  the public dog directory or map center; publishing/review/report/appeal/close
+  controls are replaced by a login CTA; `/community/new`, `/lost-pets/new`,
+  `/places/suggest` and private areas still ask to sign in. The public dog
+  directory `/dogs` searches and filters opt-in cards, and `/dogs/{id}` shows the
+  same generic unavailable state when hidden/blocked/missing plus a report form
+  for authenticated visitors (login CTA for guests).
 - **Tests/live:** `RateLimitIntegrationTest` (7 tests: register IP/email, login
   email/IP, resend/verify, public-read IP/user buckets, all content rules,
   upload rule; header/body checks and hashed-key checks) and
@@ -995,16 +1012,20 @@ until the product auth decision is made.
 - `publicProfile` is `false` by default. Only the owner can change it via
   `PATCH /dogs/{id}/visibility`.
 - Any visitor (including anonymous guests) can read `GET /api/v1/public/dogs/{id}`
-  only while the flag is enabled. The card exposes `id`, `name`, `breed`,
-  `sex`, `ageMonths` and
-  the profile `photo`; it never exposes notes, exact birth date, owner identity,
-  health records or attachments.
-- A hidden card and a missing dog both return `404 dog_not_found`, so the owner
-  cannot be probed through different responses. The owner-only `/dogs/{id}` CRUD
-  endpoint still returns `404` for everyone else.
+  only while the flag is enabled and the owner account is active. The card
+  exposes `id`, `name`, `breed`, `sex`, `ageMonths` and the profile `photo`; it
+  never exposes notes, exact birth date, owner identity, health records or
+  attachments. P1-5 adds the city-scoped `/api/v1/public/dogs` directory and
+  `PUBLIC_DOG_CARD` reports (see the P1-5 section below).
+- A hidden card, a card of a blocked/deleted owner and a missing dog all return
+  `404 dog_not_found`, so the owner or account status cannot be probed through
+  different responses. The owner-only `/dogs/{id}` CRUD endpoint still returns
+  `404` for everyone else.
 - The frontend public card lives at `/dogs/{id}` and opens without login (the
-  owner profile has a link to it once visibility is enabled); hidden/missing
-  cards show the same generic unavailable state.
+  owner profile has a link to it once visibility is enabled, plus a link to the
+  `/dogs` directory); hidden/missing cards show the same generic unavailable
+  state. Authenticated visitors can report a public card from the card page;
+  guests see a login CTA.
 - Replacing or removing a photo deletes the old object from storage. Deleting a
   dog removes its profile photo and all health attachments from storage.
 
@@ -1282,6 +1303,82 @@ until the product auth decision is made.
   moderation of photos is not a separate queue (automated AV/EXIF checks +
   moderator sees the photo in the report queue).
 
+### Public dog card discovery, reports and anti-scraping (P1-5)
+
+- **Schema:** `V19__public_dog_cards.sql` extends
+  `content_reports_target_type_allowed` with `PUBLIC_DOG_CARD`, adds
+  `owner_profiles_city_idx` for city-scoped discovery and a partial index
+  `dogs_public_profile_owner_idx` for opt-in cards.
+- **Directory and search:** `GET /api/v1/public/dogs` returns
+  `{items,total,limit,offset}` with the same safe card shape as the direct card
+  (`id`, `name`, `breed`, `sex`, `ageMonths`, signed profile `photo`) and never
+  owner ids/emails, notes, birth dates or storage keys. Guests must pass
+  `cityId`; authenticated callers without `cityId` fall back to their completed
+  profile city; malformed/unknown city, invalid sex or bad limits return
+  `400 invalid_filter` without echoing rejected input, and missing city returns
+  `400 city_required`. Only dogs with `publicProfile=true` whose owner is
+  enabled, non-deleted and has completed onboarding in the requested city are
+  listed; there is no nationwide listing. `q` is trimmed, capped at 80 chars and
+  escaped `ILIKE` over name/breed only; `sex` is `MALE`/`FEMALE`/`UNKNOWN`;
+  `limit` defaults to 20 (1..50) and `offset` is 0..10000; ordering is name then
+  id for stable paging. Withdrawing consent (`PATCH /dogs/{id}/visibility`) or
+  blocking/deleting the owner removes the card from directory and direct link
+  immediately; private, blocked-owner and unknown direct-card ids all return the
+  same `404 dog_not_found`.
+- **Reports on public cards:** authenticated users submit
+  `POST /api/v1/reports` with `targetType: "PUBLIC_DOG_CARD"` through
+  `ReportForm` on `/dogs/{id}`. Only a currently public card is reportable
+  (`404 report_target_not_found` for hidden/private/unknown), owners cannot
+  report their own card (`400 report_own_content`), and a second report by the
+  same user returns `409 report_already_exists`. The shared ADMIN queue exposes
+  the target as «Публичная карточка собаки» with preview `name · breed` and the
+  owner/reporter emails for moderation; dog notes stay hidden. Resolution uses
+  the existing resolve/dismiss flow and does not automatically unpublish a card
+  (moderation/takedown policy remains open question #4).
+- **Anti-scraping:** in addition to `public-read`, the public-read interceptor
+  enforces dedicated fixed-window buckets `public-dog-search` (default 30/min on
+  the directory) and `public-dog-card` (default 60/min on direct cards), per
+  anonymous socket IP or authenticated user, with hashed identifiers in the same
+  `rate_limit_buckets`. Exceeding either returns `429 rate_limited` with
+  `Retry-After`/`X-RateLimit-*`. Combined with city scoping, capped paging,
+  immediate opt-out/block hiding and no owner/contact fields, this is the
+  baseline anti-scraping design; CAPTCHA/edge WAF/CDN bot rules and public-read
+  caching remain operational follow-ups.
+- **Frontend:** `/dogs` is the public opt-in directory: guests choose a city via
+  `PublicCityChooser`, authenticated users use their profile city, and the page
+  offers explicit-submit search by name/breed, a sex filter, reset, summary
+  «Найдено карточек…», loading/error/empty/load-more states and cards linking to
+  `/dogs/{id}`. `/dogs/{id}` shows the public card plus «Жалоба на карточку»
+  (`ReportForm` for authenticated users; «Войти, чтобы пожаловаться» for
+  guests). The home screen has a «Публичные карточки» entry, the owner dog page
+  links to the directory and reflects the public-card semantics in its hint,
+  and `/admin` labels `PUBLIC_DOG_CARD` reports in the shared queue.
+- **Tests/live (P1-5):** `PublicDogCardsIntegrationTest` (2 Testcontainers
+  Postgres tests: city-scoped opt-in directory, escaped name/breed search, sex
+  and paging, guest/auth city validation, blocked-owner exclusion, private
+  hiding, immediate opt-out/opt-in and direct-card 404s; report creation,
+  duplicate/own/hidden/unknown guards, ADMIN queue preview/title and
+  resolve/conflict). `RateLimitIntegrationTest` adds
+  `publicDogDirectoryAndCardHaveDedicatedAntiScrapingBuckets`. Full backend
+  `./mvnw -B verify` passed **90 tests**. Playwright `tests/public-dogs.spec.ts`
+  (3 scenarios ×2: guest city/search/sex/reset/detail; 429 retry + load-more;
+  signed-in home entry + report error/success) plus an admin-queue test in
+  `tests/admin.spec.ts`; full suite **102 tests** (mobile + desktop);
+  lint/typecheck/build 0. Live check against real backend + PostgreSQL V19 +
+  Mailpit + MinIO passed **163 assertions**: V19 constraint/indexes, directory
+  across three cities with guest/auth buckets and 429/Retry-After on search and
+  card, blocked/private exclusions, immediate opt-out/opt-in, report
+  lifecycle/admin preview/resolve without notes, hashed-only buckets, clean logs
+  with no emails/tokens/notes/comment/PEPPER, synthetic rows cleaned; backend
+  stopped, port 8080 free.
+- **Limits / not in this slice:** no nationwide or cross-city listing, no
+  full-text/fuzzy search, ranking or geolocation-radius search; no public
+  directory for un-onboarded owners; no CAPTCHA/spam scoring/edge WAF or public
+  read caching; no automatic takedown or owner notification when a card is
+  reported (admins resolve reports manually); no user-level blocking beyond
+  account blocks; public card data remains limited to the opt-in safe fields and
+  is not editable by visitors.
+
 ### Community feed (chosen MVP social scenario)
 
 - **Chosen scenario (#3):** local groups/feed. Slice 8 implements it as one
@@ -1370,7 +1467,10 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   moderation/lost-pet/community notifications (P1-3), and improved lost-pet
   reports: one-time +30-day extension, private AV/EXIF-stripped found/no-profile
   report photos with quarantine + admin target metadata, complaints, closing
-  after found and city-local notifications (P1-4),
+  after found and city-local notifications (P1-4), city-scoped opt-in public dog
+  card directory with name/breed and sex search, `PUBLIC_DOG_CARD` reports in the
+  shared admin queue, immediate opt-out/block hiding and dedicated search/card
+  anti-scraping rate limits (P1-5),
   owner profile with city/locale onboarding and later city change, searchable
   directory of Russian cities (four featured test cities), dog
   profiles CRUD (own dogs plus household-shared read/write rules), optional dog
@@ -1397,7 +1497,10 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   a reject-reason form, upload security hints/errors on dog photo and health
   the private dog photo/health/reminder pages with role-aware controls for
   `OWNER`/`FAMILY_ADMIN`/`MEMBER`, the `/family` page for invitations and
-  household roles, public opt-in dog card at `/dogs/{id}`, profile data export and
+  household roles, public opt-in dog directory at `/dogs` (city chooser,
+  name/breed and sex filters, reset, summary, load-more, error/empty states) and
+  public opt-in dog card at `/dogs/{id}` (safe fields, report form for
+  authenticated users or guest login CTA), profile data export and
   irreversible account deletion (password + `УДАЛИТЬ`, success screen), the
   family page `/family` (invite by email/role, change role, remove member,
   revoke pending invite, shared-with-me list, accept/decline via email link
@@ -1416,12 +1519,13 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   receives the same `404 dog_not_found` as for a missing dog, which prevents
   IDOR and pet-id enumeration; shared-dog insufficient role returns `403
   forbidden`.
-- Not implemented yet (ordered by the agreed priorities): **P1**
-  public card discovery/anti-scraping and radius-based lost-pet alerts (current
-  nearby notifications are city-local); **P2** community comments/reactions/
-  photos/author profiles/reports, place photos/comments. Also not implemented:
-  automatic SLA escalation notifications to moderators, content takedown after a
-  report (publications decisions cover pending items),
+- All five planned P1 slices (maps, family access, notifications, lost-pet
+  improvements, public dog card discovery/anti-scraping) are implemented. Still
+  not implemented: radius-based lost-pet alerts (current nearby notifications
+  are city-local; open question #17); **P2** community comments/reactions/photos/
+  author profiles/user-level blocking, place photos/comments. Also not
+  implemented: automatic SLA escalation notifications to moderators, content
+  takedown after a report (publications decisions cover pending items),
   billing, audit journal export/retention policy, a grace period/legal retention
   policy for deleted accounts, production AV operations/signature monitoring,
   quarantine auto-retention and any release of quarantined bytes, a human
@@ -1434,8 +1538,9 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   unverified in the Москва test city, and are disabled/hidden when
   `DOG_PLACES_DEMO_FIXTURES=false` (the backend default is `false`; local demo
   checks set `DOG_PLACES_DEMO_FIXTURES=true`). User-created suggestions, reviews,
-  lost-pet reports and community posts are fictional only in tests/live checks
-  and are cleaned up there.
+  lost-pet reports, community posts and public dog cards/reports are fictional
+  only in tests/live checks and are cleaned up there (no public cards are
+  seeded).
 - Slice-2 technical assumptions (not final product decisions): email/password
   with BCrypt, opaque 12-hour session stored as SHA-256 hash, only `ru` locale;
   with P0-1, accounts must confirm their email before a session is issued.

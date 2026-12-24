@@ -3,6 +3,7 @@ package com.doghood.reports.service;
 import com.doghood.common.moderation.ReportTargetInfo;
 import com.doghood.community.service.CommunityPostService;
 import com.doghood.lostpets.service.LostPetReportService;
+import com.doghood.pets.service.DogService;
 import com.doghood.moderation.domain.ModerationActionType;
 import com.doghood.moderation.domain.ModerationTargetType;
 import com.doghood.moderation.service.AuditLogService;
@@ -39,6 +40,7 @@ public class ReportService {
     private final ReviewService reviews;
     private final LostPetReportService lostPetReports;
     private final CommunityPostService communityPosts;
+    private final DogService dogs;
     private final AuditLogService audit;
     private final RateLimitService rateLimits;
 
@@ -47,6 +49,7 @@ public class ReportService {
             ReviewService reviews,
             LostPetReportService lostPetReports,
             CommunityPostService communityPosts,
+            DogService dogs,
             AuditLogService audit,
             RateLimitService rateLimits
     ) {
@@ -54,6 +57,7 @@ public class ReportService {
         this.reviews = reviews;
         this.lostPetReports = lostPetReports;
         this.communityPosts = communityPosts;
+        this.dogs = dogs;
         this.audit = audit;
         this.rateLimits = rateLimits;
     }
@@ -138,6 +142,7 @@ public class ReportService {
             case PLACE_REVIEW -> reviews.getReportTarget(targetId);
             case LOST_PET_REPORT -> lostPetReports.getReportTarget(targetId);
             case COMMUNITY_POST -> communityPosts.getReportTarget(targetId);
+            case PUBLIC_DOG_CARD -> dogs.getReportTarget(targetId);
         };
     }
 

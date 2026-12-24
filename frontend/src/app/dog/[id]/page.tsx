@@ -383,8 +383,10 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
           </span>
         </div>
         <p className="form-hint">
-          Другие вошедшие пользователи увидят имя, фото, породу, пол и возраст. Заметки,
-          точная дата рождения, документы и контакты владельца остаются скрыты.
+          Публичная карточка видна всем посетителям по ссылке и может показываться в
+          городском каталоге публичных карточек. Другие увидят имя, фото, породу, пол и
+          возраст. Заметки, точная дата рождения, документы и контакты владельца остаются
+          скрыты.
         </p>
         <div className="form-actions">
           {isOwner ? (
@@ -405,7 +407,11 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
             <Link className="button button--secondary" href={`/dogs/${currentDog.id}`}>
               Открыть публичную карточку
             </Link>
-          ) : null}
+          ) : (
+            <Link className="button button--secondary" href="/dogs">
+              Каталог публичных карточек
+            </Link>
+          )}
         </div>
         {!isOwner ? (
           <p className="form-hint">
