@@ -48,7 +48,7 @@ public class HealthService {
             UUID dogId,
             HealthEventRequest request
     ) {
-        dogs.requireOwnedDog(owner, dogId);
+        dogs.requireWriteAccess(owner, dogId);
 
         HealthEventType type = typeFrom(request.type());
         Integer weightGrams = weightGramsFor(type, request.weightKg());
@@ -79,7 +79,7 @@ public class HealthService {
 
     @Transactional(readOnly = true)
     public List<HealthEventResponse> list(AuthenticatedUser owner, UUID dogId) {
-        dogs.requireOwnedDog(owner, dogId);
+        dogs.requireReadAccess(owner, dogId);
 
         List<HealthEvent> owned = events.findAllByDogIdOrderByEventDateDescCreatedAtDesc(dogId);
         Set<UUID> attachmentIds = owned.stream()
@@ -87,7 +87,7 @@ public class HealthService {
                 .filter(java.util.Objects::nonNull)
                 .collect(Collectors.toSet());
         Map<UUID, AttachmentDetails> attachmentById =
-                attachments.findOwnedHealthAttachments(owner, attachmentIds);
+                attachments.findAccessibleHealthAttachments(owner, dogId, attachmentIds);
 
         return owned.stream()
                 .map(event -> toResponse(
@@ -101,7 +101,7 @@ public class HealthService {
 
     @Transactional
     public void delete(AuthenticatedUser owner, UUID dogId, UUID eventId) {
-        dogs.requireOwnedDog(owner, dogId);
+        dogs.requireWriteAccess(owner, dogId);
 
         HealthEvent event = events.findByIdAndDogId(eventId, dogId)
                 .orElseThrow(HealthEventNotFoundException::new);

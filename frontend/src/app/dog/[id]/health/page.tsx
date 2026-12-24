@@ -215,11 +215,22 @@ export default function DogHealthPage({ params }: { params: Promise<{ id: string
   }
 
   const today = todayDateInput();
+  const accessRole = dog.accessRole ?? "OWNER";
+  const canEdit = accessRole === "OWNER" || accessRole === "FAMILY_ADMIN";
 
   return (
     <Screen title="Здоровье" subtitle={`Приватный журнал питомца ${dog.name}`}>
       <DogTabs dogId={dog.id} active="health" />
 
+      {accessRole !== "OWNER" ? (
+        <p className="family-access-note card" role="note">
+          {canEdit
+            ? "Общий доступ семьи: вы можете добавлять и удалять записи журнала и вложения."
+            : "Общий доступ семьи: режим только чтения. Добавлять и удалять записи может владелец или семейный администратор."}
+        </p>
+      ) : null}
+
+      {canEdit ? (
       <div className="card">
         <h2 className="section-title">Новая запись</h2>
         <form className="journal-form" onSubmit={onCreate} noValidate>
@@ -345,6 +356,7 @@ export default function DogHealthPage({ params }: { params: Promise<{ id: string
           </div>
         </form>
       </div>
+      ) : null}
 
       <section className="journal-section" aria-labelledby="journal-list-title">
         <div className="section-header">
@@ -394,7 +406,7 @@ export default function DogHealthPage({ params }: { params: Promise<{ id: string
                   </a>
                 ) : null}
 
-                {confirmDeleteId === item.id ? (
+                {canEdit && confirmDeleteId === item.id ? (
                   <div className="danger-zone__confirm">
                     <button
                       className="button button--danger"
@@ -413,7 +425,7 @@ export default function DogHealthPage({ params }: { params: Promise<{ id: string
                       Отмена
                     </button>
                   </div>
-                ) : (
+                ) : canEdit ? (
                   <div className="journal-card__actions">
                     <button
                       className="button button--secondary"
@@ -424,7 +436,7 @@ export default function DogHealthPage({ params }: { params: Promise<{ id: string
                       Удалить
                     </button>
                   </div>
-                )}
+                ) : null}
               </article>
             ))}
           </div>

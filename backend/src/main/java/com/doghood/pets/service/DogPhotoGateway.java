@@ -18,12 +18,15 @@ public interface DogPhotoGateway {
     DogPhotoResponse storeProfilePhoto(AuthenticatedUser owner, UUID dogId, MultipartFile file);
 
     /**
-     * Returns a signed read URL for a photo already linked to the owner's dog, or
-     * {@code null} if the attachment no longer exists.
+     * Returns a signed read URL for a photo already linked to a dog the caller can
+     * read (owner or household member), or {@code null} if the attachment no longer exists.
      */
-    DogPhotoResponse findOwnedPhoto(AuthenticatedUser owner, UUID photoAttachmentId);
+    DogPhotoResponse findAccessiblePhoto(AuthenticatedUser caller, UUID photoAttachmentId);
 
-    Map<UUID, DogPhotoResponse> findOwnedPhotos(AuthenticatedUser owner, Collection<UUID> photoAttachmentIds);
+    Map<UUID, DogPhotoResponse> findAccessiblePhotos(
+            AuthenticatedUser caller,
+            Collection<UUID> photoAttachmentIds
+    );
 
     /**
      * Called only after a dog has been confirmed as public. The attachment is

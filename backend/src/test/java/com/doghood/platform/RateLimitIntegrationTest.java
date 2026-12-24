@@ -69,7 +69,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "doghood.rate-limit.appeal-user.limit=1",
         "doghood.rate-limit.appeal-user.window=PT1H",
         "doghood.rate-limit.upload-user.limit=1",
-        "doghood.rate-limit.upload-user.window=PT1H"
+        "doghood.rate-limit.upload-user.window=PT1H",
+        "doghood.rate-limit.household-invite-user.limit=2",
+        "doghood.rate-limit.household-invite-user.window=PT1H"
 })
 @AutoConfigureMockMvc
 @Testcontainers
@@ -370,6 +372,20 @@ class RateLimitIntegrationTest {
                         .header(AUTH, "Bearer " + owner.token()))
                 .andReturn();
         expectRateLimited(second, 1, 3600);
+    }
+
+    @Test
+    void householdInvitesAreRateLimitedPerOwner() throws Exception {
+        VerifiedUser owner = registerVerified(uniqueEmail("invite-owner"));
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            MvcResult result = postJson("/api/v1/household/invitations",
+                    Map.of("email", uniqueEmail("invitee-" + attempt), "role", "MEMBER"),
+                    owner.token(), null);
+            assertThat(result.getResponse().getStatus()).isEqualTo(201);
+        }
+        expectRateLimited(postJson("/api/v1/household/invitations",
+                Map.of("email", uniqueEmail("invitee-3"), "role", "MEMBER"),
+                owner.token(), null), 2, 3600);
     }
 
     // --- helpers ---

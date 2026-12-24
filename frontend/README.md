@@ -92,6 +92,20 @@ autocomplete), renders loading/unavailable/empty/result states, and selecting
 a result sets the `address` anchor, runs the existing nearby search from its
 coordinates and updates markers. Playwright `webServer.env` sets
 `NEXT_PUBLIC_MAP_TILE_URL=""` so tests make no OSM tile requests.
+Family access (P1-2): `/family` (linked from `/profile` for every owner) shows
+members of the caller's household with role badges and owner actions (change
+role between `FAMILY_ADMIN`/`MEMBER`, remove with confirm/cancel), the invite
+form (email + role) and sent invitations with status and revoke, plus
+«Доступ, открытый мне». `/family?invite=<token>` shows a guest login/register
+prompt (login keeps a safe relative `next` path back to the invite link) or,
+when logged in, the invitation preview with accept/decline and success notice.
+Dog list shows role badges for shared dogs; dog/health/reminders pages render
+read-only copy for `MEMBER` and hide owner-only visibility/delete/access
+controls; `FAMILY_ADMIN` can edit profile/photo and health/reminders;
+`MEMBER` can still mark reminders completed. All household/invitation errors
+are localized (`household_conflict`, `invitation_email_mismatch`,
+`invitation_expired`, `invitation_conflict`, `invitation_not_found`,
+`household_member_not_found`).
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community MVP is a text-only city feed with
@@ -104,6 +118,8 @@ metadata rewriting, reports photos for found or
 no-profile dogs, and place photos/comments are not implemented. Maps use
 configurable public OSM tiles and a Nominatim-compatible proxy; the production
 provider choice, SLA-dependent self-hosting/commercial option and Новосибирск
-coverage review remain open. Playwright specs use their own
+coverage review remain open. Family access uses owner-managed invitations and
+roles; member leave/ownership transfer/per-dog sharing, role-change
+notifications and shared-dog export for members remain follow-ups. Playwright specs use their own
 explicit API mocks and do not ship demo accounts or data. Open product questions
 live in `../docs/open-questions.md`.

@@ -123,6 +123,8 @@ export default function DogRemindersPage({ params }: { params: Promise<{ id: str
   }
 
   const cityTimeZone = profile?.city?.timeZone ?? null;
+  const accessRole = dog.accessRole ?? "OWNER";
+  const canEdit = accessRole === "OWNER" || accessRole === "FAMILY_ADMIN";
 
   async function onCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -200,6 +202,15 @@ export default function DogRemindersPage({ params }: { params: Promise<{ id: str
     <Screen title="Напоминания" subtitle={`Расписание ухода за питомцем ${dog.name}`}>
       <DogTabs dogId={dog.id} active="reminders" />
 
+      {accessRole !== "OWNER" ? (
+        <p className="family-access-note card" role="note">
+          {canEdit
+            ? "Общий доступ семьи: вы можете создавать, отмечать и удалять напоминания."
+            : "Общий доступ семьи: вы можете отмечать напоминания выполненными; создавать и удалять их могут владелец или семейный администратор."}
+        </p>
+      ) : null}
+
+      {canEdit ? (
       <div className="card">
         <h2 className="section-title">Новое напоминание</h2>
         <form className="journal-form" onSubmit={onCreate} noValidate>
@@ -290,6 +301,7 @@ export default function DogRemindersPage({ params }: { params: Promise<{ id: str
           напоминания видны на главной и в этом списке.
         </p>
       </div>
+      ) : null}
 
       <section className="journal-section" aria-labelledby="reminders-list-title">
         <div className="section-header">
@@ -368,7 +380,7 @@ export default function DogRemindersPage({ params }: { params: Promise<{ id: str
                   </details>
                 ) : null}
 
-                {confirmDeleteId === item.id ? (
+                {canEdit && confirmDeleteId === item.id ? (
                   <div className="danger-zone__confirm">
                     <button
                       className="button button--danger"
@@ -387,7 +399,7 @@ export default function DogRemindersPage({ params }: { params: Promise<{ id: str
                       Отмена
                     </button>
                   </div>
-                ) : (
+                ) : canEdit ? (
                   <div className="journal-card__actions">
                     <button
                       className="button button--secondary"
@@ -398,7 +410,7 @@ export default function DogRemindersPage({ params }: { params: Promise<{ id: str
                       Удалить
                     </button>
                   </div>
-                )}
+                ) : null}
               </article>
             ))}
           </div>

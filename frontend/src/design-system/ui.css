@@ -2167,6 +2167,94 @@ a {
   }
 }
 
+/* P1-2: family access */
+
+.family-stack,
+.family-section,
+.family-invite,
+.family-list,
+.family-invite-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.family-card {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.family-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.family-card__email {
+  margin: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.family-card__header .form-hint {
+  margin: 0;
+}
+
+.family-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.family-invite-form {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.family-invite-form__grid {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.family-subtitle {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.family-invite__text {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.family-access-note {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--font-size-small);
+  line-height: 1.5;
+}
+
+@media (min-width: 640px) {
+  .family-invite-form__grid {
+    grid-template-columns: minmax(0, 1.4fr) minmax(190px, 1fr);
+    align-items: start;
+  }
+}
+
+@media (max-width: 480px) {
+  .family-card__actions {
+    flex-direction: column;
+  }
+
+  .family-card__actions > * {
+    width: 100%;
+  }
+}
+
+/* P0-3? keep existing below */
+
 /* P1 maps: OpenStreetMap view, address geocoder and result markers */
 
 .geocode,

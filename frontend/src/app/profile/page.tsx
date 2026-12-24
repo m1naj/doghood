@@ -329,6 +329,22 @@ export default function ProfilePage() {
           ) : null}
         </section>
 
+        <section className="card profile-moderation-entry" aria-labelledby="profile-family-title">
+          <div>
+            <h2 className="section-title" id="profile-family-title">
+              Семья и доступ
+            </h2>
+            <p className="form-hint">
+              Пригласите близких к общим собакам: семейный администратор помогает с
+              профилем, медкартой и напоминаниями, участник видит данные и отмечает
+              напоминания.
+            </p>
+          </div>
+          <Link className="button button--secondary" href="/family">
+            Открыть семью и доступ
+          </Link>
+        </section>
+
         {canModerate ? (
           <section className="card profile-moderation-entry" aria-labelledby="profile-moderation-title">
             <div>

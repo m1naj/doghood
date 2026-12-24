@@ -24,7 +24,16 @@ export default function LoginPage() {
 
     try {
       const response = await signIn(email, password);
-      router.push(response.profile.onboardingCompleted ? "/profile" : "/onboarding");
+      const rawNext = new URLSearchParams(window.location.search).get("next") ?? "";
+      const safeNext =
+        rawNext.startsWith("/") && !rawNext.startsWith("//") && !rawNext.startsWith("/\\")
+          ? rawNext
+          : null;
+      if (!response.profile.onboardingCompleted) {
+        router.push("/onboarding");
+      } else {
+        router.push(safeNext ?? "/profile");
+      }
     } catch (cause) {
       setError(errorMessage(cause));
       if (cause instanceof ApiError && cause.code === "email_not_verified") {

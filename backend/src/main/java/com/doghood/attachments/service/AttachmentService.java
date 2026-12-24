@@ -20,6 +20,7 @@ import com.doghood.filesecurity.service.FileMetadataSanitizer;
 import com.doghood.filesecurity.service.QuarantineService;
 import com.doghood.pets.api.dto.DogPhotoResponse;
 import com.doghood.pets.service.DogAccessService;
+import com.doghood.pets.service.DogAccessService.DogAccess;
 import com.doghood.pets.service.DogDeletingEvent;
 import com.doghood.pets.service.DogPhotoGateway;
 import com.doghood.platform.ratelimit.RateLimitRule;
@@ -37,6 +38,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -123,7 +125,7 @@ public class AttachmentService implements DogPhotoGateway {
             MultipartFile file
     ) {
         rateLimits.enforce(RateLimitRule.UPLOAD_USER, "user", owner.userId().toString());
-        dogs.requireOwnedDog(owner, dogId);
+        DogAccess dogAccess = dogs.requireWriteAccess(owner, dogId);
 
         if (file == null || file.isEmpty()) {
             throw new EmptyFileException();
@@ -159,7 +161,7 @@ public class AttachmentService implements DogPhotoGateway {
             if (fileSecurity.quarantineEnabled()) {
                 try {
                     quarantine.quarantine(
-                            owner.userId(),
+                            dogAccess.ownerId(),
                             dogId,
                             bytes,
                             detected.mimeType(),
@@ -186,7 +188,7 @@ public class AttachmentService implements DogPhotoGateway {
         Attachment attachment = new Attachment(
                 UUID.randomUUID(),
                 dogId,
-                owner.userId(),
+                dogAccess.ownerId(),
                 storageKey,
                 detected.mimeType(),
                 sanitizedBytes.length,
@@ -208,35 +210,41 @@ public class AttachmentService implements DogPhotoGateway {
 
     @Transactional(readOnly = true)
     public AttachmentDetails requireOwnedHealthAttachment(
-            AuthenticatedUser owner,
+            AuthenticatedUser caller,
             UUID dogId,
             UUID attachmentId
     ) {
-        return attachments.findByIdAndOwnerIdAndDogId(attachmentId, owner.userId(), dogId)
-                .filter(attachment -> attachment.getPurpose() == AttachmentPurpose.HEALTH_EVENT)
+        dogs.requireWriteAccess(caller, dogId);
+        return attachments.findByIdAndDogIdAndPurpose(
+                        attachmentId, dogId, AttachmentPurpose.HEALTH_EVENT)
                 .map(this::toDetails)
                 .orElseThrow(AttachmentNotFoundException::new);
     }
 
     @Transactional(readOnly = true)
-    public Map<UUID, AttachmentDetails> findOwnedHealthAttachments(
-            AuthenticatedUser owner,
+    public Map<UUID, AttachmentDetails> findAccessibleHealthAttachments(
+            AuthenticatedUser caller,
+            UUID dogId,
             Collection<UUID> attachmentIds
     ) {
+        dogs.requireReadAccess(caller, dogId);
         if (attachmentIds.isEmpty()) {
             return Map.of();
         }
-        return attachments.findAllByIdInAndOwnerIdAndPurpose(
-                        attachmentIds, owner.userId(), AttachmentPurpose.HEALTH_EVENT
+        return attachments.findAllByIdInAndDogIdAndPurpose(
+                        attachmentIds, dogId, AttachmentPurpose.HEALTH_EVENT
                 ).stream()
                 .collect(Collectors.toMap(Attachment::getId, this::toDetails));
     }
 
     @Transactional(readOnly = true)
-    public AttachmentResponse getDownloadUrl(AuthenticatedUser owner, UUID attachmentId) {
-        Attachment attachment = attachments.findByIdAndOwnerId(attachmentId, owner.userId())
+    public AttachmentResponse getDownloadUrl(AuthenticatedUser caller, UUID attachmentId) {
+        Attachment attachment = attachments.findById(attachmentId)
                 .filter(item -> item.getPurpose() == AttachmentPurpose.HEALTH_EVENT)
                 .orElseThrow(AttachmentNotFoundException::new);
+        if (dogs.findAccess(caller.userId(), attachment.getDogId()).isEmpty()) {
+            throw new AttachmentNotFoundException();
+        }
         return toResponse(toDetails(attachment));
     }
 
@@ -254,25 +262,36 @@ public class AttachmentService implements DogPhotoGateway {
 
     @Override
     @Transactional(readOnly = true)
-    public DogPhotoResponse findOwnedPhoto(AuthenticatedUser owner, UUID photoAttachmentId) {
-        return attachments.findByIdAndOwnerId(photoAttachmentId, owner.userId())
-                .filter(attachment -> attachment.getPurpose() == AttachmentPurpose.PROFILE_PHOTO)
-                .map(this::toPhotoResponse)
+    public DogPhotoResponse findAccessiblePhoto(AuthenticatedUser caller, UUID photoAttachmentId) {
+        Attachment attachment = attachments.findById(photoAttachmentId)
+                .filter(item -> item.getPurpose() == AttachmentPurpose.PROFILE_PHOTO)
                 .orElse(null);
+        if (attachment == null || dogs.findAccess(caller.userId(), attachment.getDogId()).isEmpty()) {
+            return null;
+        }
+        return toPhotoResponse(attachment);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Map<UUID, DogPhotoResponse> findOwnedPhotos(
-            AuthenticatedUser owner,
+    public Map<UUID, DogPhotoResponse> findAccessiblePhotos(
+            AuthenticatedUser caller,
             Collection<UUID> photoAttachmentIds
     ) {
         if (photoAttachmentIds.isEmpty()) {
             return Map.of();
         }
-        return attachments.findAllByIdInAndOwnerIdAndPurpose(
-                        photoAttachmentIds, owner.userId(), AttachmentPurpose.PROFILE_PHOTO
-                ).stream()
+        List<Attachment> photos = attachments.findAllByIdInAndPurpose(
+                photoAttachmentIds, AttachmentPurpose.PROFILE_PHOTO);
+        if (photos.isEmpty()) {
+            return Map.of();
+        }
+        Set<UUID> accessibleDogs = dogs.accessibleDogIds(
+                caller.userId(),
+                photos.stream().map(Attachment::getDogId).collect(Collectors.toSet())
+        );
+        return photos.stream()
+                .filter(photo -> accessibleDogs.contains(photo.getDogId()))
                 .collect(Collectors.toMap(Attachment::getId, this::toPhotoResponse));
     }
 

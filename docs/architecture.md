@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P1-1 maps)
+# Architecture (ADR-0001, accepted for slice 0; updated for P1-2 family access)
 
 ## Shape
 
@@ -49,8 +49,9 @@ account deletion with anonymized tombstones and JSON data export with temporary
 attachment links) and P0-5 (PostgreSQL-backed fixed-window rate limiting with
 hashed identifiers and public read access to published/opt-in content) are
 implemented; all five P0 slices are complete, P1-1 maps (Leaflet + configurable
-OSM tile URL + cached/throttled Nominatim-compatible geocoder proxy) is
-implemented, and the remaining P1/P2 items are pending.
+OSM tile URL + cached/throttled Nominatim-compatible geocoder proxy) and P1-2
+family access (email invitations + OWNER/FAMILY_ADMIN/MEMBER permissions on
+shared dogs) are implemented, and the remaining P1/P2 items are pending.
 
 ## Boundaries
 
@@ -95,12 +96,38 @@ Implemented:
   this port in P0-1; multi-topic push+email notifications are P1.
 - `owner-profile` — owner profile, city/locale onboarding and later city change.
   `OwnerProfileResponse` includes `emailVerified` for the owner's own profile.
-- `pets` — owner-only dog CRUD, optional profile photo, opt-in public dog card.
+- `household` — P1-2 family access (owner-managed sharing of a user's dogs).
+  `HouseholdMember`/`HouseholdInvitation` (`V16__household_access.sql`):
+  `household_members` stores invited member roles `FAMILY_ADMIN`/`MEMBER`
+  (owner implicit via `dogs.owner_id`); `household_invitations` stores
+  normalized invitee email, role, single-use SHA-256 token hash, status
+  `PENDING/ACCEPTED/DECLINED/REVOKED/EXPIRED`, TTL and partial unique pending
+  index. `HouseholdService` validates/limits invites, queues invitation email
+  through `EmailOutboxService` (raw token only in email body; configurable
+  `DOG_HOUSEHOLD_INVITE_TTL`/`_URL_BASE`), supports preview/accept/decline,
+  owner revoke/role change/member removal and overview `{members, invitations,
+  sharedWithMe}`; all mutations scoped by owner id. Invites use new
+  `household-invite-user` rate-limit rule. `HouseholdController` exposes
+  `/api/v1/household/**` (authenticated by default). The module depends on
+  `identity` users/tokens and `notifications.email`; it does not depend on
+  `pets` (pets reads `HouseholdMemberRepository` through `DogAccessService`).
+- `pets` — owner/household dog CRUD, optional profile photo, opt-in public dog
+  card. `DogAccessService` is the central server permission port: read access =
+  owner or any household member; write (edit profile/photo/health/reminders) =
+  `OWNER`/`FAMILY_ADMIN`; owner-only = visibility/delete/household management;
+  unknown/foreign dogs 404, known shared dog without role 403 `forbidden`.
+  `DogService` lists own + household-shared dogs and returns `accessRole` in
+  `DogResponse`; `DogPhotoGateway` checks dog access for photo URLs.
 - `attachments` — private S3-compatible storage, upload signature/size checks,
   pre-storage antivirus scan + metadata sanitization (P0-3), signed download
   URLs, cleanup on replace/delete. Only sanitized bytes are persisted; original
   filenames/client MIME types and metadata are never stored or returned.
-  `DogPhotoGateway`/health attachment flows enforce ownership before reading:
+  `AttachmentService` stores `owner_id` as the dog owner (so family-admin uploads
+  belong to the household's dog and survive member account deletion) and checks
+  dog read/write access via `DogAccessService` for uploads, photo URLs and
+  health attachment downloads; foreign users still receive
+  `404 attachment_not_found`.
+  `DogPhotoGateway`/health attachment flows enforce dog access before reading:
   profile photos and health attachments are separated by `AttachmentPurpose`.
 - `filesecurity` — `AntivirusScanner` port with `ClamAvAntivirusScanner` (TCP
   INSTREAM, default `doghood.files.antivirus.mode=clamav`, fail-closed on
@@ -114,8 +141,11 @@ Implemented:
   deleted after commit and on dog deletion. `attachments` adds
   `antivirus_checked_at`/`metadata_stripped`; no download URL exists for
   quarantine. S3 client retries transient transport failures for bucket/put.
-- `health` — private owner health journal entries with optional attachments.
-- `reminders` — city-time-zone reminders, recurrence and completion history.
+- `health` — private household health journal entries with optional attachments
+  (read for all household roles; create/delete for `OWNER`/`FAMILY_ADMIN`).
+- `reminders` — city-time-zone reminders, recurrence and completion history
+  (list for all household roles; create/delete for `OWNER`/`FAMILY_ADMIN`;
+  completion for any role including `MEMBER`).
 - `places` — fixed category taxonomy, place cards, controlled attributes,
   PostGIS nearby search (`V5__places.sql`) and place suggestions
   (`V6__suggestions_reviews_moderation.sql`). Uses `geography(Point,4326)` with a
@@ -220,7 +250,10 @@ Implemented:
   `/lost-pets`, `/dogs/{id}` and `PublicCityChooser` allow guest read-only
   browsing with login CTAs for write actions. `/map` also renders `DogMap`
   (Leaflet, `NEXT_PUBLIC_MAP_TILE_URL`, OSM/ODbL attribution) and explicit
-  address-search UI over the geocoder proxy.
+  address-search UI over the geocoder proxy. `/profile` links to `/family`
+  (owner invites/roles/removal/revoke + shared-with-me + accept/decline link);
+  dog/health/reminders pages render role-specific read-only/write UI, and
+  `/login` supports a safe relative `next` return path for invite links.
 - `lostpets` — `LostPetReport` (`LOST`/`FOUND`, approximate area, optional coarse
   coordinates rounded to two decimals, optional linked own dog, statuses
   `NEEDS_REVIEW`/`ACTIVE`/`CLOSED`/`REJECTED` plus read-time `EXPIRED`;
@@ -288,6 +321,14 @@ Implemented:
   the configured external Nominatim-compatible HTTP provider; it writes no DB
   rows and never logs queries. `places` keeps its own PostGIS search and has no
   dependency on the geocoder; `map` UI combines both only through API responses.
+- `household` owns household memberships/invitations and depends on `identity`
+  (`AppUserRepository`, `TokenService`) and `notifications.email`
+  (`EmailOutboxService`); `pets.DogAccessService` reads
+  `HouseholdMemberRepository` to resolve `OWNER`/`FAMILY_ADMIN`/`MEMBER`, and
+  `health`, `reminders`, `attachments` and `lostpets` go through
+  `DogAccessService` rather than touching household tables. `account` erasure
+  removes household links for deleted users; no other module writes household
+  rows directly.
 - `identity` city rows carry optional `center_lat`/`center_lon`; the Москва test
   city center is a search fallback anchor, not a pilot-city decision. Owners can
   change city later via `PATCH /api/v1/me/city`; existing reminders keep the time
@@ -297,9 +338,8 @@ Implemented:
   purpose cannot be used in the other flow.
 
 Planned, not yet implemented (in agreed priority order): **P1**
-`household` family access and roles,
-push+email notifications with topic preferences (beyond the P0-1 verification
-mail port and P0-2 audit/journal), lost-pet extension/found-dog photos/nearby
+push+email notifications and topic preferences (beyond P0-1 verification mail
+and P1-2 invitation email), lost-pet extension/found-dog photos/nearby
 alerts/reports, public dog card discovery and anti-scraping; **P2** community
 comments/reactions/photos/author profiles/user-level blocking/reports, place
 photos/comments, additional cities. `billing` is later only; a production SMTP
@@ -312,8 +352,10 @@ metadata rewriting, production rate-limit thresholds, CAPTCHA/spam scoring,
 edge/WAF anti-bot rules, trusted forward-header configuration, public read
 caching and the production OSM tile/Nominatim provider choice + Новосибирск
 coverage review remain open. The domain model will not depend on a map vendor.
-Future household sharing must extend the same server-side access checks instead
-of adding client-side visibility rules.
+Household sharing uses the same server-side `DogAccessService` checks across
+pets/health/reminders/attachments and is covered by owner-scoped tests; future
+family refinements (leave/ownership transfer/per-dog sharing/notifications) must
+extend these checks instead of adding client-side visibility rules.
 
 ## Technology decisions
 
@@ -332,6 +374,7 @@ of adding client-side visibility rules.
 | Account lifecycle (P0-4) | Owner-scoped JDBC export/erasure repositories + `AppUser` tombstone with anonymized id + post-commit S3 cleanup | Immediate personal-data erasure within the ACID transaction while foreign keys and anonymized moderation/audit history stay valid without PII |
 | Abuse protection (P0-5) | PostgreSQL `rate_limit_buckets` fixed windows + HMAC-hashed identifiers (`RateLimitService`) + MVC public-read interceptor | Shared across instances, no raw IP/email/user ids, fail-closed, one consistent `429 rate_limited` contract; no new runtime dependency (no Redis yet) |
 | Maps/geocoder (P1-1) | Leaflet 1.9.4 (BSD-2-Clause) + configurable OSM raster tiles; backend `NominatimGeocoder` proxy with 1 req/s throttle, bounded in-memory cache, identifying User-Agent | Interactive map + address search without tying `places` to a vendor, respecting OSM/Nominatim attribution/cache/no-autocomplete policies; provider can be switched via env |
+| Family access (P1-2) | `household_members` + hashed single-use email invitations (`V16`) + central `DogAccessService` read/write/owner roles | Owner-managed sharing without per-dog ACL tables; server-side role checks reused by pets/health/reminders/attachments/lost-pets; no client-only visibility rules |
 | CI | GitHub Actions | Lint/test/build on every PR |
 | City reference data | `hflabs/city` (Wikipedia city list), CC BY-SA 4.0 | Full Russian city directory with coordinates; attribution recorded in README/migration |
 
@@ -414,8 +457,25 @@ of adding client-side visibility rules.
   with retries (failures logged without keys/PII). The tombstone uses
   `deleted+<uuid>@deleted.invalid` and a random unguessable hash; admin
   projections hide tombstoned emails and exclude tombstones from lists,
-  blocked counters and mutations. Audit entries retain only ids/codes/timestamps;
+  blocked counters and mutations. Erasure also removes household memberships
+  where the user is owner or member and invitations owned by/addressed to the
+  user; shared dog files/health rows owned by another household owner remain. Audit entries retain only ids/codes/timestamps;
   the 30-day grace/legal-retention policy remains open.
+- Family access (P1-2): roles are always enforced server-side by
+  `DogAccessService` (read = owner or household member; write =
+  `OWNER`/`FAMILY_ADMIN`; owner-only visibility/delete/household management);
+  foreign dogs are indistinguishable `404 dog_not_found`, known shared dog
+  without permission is `403 forbidden`. Invitations are single-use, SHA-256
+  token hashed, expire after 7 days default, delivered only by email through the
+  outbox, scoped to the invited verified email (mismatch 403); only the owner of
+  the household can invite/revoke/change roles/remove; raw tokens never appear
+  in API/DB/logs. Owners see member emails and members see the owner email of
+  households they joined (intentional household identity); no public endpoint
+  exposes household membership. Invites are rate-limited (10/h per owner).
+  Health attachments/photos remain private to the household (all roles read,
+  `OWNER`/`FAMILY_ADMIN` write); uploaded files belong to the dog owner so
+  member account deletion cannot break shared dog data. Shared-dog export for
+  members and member leave/ownership transfer remain open.
 - `/api/v1/moderation/**` requires `MODERATOR` or `ADMIN`; `/api/v1/admin/**`
   requires `ADMIN` (checked on the server per request; roles are not
   self-assignable, `ADMIN` is SQL-only). Queue responses omit author/submitter

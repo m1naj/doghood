@@ -1,6 +1,7 @@
 package com.doghood.pets.service;
 
 import com.doghood.common.security.AuthenticatedUser;
+import com.doghood.household.domain.HouseholdRole;
 import com.doghood.pets.api.dto.DogPhotoResponse;
 import com.doghood.pets.api.dto.DogProfileRequest;
 import com.doghood.pets.api.dto.DogResponse;
@@ -10,6 +11,7 @@ import com.doghood.pets.api.exception.DogNotFoundException;
 import com.doghood.pets.domain.Dog;
 import com.doghood.pets.domain.DogSex;
 import com.doghood.pets.repo.DogRepository;
+import com.doghood.pets.service.DogAccessService.DogAccess;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +21,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -33,15 +37,18 @@ public class DogService {
     private final DogRepository dogs;
     private final ApplicationEventPublisher events;
     private final DogPhotoGateway photos;
+    private final DogAccessService access;
 
     public DogService(
             DogRepository dogs,
             ApplicationEventPublisher events,
-            DogPhotoGateway photos
+            DogPhotoGateway photos,
+            DogAccessService access
     ) {
         this.dogs = dogs;
         this.events = events;
         this.photos = photos;
+        this.access = access;
     }
 
     @Transactional
@@ -58,31 +65,47 @@ public class DogService {
                 now
         );
 
-        return toResponse(dogs.save(dog), null);
+        return toResponse(dogs.save(dog), null, HouseholdRole.OWNER.name());
     }
 
     @Transactional(readOnly = true)
-    public List<DogResponse> listForOwner(AuthenticatedUser owner) {
-        List<Dog> owned = dogs.findAllByOwnerIdOrderByCreatedAtDescNameAsc(owner.userId());
-        Set<UUID> photoIds = owned.stream()
+    public List<DogResponse> listForOwner(AuthenticatedUser caller) {
+        List<DogAccess> accessible = access.listAccessibleDogs(caller);
+        if (accessible.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> ids = accessible.stream().map(DogAccess::id).toList();
+        Map<UUID, Dog> dogsById = new HashMap<>();
+        for (Dog dog : dogs.findAllById(ids)) {
+            dogsById.put(dog.getId(), dog);
+        }
+        Set<UUID> photoIds = dogsById.values().stream()
                 .map(Dog::getPhotoAttachmentId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        Map<UUID, DogPhotoResponse> photosById = photos.findOwnedPhotos(owner, photoIds);
-        return owned.stream()
-                .map(dog -> toResponse(dog, photoFor(dog, photosById)))
-                .toList();
+        Map<UUID, DogPhotoResponse> photosById = photos.findAccessiblePhotos(caller, photoIds);
+        List<DogResponse> result = new ArrayList<>();
+        for (DogAccess item : accessible) {
+            Dog dog = dogsById.get(item.id());
+            if (dog == null) {
+                continue;
+            }
+            result.add(toResponse(dog, photoFor(dog, photosById), item.role().name()));
+        }
+        return result;
     }
 
     @Transactional(readOnly = true)
-    public DogResponse getForOwner(AuthenticatedUser owner, UUID dogId) {
-        Dog dog = requireOwnedDog(owner, dogId);
-        return toResponse(dog, loadOwnedPhoto(owner, dog));
+    public DogResponse getForOwner(AuthenticatedUser caller, UUID dogId) {
+        DogAccess dogAccess = access.requireReadAccess(caller, dogId);
+        Dog dog = dogs.findById(dogId).orElseThrow(DogNotFoundException::new);
+        return toResponse(dog, loadPhoto(caller, dog), dogAccess.role().name());
     }
 
     @Transactional
-    public DogResponse updateForOwner(AuthenticatedUser owner, UUID dogId, DogProfileRequest request) {
-        Dog dog = requireOwnedDog(owner, dogId);
+    public DogResponse updateForOwner(AuthenticatedUser caller, UUID dogId, DogProfileRequest request) {
+        DogAccess dogAccess = access.requireWriteAccess(caller, dogId);
+        Dog dog = dogs.findById(dogId).orElseThrow(DogNotFoundException::new);
         dog.update(
                 normalizeName(request.name()),
                 normalizeOptional(request.breed()),
@@ -92,39 +115,42 @@ public class DogService {
                 Instant.now()
         );
         dogs.saveAndFlush(dog);
-        return toResponse(dog, loadOwnedPhoto(owner, dog));
+        return toResponse(dog, loadPhoto(caller, dog), dogAccess.role().name());
     }
 
     @Transactional
     public DogResponse updateVisibility(
-            AuthenticatedUser owner,
+            AuthenticatedUser caller,
             UUID dogId,
             DogVisibilityRequest request
     ) {
-        Dog dog = requireOwnedDog(owner, dogId);
+        DogAccess dogAccess = access.requireOwnerAccess(caller, dogId);
+        Dog dog = dogs.findById(dogId).orElseThrow(DogNotFoundException::new);
         dog.setPublicProfile(Boolean.TRUE.equals(request.publicProfile()), Instant.now());
         dogs.saveAndFlush(dog);
-        return toResponse(dog, loadOwnedPhoto(owner, dog));
+        return toResponse(dog, loadPhoto(caller, dog), dogAccess.role().name());
     }
 
     @Transactional
-    public DogResponse uploadPhoto(AuthenticatedUser owner, UUID dogId, MultipartFile file) {
-        Dog dog = requireOwnedDog(owner, dogId);
+    public DogResponse uploadPhoto(AuthenticatedUser caller, UUID dogId, MultipartFile file) {
+        DogAccess dogAccess = access.requireWriteAccess(caller, dogId);
+        Dog dog = dogs.findById(dogId).orElseThrow(DogNotFoundException::new);
         UUID previousPhotoId = dog.getPhotoAttachmentId();
 
-        DogPhotoResponse uploaded = photos.storeProfilePhoto(owner, dogId, file);
+        DogPhotoResponse uploaded = photos.storeProfilePhoto(caller, dogId, file);
         dog.changePhoto(uploaded.id(), Instant.now());
         dogs.saveAndFlush(dog);
 
         if (previousPhotoId != null && !previousPhotoId.equals(uploaded.id())) {
             photos.release(previousPhotoId);
         }
-        return toResponse(dog, uploaded);
+        return toResponse(dog, uploaded, dogAccess.role().name());
     }
 
     @Transactional
-    public void removePhoto(AuthenticatedUser owner, UUID dogId) {
-        Dog dog = requireOwnedDog(owner, dogId);
+    public void removePhoto(AuthenticatedUser caller, UUID dogId) {
+        access.requireWriteAccess(caller, dogId);
+        Dog dog = dogs.findById(dogId).orElseThrow(DogNotFoundException::new);
         UUID previousPhotoId = dog.getPhotoAttachmentId();
         if (previousPhotoId == null) {
             return;
@@ -135,8 +161,8 @@ public class DogService {
     }
 
     /**
-     * Read-only card for another authenticated user. A missing dog and a dog whose
-     * owner has not enabled the public profile are indistinguishable (404).
+     * Read-only card for any visitor. A missing dog and a dog whose owner has not
+     * enabled the public profile are indistinguishable (404).
      */
     @Transactional(readOnly = true)
     public PublicDogResponse getPublicProfile(UUID dogId) {
@@ -156,24 +182,18 @@ public class DogService {
     }
 
     @Transactional
-    public void deleteForOwner(AuthenticatedUser owner, UUID dogId) {
-        Dog dog = requireOwnedDog(owner, dogId);
+    public void deleteForOwner(AuthenticatedUser caller, UUID dogId) {
+        access.requireOwnerAccess(caller, dogId);
+        Dog dog = dogs.findById(dogId).orElseThrow(DogNotFoundException::new);
         events.publishEvent(new DogDeletingEvent(dog.getId()));
         dogs.delete(dog);
     }
 
-    private Dog requireOwnedDog(AuthenticatedUser owner, UUID dogId) {
-        // A missing dog and another owner's dog look identical to callers.
-        // This prevents pet-id enumeration and IDOR.
-        return dogs.findByIdAndOwnerId(dogId, owner.userId())
-                .orElseThrow(DogNotFoundException::new);
-    }
-
-    private DogPhotoResponse loadOwnedPhoto(AuthenticatedUser owner, Dog dog) {
+    private DogPhotoResponse loadPhoto(AuthenticatedUser caller, Dog dog) {
         if (dog.getPhotoAttachmentId() == null) {
             return null;
         }
-        return photos.findOwnedPhoto(owner, dog.getPhotoAttachmentId());
+        return photos.findAccessiblePhoto(caller, dog.getPhotoAttachmentId());
     }
 
     private static DogPhotoResponse photoFor(Dog dog, Map<UUID, DogPhotoResponse> photosById) {
@@ -213,7 +233,7 @@ public class DogService {
         return normalized.isEmpty() ? null : normalized;
     }
 
-    private DogResponse toResponse(Dog dog, DogPhotoResponse photo) {
+    private DogResponse toResponse(Dog dog, DogPhotoResponse photo, String accessRole) {
         return new DogResponse(
                 dog.getId(),
                 dog.getName(),
@@ -224,7 +244,8 @@ public class DogService {
                 dog.isPublicProfile(),
                 photo,
                 dog.getCreatedAt(),
-                dog.getUpdatedAt()
+                dog.getUpdatedAt(),
+                accessRole
         );
     }
 }

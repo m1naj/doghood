@@ -27,8 +27,8 @@ import com.doghood.owner.domain.OwnerProfile;
 import com.doghood.owner.repo.OwnerProfileRepository;
 import com.doghood.pets.api.dto.DogPhotoResponse;
 import com.doghood.pets.service.DogAccessService;
+import com.doghood.pets.service.DogAccessService.DogAccess;
 import com.doghood.pets.service.DogAccessService.DogReportPreview;
-import com.doghood.pets.service.DogAccessService.OwnedDog;
 import com.doghood.pets.service.DogPhotoGateway;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
@@ -101,7 +101,7 @@ public class LostPetReportService {
 
         String petName;
         if (dogId != null) {
-            OwnedDog dog = dogs.requireOwnedDog(author, dogId);
+            DogAccess dog = dogs.requireReadAccess(author, dogId);
             petName = dog.name();
         } else {
             petName = trimToNull(request.petName());

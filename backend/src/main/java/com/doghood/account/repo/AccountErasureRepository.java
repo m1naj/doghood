@@ -50,6 +50,16 @@ public class AccountErasureRepository {
         jdbc.update("DELETE FROM moderation_appeals WHERE appellant_id = ?", userId);
         jdbc.update("DELETE FROM content_reports WHERE reporter_id = ?", userId);
 
+        // Family links: remove the caller's household membership and invites addressed to them.
+        // Attachments belong to the dog's owner, so deleting a member account never removes
+        // files/health data of another family's dog; shared rows keep only anonymized tombstone ids.
+        jdbc.update(
+                "DELETE FROM household_members WHERE owner_id = ? OR member_user_id = ?",
+                userId, userId);
+        jdbc.update(
+                "DELETE FROM household_invitations WHERE owner_id = ? OR invitee_email = lower(?)",
+                userId, email);
+
         // Dogs cascade attachments, health journal, reminders/completions and quarantine rows.
         jdbc.update("DELETE FROM dogs WHERE owner_id = ?", userId);
         jdbc.update("DELETE FROM attachments WHERE owner_id = ?", userId);

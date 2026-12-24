@@ -9,10 +9,11 @@ claims a decision is done when it is not.
 
 Implementation progress: **P0-1 email confirmation**, **P0-2 moderation
 workflow + admin panel**, **P0-3 file security**, **P0-4 account deletion +
-data export**, **P0-5 rate limiting/anti-spam + public read access** and
-**P1-1 maps (OpenStreetMap + geocoder proxy)** are implemented (2026-12-22/24;
-see the corresponding defaults sections below). All five P0 slices and the
-first P1 slice are complete; the other P1/P2 items are still pending. Production
+data export**, **P0-5 rate limiting/anti-spam + public read access**,
+**P1-1 maps (OpenStreetMap + geocoder proxy)** and **P1-2 family access
+(invitations, roles and shared pet permissions)** are implemented (2026-12-22/24;
+see the corresponding defaults sections below). All five P0 slices and the first
+two P1 slices are complete; the other P1/P2 items are still pending. Production
 SMTP provider/sender domain/DNS, operational ADMIN assignment, SLA escalation
 notifications, production antivirus operations/retention, the final
 legal-retention/grace-period policy for deleted accounts, production rate-limit
@@ -51,7 +52,10 @@ operational/product items.
   Nominatim-compatible geocoder proxy; production provider and Novosibirsk
   coverage/POI completeness review remain open).
 - Family access (invitations; roles owner, family admin, member; owner manages
-  access).
+  access) — **done (P1-2)** with documented technical defaults below
+  (email-invite links, `OWNER`/`FAMILY_ADMIN`/`MEMBER` server permissions on
+  shared dogs/health/reminders/files; leave/ownership transfer/per-dog sharing
+  and member shared-dog export remain open follow-ups).
 - Push notifications and email notifications, configurable per topic (reminders,
   lost pets, moderation, community activity).
 - Improved lost-pet reports (30-day expiry + 30-day extension, photos for found
@@ -80,7 +84,7 @@ operational/product items.
 | 7 | **No fabricated places in production**; only real objects. | Demo fixtures are gated by `DOG_PLACES_DEMO_FIXTURES`. The backend application default is now `false` (production-safe); local development opts in with `DOG_PLACES_DEMO_FIXTURES=true`; integration tests that need fixtures set the property explicitly. A verified real-place dataset (Novosibirsk) is still content/ops work. |
 | 8 | Ability to **delete the account and download one's data**. Personal data deleted within 30 days, except what must be retained by law. | **P0-4 implemented:** `GET /api/v1/me/export` downloads own JSON data with temporary signed attachment links; `POST /api/v1/me/delete` requires current password + `УДАЛИТЬ`, erases owned rows and private S3 objects immediately, revokes sessions, frees the email and keeps only an anonymized `deleted+<uuid>@deleted.invalid` tombstone id for referential integrity of audit/moderation history; admin projections hide tombstoned emails. Open: 30-day grace period vs immediate deletion, exact legal retention list, orphan-object reconciliation after failed post-commit S3 deletion. |
 | 9 | S3-compatible cloud storage with private files and backups. | S3 SDK v2, private objects, 5-minute signed URLs; local dev uses MinIO. Production cloud provider, backup and restore policy are not configured yet. |
-| 10 | Family access: invite family members; roles **owner, family admin, member**; owner manages access. | Owner-only access is implemented. Invitations, roles/scopes and family UI are not implemented (P1). |
+| 10 | Family access: invite family members; roles **owner, family admin, member**; owner manages access. | **P1-2 implemented:** owner invites by email (single-use hashed token, 7-day default TTL, email via transactional outbox `/family?invite=` link, 10 invites/hour); only the matching verified email can accept/decline; owner can list members/invitations/shared-with-me, change `FAMILY_ADMIN`↔`MEMBER`, revoke pending invites and remove members (immediate revocation). `OWNER` full control; `FAMILY_ADMIN` edits dog/photo/health/reminders and links shared dog to lost-pet reports, but cannot change public visibility, delete dog or manage access; `MEMBER` reads shared dog/photo/health/reminders and completes reminders. Shared dogs appear in lists with `accessRole`; foreign dogs 404; known shared dog without permission 403. Attachments belong to dog owner; member account deletion removes links without breaking shared data. Open: member leave flow/ownership transfer/per-dog granularity/role-change notifications/shared-dog export for members. |
 | 11 | Photos: up to 10 MB, format checks, antivirus, EXIF location stripping; medical documents private. | **P0-3 implemented:** files are scanned before storage by ClamAV INSTREAM (`DOG_FILES_ANTIVIRUS_MODE=clamav`, fail-closed → `503 file_scan_unavailable`); infected uploads are rejected (`422 file_infected`) and isolated in a private quarantine prefix with admin-only metadata list/purge; JPEG/PNG/WebP are structurally validated and stripped of EXIF/GPS/XMP/comments/unknown ancillary/trailing data before the sanitized bytes are stored; PDFs are kept byte-for-byte but scanned and owner-private; 10 MB limit, magic-byte checks, private signed URLs and cleanup remain. Remaining: production AV engine/host operations, signature updates/monitoring, quarantine auto-retention policy and a human media-moderation queue. |
 | 12 | Notifications: **Push + email**; configurable notifications about reminders, lost pets, moderation and community activity. | Email confirmation mail infrastructure (P0-1) is implemented: SMTP gateway + transactional `email_outbox` + scheduled dispatcher, used only for verification emails so far. No other email/push delivery yet: reminders are stored/shown in app; community/lost-pet/moderation are in-app only; no notification preference UI. Full multi-topic push+email is P1. |
 | 13 | Public dog cards only with the owner's voluntary consent; add public card search, reports and protection from mass scraping. | Opt-in card by link exists (`GET /api/v1/public/dogs/{id}`) and is now readable by any visitor including guests (P0-5, per-IP/user rate limit), exposing only name/photo/breed/sex/age; hidden/missing return the same 404. No directory/search, user reports on cards or dedicated anti-scraping controls yet (P1). |
@@ -143,8 +147,15 @@ before or during the relevant slice:
 - **Notifications (P1):** production push VAPID contact/subject and email
   provider; default per-topic preferences (reminders, lost pets, moderation,
   community) and consent/opt-out wording.
-- **Family access (P1):** invite mechanism, permission granularity and
-  revocation rules.
+- **Family access (P1-2 follow-ups):** technical defaults now implement
+  owner-managed email invitations (7-day single-use hashed token through
+  `email_outbox`) and roles `OWNER`/`FAMILY_ADMIN`/`MEMBER` with the matrix in
+  the P1-2 section below. Open: member-initiated leave, ownership transfer,
+  per-dog/shared subset permissions, role-change/removal notifications, family
+  activity audit, including household memberships/shared dogs in JSON data
+  export, and invitation return flow for brand-new users (currently they
+  register, verify, onboard and reopen the email link; login return `next`
+  redirect is supported for existing accounts).
 - **Lost pets (P1):** whether extension is free/unlimited, found-dog photo
   upload policy, nearby alert radius/frequency.
 - **Public cards and community (P1/P2):** public card search/anti-scraping
@@ -715,6 +726,114 @@ replaces them. They do not override the product decisions above.
   click-on-map pin, route deep-link provider/template, shared geocoder cache,
   map clustering, tile caching proxy/CDN and mobile SDK strategy remain
   follow-ups.
+
+### P1-2 family access defaults
+
+- **Schema (`V16__household_access.sql`):** `household_members` (`id`, `owner_id`,
+  `member_user_id`, `role` in `FAMILY_ADMIN`/`MEMBER`, `created_at`, `updated_at`,
+  unique `(owner_id, member_user_id)`, `owner_id <> member_user_id`, index by
+  member). `household_invitations` (`id`, `owner_id`, normalized lowercase
+  `invitee_email` max 320, role, unique `token_hash` SHA-256, status
+  `PENDING`/`ACCEPTED`/`DECLINED`/`REVOKED`/`EXPIRED`, `created_at`, `expires_at`,
+  `responded_at` with pending↔responded consistency, partial unique pending
+  `(owner_id, invitee_email)`). Owner is implicit (`dogs.owner_id`), not a member
+  row; a user may own a household and belong to several others.
+- **Role matrix:** OWNER = all dog/photo/health/reminder/visibility/delete/
+  lost-pet-link/household actions. FAMILY_ADMIN = read all shared data + edit
+  dog profile, upload/remove photo, create/delete health events/attachments,
+  create/complete/delete reminders; cannot visibility/delete/manage access.
+  MEMBER = read shared dog/photo/health/attachments/reminders + complete
+  reminders; all creates/edits/deletes/access management return `403 forbidden`.
+  Any household role may link a shared dog in its own lost-pet report (the dog
+  profile is not modified). Unknown/foreign dog → `404 dog_not_found`
+  (IDOR protection); known shared dog with insufficient role → `403 {"code":
+  "forbidden"}`.
+- **`DogAccessService`:** central server access port; `DogAccess(id,name,
+  ownerId,role,createdAt)`. `requireReadAccess` (owner or any member),
+  `requireWriteAccess` (OWNER/FAMILY_ADMIN), `requireOwnerAccess` (OWNER),
+  `findAccess`, `accessibleDogIds`, `listAccessibleDogs` (own + shared dogs,
+  newest-first/name). `DogService` uses it for list/get/update/visibility/photo/
+  delete and adds `accessRole` to `DogResponse`; `HealthService` uses write for
+  create/delete and read for list; `ReminderService` uses write for create/delete,
+  read for list dog, accessible list for all, and **read for complete** (MEMBER
+  can complete), hiding foreign reminders as `reminder_not_found`;
+  `LostPetReportService` allows any household role to link a shared dog in its
+  own report (`requireReadAccess`);
+  `AttachmentService` uses write for upload, read for downloads/health list, and
+  dog-access filters for photos.
+- **Attachment ownership:** family-admin uploads store
+  `attachments.owner_id = dog.ownerId` and quarantine owner = dog owner (actor
+  stays in health_events.created_by / reminder_completions.completed_by). Photo
+  and health attachment reads check dog access, so all household roles can read
+  signed URLs while outsiders get `404 attachment_not_found`; removing a dog /
+  owner account deletes all household files.
+- **Invitation API/config:** `GET /api/v1/household`; `POST /api/v1/household/
+  invitations {email, role}` (owner of own household; email trimmed/lowercased
+  and format/320 validated; role must be assignable; self/member/duplicate
+  active pending/max 20 pending/max 20 members → `409 household_conflict`;
+  invalid → `400 validation_error`; new `household-invite-user` rate-limit rule
+  10/PT1H per owner). Random 32-byte token via `TokenService`, only SHA-256 hash
+  stored, TTL `DOG_HOUSEHOLD_INVITE_TTL` default `PT168H` (max 30 days);
+  email subject «Приглашение в семейный доступ Doghood» with inviter email,
+  role label and `<DOG_HOUSEHOLD_INVITE_URL_BASE>?invite=<raw token>` (default
+  `http://localhost:3000/family`) queued through `EmailOutboxService` in the
+  same transaction; raw token never returned/logged. Expired pending invites
+  are marked `EXPIRED` when listing/sending a new invite/inspecting; a new
+  invite is allowed afterwards.
+  `GET /api/v1/household/invitations/{token}` preview (ownerEmail/role/status/
+  expiry), `POST .../accept` (returns shared household, creates member under
+  pessimistic invitation lock), `POST .../decline` (`204`), `DELETE
+  /api/v1/household/invitations/{id}` (owner-only revoke pending, `204`).
+  Errors: `404 invitation_not_found`, `403 invitation_email_mismatch`, `409
+  invitation_expired`, `409 invitation_conflict` (handled/not pending), `404
+  household_member_not_found` for foreign/unknown member management. Overview
+  returns `{members, invitations, sharedWithMe}`; `PATCH
+  /api/v1/household/members/{userId}` changes `FAMILY_ADMIN`↔`MEMBER`, `DELETE`
+  removes member; both scoped by caller owner id so members/admins get 404.
+- **Account lifecycle:** `AccountErasureRepository` deletes household_members
+  where owner or member = deleted user, and household_invitations where owner =
+  user or invitee_email = user email; `email_outbox` cleanup by email already
+  removes queued invites. Member deletion leaves owner's dog/attachments/health
+  rows (actor ids tombstoned); owner deletion deletes dogs and links. Account
+  export currently exports only owned dogs, not shared ones or household
+  metadata (open follow-up).
+- **Frontend:** `/family` Suspense page via `useSearchParams`; overview loads
+  `GET /api/v1/household`; owner invite form (email + role), role toggle button,
+  remove with confirm/cancel, pending invitation revoke, shared-with-me list;
+  `/family?invite=<token>` guest card with login link carrying safe relative
+  `next` (login page reads `window.location.search` next and redirects only
+  `/`-prefixed paths not `//` or `/\`; register link does not yet preserve next)
+  and register link; logged-in preview accept/decline with router.replace to
+  `/family` and success notice; Russian messages for all household/invitation
+  errors. `/profile` shows «Семья и доступ» link for every owner. Dog list shows
+  role badges; dog detail shows family access note, hides discovery/photo/delete
+  controls appropriately, hides profile form for MEMBER with read-only note;
+  health hides create/delete and shows read-only note for MEMBER; reminders hide
+  create/delete for MEMBER but keep completion button and all roles note.
+- **Tests/live:** `HouseholdIntegrationTest` (4 Testcontainers Postgres+MinIO
+  tests: invite email/outbox/token/accept + MEMBER read-only matrix + reminder
+  completion + outsider isolation; FAMILY_ADMIN profile/photo/health/reminders +
+  visibility/delete/access 403s + demote/promote + attachment read scoping;
+  decline/revoke/expire/re-invite/remove owner-controlled flows; member/owner
+  account deletion cleanup and shared-dog integrity). `RateLimitIntegrationTest`
+  adds `household-invite-user` limiter test (limit 2 in test). Full backend
+  `./mvnw -B verify` passed **74 tests**. Playwright `tests/family.spec.ts`
+  (2 scenarios ×2: owner invites/changes role/removes/revokes; guest email link
+  → login safe next → accept → shared dog read-only profile/health UI) and full
+  suite **86 tests**; lint/typecheck/build 0. Live check with real backend +
+  PostgreSQL V16 + MinIO + ClamAV passed **118 assertions** (invitation
+  email/outbox link, SHA-256-only storage, TTL, validation/conflicts, correct
+  invitee preview/accept/decline, overviews/roles, MEMBER read+complete vs 403
+  writes, FAMILY_ADMIN edit/photo/health/reminders/attachment reads vs owner-only
+  403s, demote/remove revocation, member account deletion preserving shared
+  dog/photo/health rows, owner deletion removing dogs/files/links/tokens, clean
+  backend logs; backend stopped, port 8080 free, rate buckets/rows cleaned).
+- **Open:** member leave flow, ownership transfer, per-dog or partial sharing,
+  role-change/removal notifications, family activity audit, household data +
+  shared dogs in member export, next-redirect preservation through
+  register/verify/onboarding for brand-new invitees, invite acceptance
+  auto-login after email verification, and whether multiple households should
+  get a switcher/labels in the UI.
 
 Per `Doghood_OpenCode_Master_Prompt_2026.md`: if requirements conflict, stop and
 ask; unresolved product details are recorded here as `OPEN QUESTION`.

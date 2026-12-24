@@ -13,6 +13,7 @@ public record DogResponse(
         boolean publicProfile,
         DogPhotoResponse photo,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        String accessRole
 ) {
 }

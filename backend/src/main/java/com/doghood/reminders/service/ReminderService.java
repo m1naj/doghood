@@ -3,8 +3,9 @@ package com.doghood.reminders.service;
 import com.doghood.common.security.AuthenticatedUser;
 import com.doghood.owner.domain.OwnerProfile;
 import com.doghood.owner.repo.OwnerProfileRepository;
+import com.doghood.pets.api.exception.DogNotFoundException;
 import com.doghood.pets.service.DogAccessService;
-import com.doghood.pets.service.DogAccessService.OwnedDog;
+import com.doghood.pets.service.DogAccessService.DogAccess;
 import com.doghood.reminders.api.dto.ReminderCompletionResponse;
 import com.doghood.reminders.api.dto.ReminderRequest;
 import com.doghood.reminders.api.dto.ReminderResponse;
@@ -54,7 +55,7 @@ public class ReminderService {
 
     @Transactional
     public ReminderResponse create(AuthenticatedUser owner, ReminderRequest request) {
-        OwnedDog dog = dogs.requireOwnedDog(owner, request.dogId());
+        DogAccess dog = dogs.requireWriteAccess(owner, request.dogId());
         String timeZone = ownerTimeZone(owner);
         ZoneId zone = ZoneId.of(timeZone);
 
@@ -83,15 +84,15 @@ public class ReminderService {
         List<Reminder> owned;
 
         if (dogId != null) {
-            OwnedDog dog = dogs.requireOwnedDog(owner, dogId);
+            DogAccess dog = dogs.requireReadAccess(owner, dogId);
             dogNames.put(dog.id(), dog.name());
             owned = reminders.findForDog(dogId);
         } else {
-            List<OwnedDog> ownedDogs = dogs.listOwnedDogs(owner);
+            List<DogAccess> ownedDogs = dogs.listAccessibleDogs(owner);
             if (ownedDogs.isEmpty()) {
                 return List.of();
             }
-            for (OwnedDog dog : ownedDogs) {
+            for (DogAccess dog : ownedDogs) {
                 dogNames.put(dog.id(), dog.name());
             }
             owned = reminders.findForDogs(dogNames.keySet());
@@ -121,8 +122,14 @@ public class ReminderService {
 
     @Transactional
     public ReminderResponse complete(AuthenticatedUser owner, UUID reminderId) {
-        Reminder reminder = reminders.findOwnedById(reminderId, owner.userId())
+        Reminder reminder = reminders.findById(reminderId)
                 .orElseThrow(ReminderNotFoundException::new);
+        try {
+            // Any household role (including MEMBER) may mark a family reminder done.
+            dogs.requireReadAccess(owner, reminder.getDogId());
+        } catch (DogNotFoundException exception) {
+            throw new ReminderNotFoundException();
+        }
         if (reminder.getStatus() != ReminderStatus.ACTIVE) {
             throw new ReminderNotActiveException();
         }
@@ -151,7 +158,7 @@ public class ReminderService {
         }
         reminders.saveAndFlush(reminder);
 
-        OwnedDog dog = dogs.requireOwnedDog(owner, reminder.getDogId());
+        DogAccess dog = dogs.requireReadAccess(owner, reminder.getDogId());
         List<ReminderCompletion> history =
                 completions.findAllByReminderIdOrderByCompletedAtDesc(reminder.getId());
         return toResponse(reminder, dog.name(), history);
@@ -159,8 +166,13 @@ public class ReminderService {
 
     @Transactional
     public void delete(AuthenticatedUser owner, UUID reminderId) {
-        Reminder reminder = reminders.findOwnedById(reminderId, owner.userId())
+        Reminder reminder = reminders.findById(reminderId)
                 .orElseThrow(ReminderNotFoundException::new);
+        try {
+            dogs.requireWriteAccess(owner, reminder.getDogId());
+        } catch (DogNotFoundException exception) {
+            throw new ReminderNotFoundException();
+        }
         reminders.delete(reminder);
     }
 

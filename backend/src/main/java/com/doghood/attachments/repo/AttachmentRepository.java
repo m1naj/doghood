@@ -25,5 +25,16 @@ public interface AttachmentRepository extends JpaRepository<Attachment, UUID> {
             AttachmentPurpose purpose
     );
 
+    List<Attachment> findAllByIdInAndPurpose(
+            Collection<UUID> ids,
+            AttachmentPurpose purpose
+    );
+
+    List<Attachment> findAllByIdInAndDogIdAndPurpose(
+            Collection<UUID> ids,
+            UUID dogId,
+            AttachmentPurpose purpose
+    );
+
     List<Attachment> findAllByDogId(UUID dogId);
 }

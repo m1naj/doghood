@@ -32,6 +32,12 @@ function formFromDog(dog: DogProfile): DogFormState {
   };
 }
 
+function accessRoleLabel(role: DogProfile["accessRole"]): string {
+  if (role === "FAMILY_ADMIN") return "Семейный администратор";
+  if (role === "MEMBER") return "Участник";
+  return "Владелец";
+}
+
 export default function DogDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
@@ -140,6 +146,9 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
   }
 
   const currentDog = dog;
+  const accessRole = currentDog.accessRole ?? "OWNER";
+  const isOwner = accessRole === "OWNER";
+  const canEdit = isOwner || accessRole === "FAMILY_ADMIN";
 
   async function onSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -254,6 +263,15 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
     <Screen title={currentDog.name} subtitle="Основные данные и приватные заметки">
       <DogTabs dogId={currentDog.id} active="profile" />
 
+      {!isOwner ? (
+        <p className="family-access-note card" role="note">
+          <strong>Общий доступ семьи: {accessRoleLabel(accessRole)}.</strong>{" "}
+          {canEdit
+            ? "Вы можете вести профиль, фото, медкарту и напоминания; публичную карточку и удаление собаки контролирует владелец."
+            : "Режим только чтения: можно смотреть профиль, медкарту и напоминания и отмечать напоминания выполненными."}
+        </p>
+      ) : null}
+
       <div className="dog-summary card">
         <div className="dog-summary__photo-row">
           <DogPhoto photo={currentDog.photo} name={currentDog.name} size="md" />
@@ -276,35 +294,42 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
               (EXIF и GPS) удаляются перед сохранением. Файл хранится приватно; другие
               пользователи видят его только на открытой публичной карточке.
             </p>
-            <form className="photo-form" onSubmit={onUploadPhoto} noValidate>
-              <div className="form-field">
-                <label htmlFor="dog-photo">Выбрать фото</label>
-                <input
-                  ref={photoInputRef}
-                  id="dog-photo"
-                  name="photo"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={(event) => {
-                    setPhotoFile(event.target.files?.[0] ?? null);
-                    setPhotoError(null);
-                    setPhotoNotice(null);
-                  }}
-                  disabled={photoPending}
-                />
-              </div>
-              <div className="form-actions">
-                <button
-                  className="button button--secondary"
-                  type="submit"
-                  disabled={photoPending || !photoFile}
-                >
-                  {photoPending ? "Загружаем…" : currentDog.photo ? "Заменить фото" : "Загрузить фото"}
-                </button>
-              </div>
-            </form>
+            {canEdit ? (
+              <form className="photo-form" onSubmit={onUploadPhoto} noValidate>
+                <div className="form-field">
+                  <label htmlFor="dog-photo">Выбрать фото</label>
+                  <input
+                    ref={photoInputRef}
+                    id="dog-photo"
+                    name="photo"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(event) => {
+                      setPhotoFile(event.target.files?.[0] ?? null);
+                      setPhotoError(null);
+                      setPhotoNotice(null);
+                    }}
+                    disabled={photoPending}
+                  />
+                </div>
+                <div className="form-actions">
+                  <button
+                    className="button button--secondary"
+                    type="submit"
+                    disabled={photoPending || !photoFile}
+                  >
+                    {photoPending ? "Загружаем…" : currentDog.photo ? "Заменить фото" : "Загрузить фото"}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <p className="form-hint">
+                Только просмотр: загружать и удалять фото может владелец или семейный
+                администратор.
+              </p>
+            )}
 
-            {currentDog.photo ? (
+            {canEdit && currentDog.photo ? (
               confirmingPhotoRemove ? (
                 <div className="danger-zone__confirm">
                   <button
@@ -362,24 +387,31 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
           точная дата рождения, документы и контакты владельца остаются скрыты.
         </p>
         <div className="form-actions">
-          <button
-            className="button button--secondary"
-            type="button"
-            onClick={onToggleVisibility}
-            disabled={visibilityPending}
-          >
-            {visibilityPending
-              ? "Сохраняем…"
-              : currentDog.publicProfile
-                ? "Скрыть от других"
-                : "Показывать другим"}
-          </button>
+          {isOwner ? (
+            <button
+              className="button button--secondary"
+              type="button"
+              onClick={onToggleVisibility}
+              disabled={visibilityPending}
+            >
+              {visibilityPending
+                ? "Сохраняем…"
+                : currentDog.publicProfile
+                  ? "Скрыть от других"
+                  : "Показывать другим"}
+            </button>
+          ) : null}
           {currentDog.publicProfile ? (
             <Link className="button button--secondary" href={`/dogs/${currentDog.id}`}>
               Открыть публичную карточку
             </Link>
           ) : null}
         </div>
+        {!isOwner ? (
+          <p className="form-hint">
+            Публичную карточку и удаление собаки настраивает только владелец.
+          </p>
+        ) : null}
         {visibilityError ? (
           <p className="form-error" role="alert">
             {visibilityError}
@@ -392,6 +424,7 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
         ) : null}
       </div>
 
+      {canEdit ? (
       <div className="dog-form card">
         <h2 className="section-title">Основные данные</h2>
         <form onSubmit={onSave} noValidate>
@@ -490,7 +523,21 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
           </div>
         </form>
       </div>
+      ) : (
+        <div className="dog-form card">
+          <h2 className="section-title">Основные данные</h2>
+          <p className="form-hint">
+            Только просмотр: изменять профиль собаки могут владелец и семейный администратор.
+          </p>
+          <div className="form-actions">
+            <Link className="button button--secondary" href="/dog">
+              К списку
+            </Link>
+          </div>
+        </div>
+      )}
 
+      {isOwner ? (
       <div className="danger-zone card">
         <h2 className="danger-zone__title">Удаление профиля</h2>
         <p className="danger-zone__description">
@@ -526,6 +573,7 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
           </button>
         )}
       </div>
+      ) : null}
     </Screen>
   );
 }

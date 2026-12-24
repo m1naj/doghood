@@ -109,6 +109,11 @@ export default function DogPage() {
               <div className="dog-card__body">
                 <h2 className="dog-card__title">{dog.name}</h2>
                 <p className="dog-card__meta">{dogSummary(dog)}</p>
+                {dog.accessRole === "FAMILY_ADMIN" ? (
+                  <span className="badge">Семейный администратор</span>
+                ) : dog.accessRole === "MEMBER" ? (
+                  <span className="badge badge--muted">Участник семьи</span>
+                ) : null}
               </div>
             </div>
             <Link className="button button--secondary dog-card__action" href={`/dog/${dog.id}`}>

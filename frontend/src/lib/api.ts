@@ -1,5 +1,51 @@
 export type UserRole = "USER" | "MODERATOR" | "ADMIN";
 
+export type HouseholdRole = "OWNER" | "FAMILY_ADMIN" | "MEMBER";
+export type HouseholdAssignableRole = "FAMILY_ADMIN" | "MEMBER";
+export type HouseholdInvitationStatus =
+  | "PENDING"
+  | "ACCEPTED"
+  | "DECLINED"
+  | "REVOKED"
+  | "EXPIRED";
+
+export type HouseholdMember = {
+  userId: string;
+  email: string;
+  role: HouseholdAssignableRole;
+  joinedAt: string;
+};
+
+export type HouseholdInvitation = {
+  id: string;
+  email: string;
+  role: HouseholdAssignableRole;
+  status: HouseholdInvitationStatus;
+  createdAt: string;
+  expiresAt: string;
+  respondedAt: string | null;
+};
+
+export type SharedHousehold = {
+  ownerId: string;
+  ownerEmail: string;
+  role: HouseholdAssignableRole;
+  joinedAt: string;
+};
+
+export type HouseholdOverview = {
+  members: HouseholdMember[];
+  invitations: HouseholdInvitation[];
+  sharedWithMe: SharedHousehold[];
+};
+
+export type HouseholdInvitationPreview = {
+  ownerEmail: string;
+  role: HouseholdAssignableRole;
+  status: HouseholdInvitationStatus;
+  expiresAt: string;
+};
+
 export type City = {
   id: string;
   name: string;
@@ -69,6 +115,7 @@ export type DogProfile = {
   photo: Attachment | null;
   createdAt: string;
   updatedAt: string;
+  accessRole: HouseholdRole;
 };
 
 export type DogProfileInput = {
@@ -706,6 +753,14 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   quarantine_file_not_found: "Файл в карантине не найден.",
   quarantine_conflict: "Файл уже удалён из карантина.",
   method_not_allowed: "Действие не поддерживается.",
+  invitation_conflict: "Приглашение уже обработано или отозвано.",
+  invitation_not_found: "Приглашение не найдено или ссылка недействительна.",
+  invitation_email_mismatch:
+    "Приглашение выдано на другой email. Войдите под приглашённым email.",
+  invitation_expired:
+    "Срок действия приглашения истёк. Попросите владельца отправить новое.",
+  household_conflict: "Приглашение уже отправлено или пользователь уже в семье.",
+  household_member_not_found: "Участник семьи не найден.",
   lost_pet_report_not_found: "Объявление не найдено",
   report_not_active: "Объявление уже закрыто или срок действия истёк",
   post_not_found: "Публикация не найдена",
@@ -842,6 +897,76 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ password, confirmation }),
       },
+      token,
+    );
+  },
+
+  getHousehold(token: string) {
+    return request<HouseholdOverview>("/api/v1/household", { method: "GET" }, token);
+  },
+
+  inviteHouseholdMember(token: string, email: string, role: HouseholdAssignableRole) {
+    return request<HouseholdInvitation>(
+      "/api/v1/household/invitations",
+      {
+        method: "POST",
+        body: JSON.stringify({ email, role }),
+      },
+      token,
+    );
+  },
+
+  revokeHouseholdInvitation(token: string, invitationId: string) {
+    return request<void>(
+      `/api/v1/household/invitations/${invitationId}`,
+      { method: "DELETE" },
+      token,
+    );
+  },
+
+  getHouseholdInvitationPreview(token: string, inviteToken: string) {
+    return request<HouseholdInvitationPreview>(
+      `/api/v1/household/invitations/${encodeURIComponent(inviteToken)}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  acceptHouseholdInvitation(token: string, inviteToken: string) {
+    return request<SharedHousehold>(
+      `/api/v1/household/invitations/${encodeURIComponent(inviteToken)}/accept`,
+      { method: "POST" },
+      token,
+    );
+  },
+
+  declineHouseholdInvitation(token: string, inviteToken: string) {
+    return request<void>(
+      `/api/v1/household/invitations/${encodeURIComponent(inviteToken)}/decline`,
+      { method: "POST" },
+      token,
+    );
+  },
+
+  changeHouseholdMemberRole(
+    token: string,
+    memberUserId: string,
+    role: HouseholdAssignableRole,
+  ) {
+    return request<HouseholdMember>(
+      `/api/v1/household/members/${memberUserId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ role }),
+      },
+      token,
+    );
+  },
+
+  removeHouseholdMember(token: string, memberUserId: string) {
+    return request<void>(
+      `/api/v1/household/members/${memberUserId}`,
+      { method: "DELETE" },
       token,
     );
   },
