@@ -36,7 +36,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "doghood.rate-limit.enabled=false",
         "doghood.files.antivirus.mode=disabled",
         "doghood.geocoding.enabled=false",
-        "doghood.phone.code-pepper=test-phone-pepper"
+        "doghood.phone.code-pepper=test-phone-pepper",
+        "doghood.phone.test-email-delivery-enabled=true"
 })
 @AutoConfigureMockMvc
 @Testcontainers

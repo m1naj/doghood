@@ -2,12 +2,18 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { CityPicker } from "@/components/CityPicker";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
-import { api, errorMessage, type City } from "@/lib/api";
+import {
+  api,
+  errorMessage,
+  type City,
+  type TelegramPhoneStartResponse,
+} from "@/lib/api";
 import { useAuth } from "@/lib/auth-store";
+import { formatDateTime } from "@/lib/moderation-format";
 
 const DELETE_CONFIRMATION = "УДАЛИТЬ";
 
@@ -30,14 +36,49 @@ export default function ProfilePage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleted, setDeleted] = useState(false);
 
-  const [phoneInput, setPhoneInput] = useState(profile?.phone ?? "");
-  const [phoneSent, setPhoneSent] = useState(false);
-  const [phoneSentTo, setPhoneSentTo] = useState<string | null>(null);
-  const [phoneCode, setPhoneCode] = useState("");
-  const [phonePending, setPhonePending] = useState(false);
-  const [phoneVerifyPending, setPhoneVerifyPending] = useState(false);
-  const [phoneError, setPhoneError] = useState<string | null>(null);
-  const [phoneNotice, setPhoneNotice] = useState<string | null>(null);
+  const [telegramLink, setTelegramLink] = useState<TelegramPhoneStartResponse | null>(null);
+  const [telegramPending, setTelegramPending] = useState(false);
+  const [telegramError, setTelegramError] = useState<string | null>(null);
+  const [telegramNotice, setTelegramNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!token || !telegramLink) return;
+    let cancelled = false;
+    const poll = () => {
+      api
+        .getTelegramPhoneStatus(token)
+        .then(async (result) => {
+          if (cancelled) return;
+          if (result.status === "PENDING" || result.status === "NONE") return;
+          if (result.status === "VERIFIED") {
+            setTelegramError(null);
+            setTelegramNotice(
+              result.trustedPublisher
+                ? "Телефон подтверждён через Telegram. Вы стали доверенным автором — ваши публикации теперь выходят без модерации."
+                : "Телефон подтверждён через Telegram.",
+            );
+            setTelegramLink(null);
+            await refreshProfile();
+          } else if (result.status === "FAILED") {
+            setTelegramLink(null);
+            setTelegramError(
+              result.errorCode === "phone_already_used"
+                ? "Этот номер уже подтверждён другим аккаунтом Doghood. Войдите в тот аккаунт или используйте другой номер."
+                : "Не удалось подтвердить номер через Telegram. Попробуйте ещё раз.",
+            );
+          } else if (result.status === "EXPIRED") {
+            setTelegramLink(null);
+            setTelegramError("Ссылка для подтверждения истекла. Запросите новую.");
+          }
+        })
+        .catch(() => undefined);
+    };
+    const timer = window.setInterval(poll, 1500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [token, telegramLink, refreshProfile]);
 
   if (deleted) {
     return (
@@ -140,54 +181,18 @@ export default function ProfilePage() {
     }
   }
 
-  async function onRequestPhoneCode() {
+  async function onStartTelegram() {
     if (!authToken) return;
-    if (!phoneInput.trim()) {
-      setPhoneError("Укажите номер телефона.");
-      return;
-    }
-    setPhonePending(true);
-    setPhoneError(null);
-    setPhoneNotice(null);
+    setTelegramPending(true);
+    setTelegramError(null);
+    setTelegramNotice(null);
     try {
-      const response = await api.requestPhoneCode(authToken, phoneInput.trim());
-      setPhoneInput(response.phone);
-      setPhoneSentTo(response.phone);
-      setPhoneSent(true);
-      setPhoneCode("");
-      setPhoneNotice("Код подтверждения отправлен на вашу почту (тестовый режим).");
+      const link = await api.startTelegramPhone(authToken);
+      setTelegramLink(link);
     } catch (cause) {
-      setPhoneError(errorMessage(cause));
+      setTelegramError(errorMessage(cause));
     } finally {
-      setPhonePending(false);
-    }
-  }
-
-  async function onVerifyPhoneCode(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!authToken) return;
-    const code = phoneCode.trim();
-    if (!/^[0-9]{6}$/.test(code)) {
-      setPhoneError("Введите 6-значный код из письма.");
-      return;
-    }
-    setPhoneVerifyPending(true);
-    setPhoneError(null);
-    setPhoneNotice(null);
-    try {
-      const result = await api.verifyPhoneCode(authToken, phoneInput.trim(), code);
-      await refreshProfile();
-      setPhoneSent(false);
-      setPhoneCode("");
-      setPhoneNotice(
-        result.trustedPublisher
-          ? "Телефон подтверждён. Вы стали доверенным автором — ваши публикации теперь выходят без модерации."
-          : "Телефон подтверждён.",
-      );
-    } catch (cause) {
-      setPhoneError(errorMessage(cause));
-    } finally {
-      setPhoneVerifyPending(false);
+      setTelegramPending(false);
     }
   }
 
@@ -385,85 +390,62 @@ export default function ProfilePage() {
             <p className="success-note" role="status">
               Телефон подтверждён: {profile.phone}
             </p>
-          ) : !phoneSent ? (
-            <div className="profile-phone__request">
-              <div className="form-field">
-                <label htmlFor="profile-phone-input">Номер телефона</label>
-                <input
-                  id="profile-phone-input"
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  value={phoneInput}
-                  maxLength={32}
-                  placeholder="+7 999 123-45-67"
-                  disabled={phonePending}
-                  onChange={(event) => {
-                    setPhoneInput(event.target.value);
-                    setPhoneError(null);
-                  }}
-                />
-                <p className="form-hint">
-                  Пока SMS-шлюз не подключён, код приходит на вашу почту (тестовый режим).
-                </p>
-              </div>
-              <button
-                type="button"
-                className="button button--secondary"
-                onClick={() => void onRequestPhoneCode()}
-                disabled={phonePending || !phoneInput.trim()}
-              >
-                {phonePending ? "Отправляем…" : "Получить код"}
-              </button>
-            </div>
           ) : (
-            <form className="profile-phone__verify" onSubmit={onVerifyPhoneCode} noValidate>
+            <div className="profile-phone__verify">
               <p className="form-hint">
-                Код отправлен на почту для номера {phoneSentTo}. Введите 6 цифр из письма.
+                Подтвердите номер через бесплатного Telegram-бота: Doghood попросит
+                поделиться номером, привязанным к вашему Telegram-аккаунту. SMS не
+                используется.
               </p>
-              <div className="form-field">
-                <label htmlFor="profile-phone-code">Код из письма</label>
-                <input
-                  id="profile-phone-code"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={6}
-                  value={phoneCode}
-                  disabled={phoneVerifyPending}
-                  onChange={(event) => {
-                    setPhoneCode(event.target.value.replace(/[^0-9]/g, ""));
-                    setPhoneError(null);
-                  }}
-                />
-              </div>
-              <div className="form-actions">
-                <button
-                  type="submit"
-                  className="button button--primary"
-                  disabled={phoneVerifyPending || phoneCode.length !== 6}
-                >
-                  {phoneVerifyPending ? "Проверяем…" : "Подтвердить телефон"}
-                </button>
-                <button
-                  type="button"
-                  className="button button--secondary"
-                  disabled={phonePending || phoneVerifyPending}
-                  onClick={() => void onRequestPhoneCode()}
-                >
-                  {phonePending ? "Отправляем…" : "Отправить код ещё раз"}
-                </button>
-              </div>
-            </form>
+              {telegramLink ? (
+                <>
+                  <div className="form-actions">
+                    <a
+                      className="button button--primary"
+                      href={telegramLink.deepLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Открыть Telegram-бота
+                    </a>
+                    <button
+                      type="button"
+                      className="button button--secondary"
+                      onClick={() => {
+                        setTelegramLink(null);
+                        setTelegramError(null);
+                      }}
+                    >
+                      Отменить
+                    </button>
+                  </div>
+                  <p className="form-hint" role="status">
+                    Откройте бота и нажмите «Поделиться номером». Ждём подтверждения…
+                    Ссылка действует до {formatDateTime(telegramLink.expiresAt)}.
+                  </p>
+                </>
+              ) : (
+                <div className="form-actions">
+                  <button
+                    type="button"
+                    className="button button--primary"
+                    onClick={() => void onStartTelegram()}
+                    disabled={telegramPending}
+                  >
+                    {telegramPending ? "Готовим ссылку…" : "Подтвердить через Telegram"}
+                  </button>
+                </div>
+              )}
+            </div>
           )}
-          {phoneError ? (
+          {telegramError ? (
             <p className="form-error" role="alert">
-              {phoneError}
+              {telegramError}
             </p>
           ) : null}
-          {phoneNotice ? (
+          {telegramNotice ? (
             <p className="success-note" role="status">
-              {phoneNotice}
+              {telegramNotice}
             </p>
           ) : null}
         </section>

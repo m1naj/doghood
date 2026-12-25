@@ -103,6 +103,7 @@ public class AccountErasureRepository {
 
         // Phone verification codes and trusted-publisher fields are personal data.
         jdbc.update("DELETE FROM phone_verification_codes WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM telegram_phone_links WHERE user_id = ?", userId);
         jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?", userId, userId);
     }
 }

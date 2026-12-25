@@ -158,10 +158,10 @@ empty and guest login states. Localized errors: `block_target_not_found`,
 `tests/cross-blocking.spec.ts` covers lost-pet, place-review and dog-card block
 flows plus all four `/blocks` labels.
 Trusted publishers (P2-3): `/profile` shows «Телефон и доверенный автор» with
-trusted badge/source, verified phone, or a request-code/verify/resend form with
-test-mode email delivery notice and localized `invalid_phone`,
-`phone_code_invalid`, `phone_already_used` errors; successful verification
-refreshes the profile and shows the auto-granted trusted status. Trusted users
+trusted badge/source and a verified-phone note (initially a request-code/verify
+email test-mode form; since P2-7 the phone flow is the Telegram bot described
+below); successful verification refreshes the profile and shows the
+auto-granted trusted status. Trusted users
 see tailored copy and buttons on `/community/new`, `/lost-pets/new`,
 `/places/suggest` and review submission on `/places/{id}`, with instant
 publication success states (and trusted active lost-pet reports keep the photo
@@ -212,6 +212,16 @@ comments, and `/blocks` labels the new «Автор комментария к м
 Playwright `tests/place-comments.spec.ts` covers the regular moderation/error/
 delete flow, trusted instant publication + blocking a commenter, the guest
 read-only view, and moderator approve/reject from the queue.
+Telegram phone verification (P2-7): «Телефон и доверенный автор» on `/profile`
+now uses the free Telegram bot instead of the removed email-code form. The user
+presses «Подтвердить через Telegram» (disabled while a link is prepared; inline
+`telegram_unavailable` error with retry), gets an «Открыть Telegram-бота» link
+(`target="_blank"` deep link), «Отменить» and a pending hint with the link
+expiry, then the page polls `/api/v1/me/phone/telegram/status` every 1.5 s. On
+`VERIFIED` it refreshes the profile and shows the trusted-author success notice;
+`FAILED` (`phone_already_used` mapped to a clear message) and `EXPIRED` show
+inline errors. Playwright `tests/trusted-publishers.spec.ts` covers start retry,
+deep link presence, polling and auto-granted trust.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community is a text-only city feed with
@@ -219,12 +229,14 @@ pre-moderation (bypassed for trusted publishers), P2-1/P2-2 user-level blocking
 across community posts, lost pets, place reviews and public dog cards, P2-3
 trusted publishers, P2-4 top-level comments on published posts with
 moderation/trusted bypass, reports and blocking, P2-5 reactions on posts and
-comments, and P2-6 comments on published non-demo place cards; comment
+comments, P2-6 comments on published non-demo place cards, and P2-7 free
+Telegram-bot phone verification; comment
 replies/editing, comment photos, reactions on other content,
 groups, media, author display names,
 change-verified-phone UI, admin block visibility and guest-visible blocking are
-not implemented, and phone verification currently uses test email-outbox
-delivery instead of a real SMS provider. Automatic SLA escalation notifications, post-report takedown
+not implemented, and phone verification currently requires a Telegram account
+with that phone number (the legacy email test mode is disabled by default and
+an SMS fallback is not connected yet). Automatic SLA escalation notifications, post-report takedown
 of published content, audit export, production AV operations/signature
 monitoring, quarantine retention/release policy, human media moderation, PDF
 metadata rewriting, ranked/fuzzy public card search, CAPTCHA/WAF anti-scraping

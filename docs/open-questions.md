@@ -26,8 +26,8 @@ across community posts, lost-pet reports, place reviews and public dog cards
 directory/notification hiding, `/blocks` management, `block-user` rate limit and
 export/erasure integration), **P2-3 trusted publishers** (admin-granted or
 email+phone verification flag, instant publication of community posts, lost
-pets, place reviews and place suggestions; phone verification in test email
-delivery mode), **P2-4 community comments** (comments on published community
+pets, place reviews and place suggestions; phone verification via the free
+Telegram bot since P2-7, legacy test email mode disabled by default), **P2-4 community comments** (comments on published community
 posts with pre-moderation, trusted-author instant publication,
 rejections/appeals, reports, blocking and post-author notifications) and
 **P2-5 community reactions** (set/switch/remove `SUPPORT`/`PAW` reactions on
@@ -35,16 +35,19 @@ published posts and comments with block-aware aggregated counts, rate limit
 and export/erasure cleanup; no pre-moderation or notifications) and **P2-6
 place comments** (newest-first comments on published non-demo places with
 pre-moderation/trusted bypass, rejections/appeals, reports/blocking,
-export/erasure and no effect on ratings) are
-implemented (2026-12-24/25). All five P0 slices and all five
-planned P1 slices are complete; P2-1, P2-2, P2-3, P2-4, P2-5 and P2-6 are implemented. The product
+export/erasure and no effect on ratings) and **P2-7 Telegram-bot phone
+verification** (free one-time deep link + Telegram contact-sharing flow
+replacing the legacy email-code test mode, which is now disabled by default)
+are implemented (2026-12-24/25). All five P0 slices and all five
+planned P1 slices are complete; P2-1, P2-2, P2-3, P2-4, P2-5, P2-6 and P2-7 are implemented. The product
 owner changed decision #4 for trusted authors: regular users stay pre-moderated,
 while the trusted flag bypasses moderation for those content types, and since
 P2-4 the same rule applies to comments on community posts and since P2-6 to
 comments on place cards; reactions (P2-5)
 are lightweight and not pre-moderated. Production
-SMTP provider/sender domain/DNS, a real SMS provider for phone verification
-(currently test email-outbox delivery), production VAPID key/contact operations,
+SMTP provider/sender domain/DNS, a real SMS fallback for users without Telegram
+(P2-7 verifies phones via the free Telegram bot), production Telegram bot
+token/webhook HTTPS hosting, production VAPID key/contact operations,
 operational ADMIN assignment, automatic SLA escalation
 notifications, production antivirus operations/retention, the final
 legal-retention/grace-period policy for deleted accounts, production rate-limit
@@ -120,7 +123,8 @@ operational/product items.
   **done (P0-2 / P1-5)**. Trusted publishers — **done (P2-3)** with documented
   defaults below (trusted flag via ADMIN grant or email+phone verification,
   instant publication of community posts, lost pets, place reviews and places;
-  phone verification in test email mode). Community comments — **done (P2-4)**
+  phone verification now via the free Telegram bot (P2-7), legacy test email
+  mode disabled by default). Community comments — **done (P2-4)**
   with documented defaults below (top-level comments on published posts,
   pre-moderation with trusted bypass, rejections/appeals, reports, blocking,
   post-author notification). Reactions on published posts and comments —
@@ -146,7 +150,7 @@ operational/product items.
 | 2 | Use **OpenStreetMap + a compatible geocoder**. Before launch check coverage, cost, licences and attribution. | **P1-1 implemented with technical defaults:** Leaflet 1.9.4 (BSD-2-Clause) renders OSM raster tiles from configurable `NEXT_PUBLIC_MAP_TILE_URL` (default public `tile.openstreetmap.org`, visible attribution + fixthemap link, no bulk/offline/prefetch, empty URL disables tiles for tests/offline); `GET /api/v1/geo/search` proxies a configurable Nominatim-compatible provider (`DOG_GEOCODING_BASE_URL`, identifying User-Agent, 1 req/s-style throttle, 24h bounded in-memory cache, `ru` locale/`ru` country codes, explicit submit only, no autocomplete, no query logging) and feeds an address-search card + markers on `/map`; place search remains local PostGIS. Public OSM services are best-effort without SLA; pre-launch Novosibirsk coverage/POI completeness check and production self-hosted/commercial provider choice remain open. Optional route template untouched. |
 | 3 | Keep the **city feed** of publications; do not add walks/meetups for now. | Slice 8 city-local text feed is implemented (pre-moderation, own statuses, delete). Walks/meetups are intentionally not in scope. |
 | 4 | Moderate **all new publications**; review within **up to 24 hours**; rejection **with a reason**; **appeal** possible. | **P0-2 implemented:** unified queue/decisions for places, reviews, lost pets and community posts with 24 h SLA fields (`slaDueAt`/`overdue`, admin overview counts; automatic escalation still not implemented), mandatory rejection reason from a controlled vocabulary + optional comment visible to the author, single appeal within 14 days decided by `ADMIN` (uphold/overturn; overturn publishes the material). **Changed by product owner in P2-3 (2026-12-24):** users with the trusted-publisher flag (`Доверенный автор`) bypass pre-moderation for community posts, lost-pet reports, place reviews and place suggestions and are published immediately with `auto_published=true`; regular users remain pre-moderated. Trust is granted by ADMIN manually or automatically after confirming email + phone (phone verification currently in test email-delivery mode); ADMIN can revoke it even with verified phone/email. **P2-4 (2026-12-25):** comments on community posts follow the same rule: regular users' comments are `NEEDS_REVIEW` until a moderator approves/rejects them (with rejection reason and appeal), trusted authors' comments publish immediately with `auto_published=true`. **P2-6:** comments on published non-demo place cards follow the same pre-moderation/trusted-bypass rule (moderation-topic author notifications, 14-day appeal; comments never change the place rating). Rejection reason vocabulary, window and admin decider are technical defaults pending product review; author moderation-decision/appeal notifications are implemented in P1-3, while automatic SLA escalation notifications remain open. |
-| 5 | Registration: **email + password, email confirmation**. Phone and social login later. | **Implemented in P0-1:** email + password (BCrypt) with opaque 12-hour bearer sessions; registration creates an unverified account, queues a verification email in `email_outbox` (SMTP; Mailpit locally), and returns no session. Links are single-use, stored hashed and expire after 24 h; login before confirmation returns `403 email_not_verified`; the verification endpoint returns a normal session; resend is generic `202` with a 60 s cooldown. **P2-3** adds optional phone verification (6-digit HMAC-hashed code, max 5 attempts, verified E.164 phone unique across accounts) in **test mode** delivered to the account email via Mailpit; email+phone verification auto-grants trusted status. Production SMTP provider/sender domain/DNS and a real SMS provider remain open; phone/social login later. |
+| 5 | Registration: **email + password, email confirmation**. Phone and social login later. | **Implemented in P0-1:** email + password (BCrypt) with opaque 12-hour bearer sessions; registration creates an unverified account, queues a verification email in `email_outbox` (SMTP; Mailpit locally), and returns no session. Links are single-use, stored hashed and expire after 24 h; login before confirmation returns `403 email_not_verified`; the verification endpoint returns a normal session; resend is generic `202` with a 60 s cooldown. **P2-7** adds optional phone verification via the **free Telegram bot** (one-time deep-link token + `request_contact` phone sharing; verified E.164 phone unique across accounts, 6-digit HMAC code test mode only via `DOG_PHONE_TEST_EMAIL_ENABLED=true` for local/tests and disabled by default). Email+phone verification auto-grants trusted status. Production SMTP provider/sender domain/DNS, Telegram bot token/webhook HTTPS operations and an SMS fallback for users without Telegram remain open; phone/social login later. |
 | 6 | Russian language at launch. | API supports `ru` only; other locales are rejected. |
 | 7 | **No fabricated places in production**; only real objects. | Demo fixtures are gated by `DOG_PLACES_DEMO_FIXTURES`. The backend application default is now `false` (production-safe); local development opts in with `DOG_PLACES_DEMO_FIXTURES=true`; integration tests that need fixtures set the property explicitly. A verified real-place dataset (Novosibirsk) is still content/ops work. |
 | 8 | Ability to **delete the account and download one's data**. Personal data deleted within 30 days, except what must be retained by law. | **P0-4 implemented:** `GET /api/v1/me/export` downloads own JSON data with temporary signed attachment links; `POST /api/v1/me/delete` requires current password + `УДАЛИТЬ`, erases owned rows and private S3 objects immediately, revokes sessions, frees the email and keeps only an anonymized `deleted+<uuid>@deleted.invalid` tombstone id for referential integrity of audit/moderation history; admin projections hide tombstoned emails. Open: 30-day grace period vs immediate deletion, exact legal retention list, orphan-object reconciliation after failed post-commit S3 deletion. |
@@ -251,9 +255,10 @@ before or during the relevant slice:
   defaults implement the trusted-publisher flag (manual ADMIN grant/revoke,
   automatic grant on email+phone verification, instant publication for
   community posts, lost pets, reviews and places, `auto_published` tracking,
-  export/erasure) and test-mode phone verification delivered via the email
-  outbox. Open: real SMS provider/credentials/sender name and cost policy,
-  production-safe verification delivery (email code is test mode only),
+  export/erasure). Open: real SMS fallback provider/credentials/sender name and
+  cost policy for users without Telegram (P2-7 adds free Telegram-bot
+  verification; the legacy email-code test mode is disabled by default),
+  production Telegram bot token/webhook HTTPS hosting,
   change-phone UI/flow, per-content-type trust scope, appeal/rejection process
   for auto-published content, criteria/audit/transparency of manual grants,
   place comments moderation integration and abuse monitoring for trusted
@@ -1282,7 +1287,8 @@ replaces them. They do not override the product decisions above.
   columns plus relaxed moderation-state checks on `community_posts`,
   `lost_pet_reports`, `place_reviews`, `place_suggestions`; audit actions
   `USER_TRUST_GRANTED`/`USER_TRUST_REVOKED`.
-- **Phone verification (test mode):** `POST /api/v1/me/phone/request {phone}`
+- **Phone verification (P2-3 test mode; since P2-7 superseded for users by the
+  Telegram bot and disabled by default):** `POST /api/v1/me/phone/request {phone}`
   normalizes Russian `8`/`7`/10-digit local and E.164 input to `+7...`/`+...`,
   validates `^\+[1-9][0-9]{9,14}$`, rejects phones verified by another account
   (`409 phone_already_used`), enforces `phone-code-user` and `phone-code-phone`
@@ -1317,8 +1323,9 @@ replaces them. They do not override the product decisions above.
 - **Export/erasure:** export `account` includes own phone/trust fields; erasure
   deletes `phone_verification_codes`; tombstone clears phone/trust fields.
 - **Frontend:** `/profile` «Телефон и доверенный автор» card (trusted badge and
-  source, verified phone or request/verify/resend flow, test-mode notice,
-  localized phone errors); trusted-aware intros/buttons/success states on
+  source; at P2-3 a request/verify/resend email test-mode flow with localized
+  errors; since P2-7 replaced by the Telegram-bot deep-link/polling flow and
+  email test mode disabled by default); trusted-aware intros/buttons/success states on
   `/community/new`, `/lost-pets/new`, `/places/suggest` (place link) and
   `/places/{id}` reviews; trusted active lost-pet photo management; `/admin`
   users tab phone/trust facts and grant/revoke; audit action labels.
@@ -1334,8 +1341,10 @@ replaces them. They do not override the product decisions above.
   USER_SUBMITTED not MODERATOR_VERIFIED, revoked/regular users pre-moderated,
   hashed-only buckets, clean logs without emails/tokens/phone/code/markers/
   peppers, synthetic rows cleaned; backend stopped, port 8080 free).
-- **Open:** real SMS provider/credentials/sender/cost policy; production-safe
-  phone proof (email delivery is test mode only); change-verified-phone UI;
+- **Open:** SMS fallback provider/credentials/sender/cost policy for users
+  without Telegram and production Telegram bot token/public HTTPS webhook
+  operations (P2-7 replaces email test delivery with the free Telegram bot;
+  legacy email test mode is disabled by default); change-verified-phone UI;
   place comments moderation integration; per-type trust scope; manual-grant
   criteria/transparency; rejected/auto-published abuse process; no
   auto-published moderation-audit action beyond the `auto_published` column.
@@ -1500,6 +1509,76 @@ replaces them. They do not override the product decisions above.
   comment counts on place cards/search; direct comment permalinks; rate-limit
   tuning; revisiting the demo-place no-comments rule if demo content changes;
   human media moderation for place photos (still not implemented).
+
+### P2-7 Telegram-bot phone verification defaults
+
+- **Schema:** `V26__telegram_phone_links.sql` adds `telegram_phone_links`
+  (`id`, `user_id` FK `app_users` cascade, unique `token_hash` SHA-256 hex,
+  `status` `PENDING`/`CONSUMED`/`FAILED`/`CANCELLED`, `telegram_user_id`,
+  `chat_id`, `failure_code` `phone_already_used`/`invalid_phone`/
+  `invalid_contact`, `expires_at`, `created_at`, `consumed_at`, state/expiry
+  checks, user/telegram partial indexes). No plaintext token, phone number or
+  Telegram name/username is stored in this table.
+- **Config/bot setup:** `DOG_TELEGRAM_BOT_TOKEN`, `DOG_TELEGRAM_BOT_USERNAME`,
+  `DOG_TELEGRAM_WEBHOOK_SECRET`, `DOG_TELEGRAM_API_BASE_URL` (default
+  `https://api.telegram.org`), `DOG_TELEGRAM_LINK_TTL` (default `PT10M`),
+  `DOG_TELEGRAM_SEND_TIMEOUT` (default `PT5S`). Telegram is enabled only when
+  token, bot username and webhook secret are all configured; otherwise start
+  and webhook return `503 telegram_unavailable`. Production: create a bot via
+  BotFather, set `DOG_TELEGRAM_BOT_USERNAME`/`DOG_TELEGRAM_BOT_TOKEN`, expose a
+  public HTTPS webhook and call Bot API `setWebhook` with
+  `url=https://<host>/api/v1/telegram/webhook` and
+  `secret_token=<DOG_TELEGRAM_WEBHOOK_SECRET>`. The bot token is used only in
+  the Bot API URL and never logged.
+- **Flow:** `POST /api/v1/me/phone/telegram/start` (authenticated,
+  `phone-code-user` 5/h) cancels prior pending links, stores only the SHA-256
+  hash of a 32-byte base64url token (TTL 10 min) and returns
+  `{status:"link_ready",botUsername,deepLink:"https://t.me/<bot>?start=<token>",expiresAt}`.
+  `GET /api/v1/me/phone/telegram/status` returns
+  `NONE`/`PENDING`/`EXPIRED`/`FAILED` (`errorCode`)/`VERIFIED` plus own
+  phone/trust fields. `POST /api/v1/telegram/webhook` requires
+  `X-Telegram-Bot-Api-Secret-Token` (constant-time compare; wrong/missing
+  `403 forbidden`, malformed JSON `400 invalid_request`, disabled
+  `503 telegram_unavailable`): `/start <token>` binds the Telegram user/chat to
+  a pending unexpired link not owned by another Telegram user and replies with
+  a `request_contact` keyboard («Поделиться номером»); `/start` without payload
+  and unknown/expired tokens get help/invalid replies; `contact` updates must
+  have `contact.user_id == from.id` and an active pending link, normalize the
+  phone with the shared normalizer, enforce `phone-code-phone` 5/h, reject a
+  phone verified by another account (`FAILED phone_already_used`), and on
+  success store the verified E.164 phone, consume the link, auto-grant trust
+  when email is verified and reply with `remove_keyboard`. Telegram API reply
+  failures are best-effort; bot-authored messages/unsupported updates are
+  ignored with `200`.
+- **Legacy email mode:** `/api/v1/me/phone/request|verify` return
+  `503 phone_test_mode_disabled` unless
+  `DOG_PHONE_TEST_EMAIL_ENABLED=true` (local diagnostics/tests only; profile UI
+  no longer uses it). Existing P2-3 integration tests and the test-mode rate
+  limit test explicitly enable it.
+- **Frontend/tests/live:** `/profile` «Телефон и доверенный автор» starts the
+  Telegram flow, shows «Открыть Telegram-бота» (`target=_blank`), «Отменить»
+  and expiry hint, polls status every 1.5 s, refreshes the profile and shows
+  the trusted-author success notice on `VERIFIED`, or localized inline errors
+  on start failure/`FAILED`/`EXPIRED`. Playwright
+  `tests/trusted-publishers.spec.ts` updated (start retry → link → polling →
+  auto-trust); full suite **138 tests**. `TelegramPhoneIntegrationTest` +
+  `RateLimitIntegrationTest.telegramPhoneStartsAreRateLimitedPerUser` → backend
+  **109 tests**; live check with real backend + PostgreSQL V26 + Mailpit/MinIO
+  + local Bot API stub passed **142 assertions** (V26 schema/email-mode
+  disabled/secret & malformed webhook guards/bind/hijack/help/invalid/foreign
+  contact/own contact/real HTTP sendMessage keyboard/duplicate phone/expiry/
+  Telegram 500 resilience/start rate limit/erasure/hashed-only buckets/clean
+  logs/cleanup; backend stopped, port 8080 free).
+- **Open:** SMS fallback for users without Telegram and SMS login later;
+  Telegram availability/blocking and legal/privacy review (Telegram as data
+  processor, consent/copy); production bot token management, public HTTPS
+  webhook hosting and Bot API monitoring; change-verified-phone UI beyond a new
+  verification; periodic purge/retention for link history; admin visibility
+  into Telegram links (none now); bot command surface beyond `/start` and
+  contact sharing; abuse monitoring/rate-limit tuning; a Telegram account that
+  changes its Telegram phone later could verify a new Doghood account with the
+  new number while the old verified phone stays on the first account (unique
+  phone per account still prevents duplicates) — product policy open.
 
 Per `Doghood_OpenCode_Master_Prompt_2026.md`: if requirements conflict, stop and
 ask; unresolved product details are recorded here as `OPEN QUESTION`.

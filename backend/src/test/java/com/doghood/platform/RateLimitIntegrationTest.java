@@ -42,6 +42,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "doghood.geocoding.enabled=false",
         "doghood.rate-limit.enabled=true",
         "doghood.rate-limit.pepper=test-rate-limit-pepper",
+        "doghood.phone.test-email-delivery-enabled=true",
+        "doghood.telegram.bot-token=test-telegram-token",
+        "doghood.telegram.bot-username=doghood_rl_bot",
+        "doghood.telegram.webhook-secret=test-telegram-webhook-secret",
         "doghood.rate-limit.register-ip.limit=2",
         "doghood.rate-limit.register-ip.window=PT1H",
         "doghood.rate-limit.register-email.limit=1",
@@ -530,6 +534,34 @@ class RateLimitIntegrationTest {
         assertThat(buckets).isNotEmpty();
         assertThat(buckets).allSatisfy(key -> assertThat(key)
                 .doesNotContain(commenter.id()).doesNotContain(commenter.email()));
+    }
+
+    @Test
+    void telegramPhoneStartsAreRateLimitedPerUser() throws Exception {
+        VerifiedUser first = registerVerified(uniqueEmail("tg-rate-one"));
+        VerifiedUser second = registerVerified(uniqueEmail("tg-rate-two"));
+        // phone-code-user: 2/hour per user; each start cancels the previous link.
+        assertThat(postJson("/api/v1/me/phone/telegram/start", null, first.token(), null)
+                .getResponse().getStatus()).isEqualTo(200);
+        assertThat(postJson("/api/v1/me/phone/telegram/start", null, first.token(), null)
+                .getResponse().getStatus()).isEqualTo(200);
+        expectRateLimited(postJson("/api/v1/me/phone/telegram/start", null, first.token(), null),
+                2, 3600);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM telegram_phone_links WHERE user_id = ?::uuid AND status = 'PENDING'",
+                Long.class, UUID.fromString(first.id()))).isEqualTo(1L);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM telegram_phone_links WHERE user_id = ?::uuid",
+                Long.class, UUID.fromString(first.id()))).isEqualTo(2L);
+        // Another user has their own bucket.
+        assertThat(postJson("/api/v1/me/phone/telegram/start", null, second.token(), null)
+                .getResponse().getStatus()).isEqualTo(200);
+        List<String> buckets = jdbcTemplate.queryForList(
+                "SELECT bucket_key FROM rate_limit_buckets WHERE bucket_key LIKE 'phone-code-user:%'",
+                String.class);
+        assertThat(buckets).isNotEmpty();
+        assertThat(buckets).allSatisfy(key -> assertThat(key)
+                .doesNotContain(first.id()).doesNotContain(first.email()));
     }
 
     @Test

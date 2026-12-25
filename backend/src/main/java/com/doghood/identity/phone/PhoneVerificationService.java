@@ -46,6 +46,7 @@ public class PhoneVerificationService {
     private final RateLimitService rateLimits;
     private final byte[] pepper;
     private final Duration codeTtl;
+    private final boolean testEmailEnabled;
 
     public PhoneVerificationService(
             AppUserRepository users,
@@ -53,7 +54,8 @@ public class PhoneVerificationService {
             EmailOutboxService emailOutbox,
             RateLimitService rateLimits,
             @Value("${doghood.phone.code-pepper}") String pepper,
-            @Value("${doghood.phone.code-ttl:PT10M}") Duration codeTtl
+            @Value("${doghood.phone.code-ttl:PT10M}") Duration codeTtl,
+            @Value("${doghood.phone.test-email-delivery-enabled:false}") boolean testEmailEnabled
     ) {
         if (pepper == null || pepper.isBlank()) {
             throw new IllegalArgumentException("doghood.phone.code-pepper must not be blank");
@@ -68,10 +70,14 @@ public class PhoneVerificationService {
         this.rateLimits = rateLimits;
         this.pepper = pepper.getBytes(StandardCharsets.UTF_8);
         this.codeTtl = codeTtl;
+        this.testEmailEnabled = testEmailEnabled;
     }
 
     @Transactional
     public PhoneCodeSentResponse requestCode(UUID userId, String rawPhone) {
+        if (!testEmailEnabled) {
+            throw new PhoneTestModeDisabledException();
+        }
         String phone = normalizePhone(rawPhone);
         rateLimits.enforce(RateLimitRule.PHONE_CODE_USER, "user", userId.toString());
         rateLimits.enforce(RateLimitRule.PHONE_CODE_PHONE, "phone", phone);
@@ -107,6 +113,9 @@ public class PhoneVerificationService {
 
     @Transactional(noRollbackFor = PhoneCodeInvalidException.class)
     public PhoneVerifiedResponse verifyCode(UUID userId, String rawPhone, String rawCode) {
+        if (!testEmailEnabled) {
+            throw new PhoneTestModeDisabledException();
+        }
         String phone = normalizePhone(rawPhone);
         String entered = rawCode == null ? "" : rawCode.trim();
         AppUser user = users.findById(userId)

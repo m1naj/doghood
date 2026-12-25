@@ -107,36 +107,59 @@ test("profile phone verification auto-grants trusted author after email+phone", 
   page,
 }) => {
   let currentProfile: Record<string, unknown> = { ...BASE_PROFILE };
-  const requestBodies: unknown[] = [];
-  const verifyBodies: unknown[] = [];
+  let startCalls = 0;
+  let statusCalls = 0;
 
   await mockLoginAndMe(page, () => currentProfile);
-  await page.route("**/api/v1/me/phone/request", async (route) => {
+  await page.route("**/api/v1/me/phone/telegram/start", async (route) => {
     if (await preflight(route)) return;
-    requestBodies.push(route.request().postDataJSON());
-    await json(route, 202, {
-      status: "code_sent",
-      phone: "+79991234567",
+    if (route.request().method() !== "POST") {
+      await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+      return;
+    }
+    startCalls += 1;
+    if (startCalls === 1) {
+      await json(route, 503, {
+        code: "telegram_unavailable",
+        message: "Telegram phone verification is unavailable",
+      });
+      return;
+    }
+    await json(route, 200, {
+      status: "link_ready",
+      botUsername: "doghood_test_bot",
+      deepLink: "https://t.me/doghood_test_bot?start=test-token-123",
       expiresAt: "2026-12-24T21:30:00Z",
     });
   });
-  await page.route("**/api/v1/me/phone/verify", async (route) => {
+  await page.route("**/api/v1/me/phone/telegram/status", async (route) => {
     if (await preflight(route)) return;
-    const body = route.request().postDataJSON() as { phone: string; code: string };
-    verifyBodies.push(body);
-    if (body.code !== "123456") {
-      await json(route, 400, {
-        code: "phone_code_invalid",
-        message: "Phone verification code is invalid or expired",
+    if (route.request().method() !== "GET") {
+      await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+      return;
+    }
+    statusCalls += 1;
+    if (statusCalls === 1) {
+      await json(route, 200, {
+        status: "PENDING",
+        phone: null,
+        phoneVerified: false,
+        trustedPublisher: false,
+        trustedSource: null,
+        expiresAt: "2026-12-24T21:30:00Z",
+        errorCode: null,
       });
       return;
     }
     currentProfile = { ...TRUSTED_PROFILE };
     await json(route, 200, {
+      status: "VERIFIED",
       phone: "+79991234567",
       phoneVerified: true,
       trustedPublisher: true,
       trustedSource: "PHONE_EMAIL",
+      expiresAt: null,
+      errorCode: null,
     });
   });
 
@@ -144,39 +167,42 @@ test("profile phone verification auto-grants trusted author after email+phone", 
   await expect(page.getByRole("heading", { name: "Телефон и доверенный автор" })).toBeVisible();
   await expect(page.getByText("Обычный автор", { exact: true })).toBeVisible();
   await expect(page.getByText(/Доверенные авторы публикуют посты/)).toBeVisible();
+  await expect(page.getByText(/Подтвердите номер через бесплатного Telegram-бота/)).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
-  await page.getByLabel("Номер телефона").fill("8 (999) 123-45-67");
-  await page.getByRole("button", { name: "Получить код" }).click();
+  // Temporary Telegram unavailability is shown inline and can be retried.
+  await page.getByRole("button", { name: "Подтвердить через Telegram" }).click();
   await expect(
-    page.getByText("Код подтверждения отправлен на вашу почту (тестовый режим)."),
+    page.getByText("Подтверждение через Telegram временно недоступно. Попробуйте позже."),
   ).toBeVisible();
-  expect(requestBodies).toEqual([{ phone: "8 (999) 123-45-67" }]);
-  await expect(page.getByText(/Код отправлен на почту для номера \+79991234567/)).toBeVisible();
+  expect(startCalls).toBe(1);
 
-  await page.getByLabel("Код из письма").fill("000000");
-  await page.getByRole("button", { name: "Подтвердить телефон" }).click();
+  await page.getByRole("button", { name: "Подтвердить через Telegram" }).click();
+  const telegramLink = page.getByRole("link", { name: "Открыть Telegram-бота" });
+  await expect(telegramLink).toBeVisible();
+  await expect(telegramLink).toHaveAttribute(
+    "href",
+    "https://t.me/doghood_test_bot?start=test-token-123",
+  );
+  await expect(telegramLink).toHaveAttribute("target", "_blank");
+  await expect(page.getByText(/Ждём подтверждения…/)).toBeVisible();
   await expect(
-    page.getByText("Неверный или истёкший код подтверждения. Запросите новый код."),
-  ).toBeVisible();
-  expect(verifyBodies).toHaveLength(1);
+    page.getByRole("button", { name: "Подтвердить через Telegram" }),
+  ).toHaveCount(0);
+  expect(startCalls).toBe(2);
 
-  await page.getByLabel("Код из письма").fill("123456");
-  await page.getByRole("button", { name: "Подтвердить телефон" }).click();
   await expect(
     page.getByText(
-      "Телефон подтверждён. Вы стали доверенным автором — ваши публикации теперь выходят без модерации.",
+      "Телефон подтверждён через Telegram. Вы стали доверенным автором — ваши публикации теперь выходят без модерации.",
     ),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 7000 });
   await expect(page.getByText("Доверенный автор", { exact: true })).toBeVisible();
   await expect(page.getByText("Телефон подтверждён: +79991234567")).toBeVisible();
   await expect(
     page.getByText(/Ваши посты в сообществе, объявления о потеряшках, отзывы и места публикуются сразу/),
   ).toBeVisible();
-  expect(verifyBodies).toEqual([
-    { phone: "+79991234567", code: "000000" },
-    { phone: "+79991234567", code: "123456" },
-  ]);
+  await expect(telegramLink).toHaveCount(0);
+  expect(statusCalls).toBeGreaterThanOrEqual(2);
   await expectNoHorizontalOverflow(page);
 });
 

@@ -91,6 +91,25 @@ export type City = {
 
 export type TrustSource = "MANUAL" | "PHONE_EMAIL";
 
+export type TelegramPhoneStartResponse = {
+  status: string;
+  botUsername: string;
+  deepLink: string;
+  expiresAt: string;
+};
+
+export type TelegramPhoneStatus = "NONE" | "PENDING" | "EXPIRED" | "FAILED" | "VERIFIED";
+
+export type TelegramPhoneStatusResponse = {
+  status: TelegramPhoneStatus;
+  phone: string | null;
+  phoneVerified: boolean;
+  trustedPublisher: boolean;
+  trustedSource: TrustSource | null;
+  expiresAt: string | null;
+  errorCode: string | null;
+};
+
 export type OwnerProfile = {
   id: string;
   email: string;
@@ -936,6 +955,10 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   invalid_phone: "Укажите корректный номер телефона, например +7 999 123-45-67.",
   phone_code_invalid: "Неверный или истёкший код подтверждения. Запросите новый код.",
   phone_already_used: "Этот номер уже подтверждён другим аккаунтом.",
+  telegram_unavailable:
+    "Подтверждение через Telegram временно недоступно. Попробуйте позже.",
+  phone_test_mode_disabled:
+    "Тестовый режим подтверждения по почте отключён. Используйте Telegram.",
   block_target_not_found:
     "Публикация для блокировки не найдена или ещё не опубликована.",
   block_own_content: "Нельзя заблокировать самого себя.",
@@ -1934,23 +1957,18 @@ export const api = {
     );
   },
 
-  requestPhoneCode(token: string, phone: string) {
-    return request<{ status: string; phone: string; expiresAt: string }>(
-      "/api/v1/me/phone/request",
-      { method: "POST", body: JSON.stringify({ phone }) },
+  startTelegramPhone(token: string) {
+    return request<TelegramPhoneStartResponse>(
+      "/api/v1/me/phone/telegram/start",
+      { method: "POST" },
       token,
     );
   },
 
-  verifyPhoneCode(token: string, phone: string, code: string) {
-    return request<{
-      phone: string;
-      phoneVerified: boolean;
-      trustedPublisher: boolean;
-      trustedSource: TrustSource | null;
-    }>(
-      "/api/v1/me/phone/verify",
-      { method: "POST", body: JSON.stringify({ phone, code }) },
+  getTelegramPhoneStatus(token: string) {
+    return request<TelegramPhoneStatusResponse>(
+      "/api/v1/me/phone/telegram/status",
+      { method: "GET" },
       token,
     );
   },
