@@ -299,6 +299,7 @@ test("owner writes a community post with validation, server error recovery and p
       await json(route, 201, {
         id: "community-mock-created",
         body: body.body,
+        photos: [],
         cityId: CITY.id,
         cityName: "Москва",
         status: "NEEDS_REVIEW",
@@ -322,7 +323,7 @@ test("owner writes a community post with validation, server error recovery and p
   await page.getByRole("link", { name: "Написать пост" }).click();
   await expect(page).toHaveURL(/\/community\/new$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Написать пост");
-  await expect(page.getByText(/Это текстовая лента, а не мессенджер/)).toBeVisible();
+  await expect(page.getByText(/К публикации можно приложить до 4 фото/)).toBeVisible();
 
   // Client-side validation blocks short/blank posts without a request.
   await page.getByRole("button", { name: "Отправить на модерацию" }).click();
@@ -359,7 +360,9 @@ test("owner writes a community post with validation, server error recovery and p
   await page.getByRole("button", { name: "Написать ещё" }).click();
   await expect(page.getByRole("heading", { name: "Новая публикация" })).toBeVisible();
   await expect(page.getByLabel("Текст публикации")).toHaveValue("");
-  await expect(page.locator('input[type="file"]')).toHaveCount(0);
+  const resetPhotoInput = page.locator('input[type="file"]');
+  await expect(resetPhotoInput).toHaveCount(1);
+  await expect(resetPhotoInput).toHaveAttribute("multiple", "");
   await expectNoHorizontalOverflow(page);
 });
 
@@ -432,5 +435,214 @@ test("guest can open the public community shell, while signed-in screens recover
   await mineSection.getByRole("link", { name: "Создать пост" }).click();
   await expect(page).toHaveURL(/\/community\/new$/);
   await expect(page.getByRole("heading", { name: "Новая публикация" })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+});
+
+const PHOTO_DATA_URL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+function attachment(id: string, index: number): Record<string, unknown> {
+  return {
+    id,
+    mimeType: "image/png",
+    sizeBytes: 68,
+    createdAt: `2026-12-22T12:0${index}:00Z`,
+    downloadUrl: PHOTO_DATA_URL,
+    downloadUrlExpiresAt: "2026-12-22T12:10:00Z",
+  };
+}
+
+test("owner attaches photos on post creation, validates count and retries a failed upload", async ({
+  page,
+}) => {
+  const uploadBodies: string[] = [];
+  const createdBodies: Array<Record<string, unknown>> = [];
+  let failFirstPhoto = true;
+  let uploaded = 0;
+
+  await mockLogin(page, OWNER_PROFILE);
+  await page.route(/\/api\/v1\/community\/posts(\?.*)?$/, async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() === "GET") {
+      await json(route, 200, { items: [], total: 0, limit: 10, offset: 0 });
+      return;
+    }
+    if (route.request().method() === "POST") {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      createdBodies.push(body);
+      await json(route, 201, {
+        id: "community-mock-photo-post",
+        body: body.body,
+        photos: [],
+        cityId: CITY.id,
+        cityName: "Москва",
+        status: "NEEDS_REVIEW",
+        createdAt: "2026-12-22T12:00:00Z",
+        updatedAt: "2026-12-22T12:00:00Z",
+        publishedAt: null,
+        moderatedAt: null,
+      });
+      return;
+    }
+    await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+  });
+  await page.route(/\/api\/v1\/community\/posts\/mine$/, async (route) => {
+    if (await preflight(route)) return;
+    await json(route, 200, []);
+  });
+  await page.route(/\/api\/v1\/community\/posts\/community-mock-photo-post\/photos$/, async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() !== "POST") {
+      await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+      return;
+    }
+    const body = route.request().postDataBuffer()?.toString("latin1") ?? "";
+    uploadBodies.push(body);
+    if (body.includes("one.jpg") && failFirstPhoto) {
+      failFirstPhoto = false;
+      await json(route, 500, { code: "internal_error", message: "Internal error" });
+      return;
+    }
+    uploaded += 1;
+    await json(route, 201, attachment(`community-photo-${uploaded}`, uploaded));
+  });
+
+  await signIn(page, OWNER_PROFILE.email);
+  await openMainTab(page, "Сообщество");
+  await page.getByRole("link", { name: "Написать пост" }).click();
+  await expect(page).toHaveURL(/\/community\/new$/);
+  const photoInput = page.getByLabel("Фото к публикации (необязательно, до 4)");
+  await expect(photoInput).toBeVisible();
+  await expect(photoInput).toHaveAttribute("multiple", "");
+
+  // Client-side limit rejects more than four selected files before creating a post.
+  await photoInput.setInputFiles(
+    Array.from({ length: 5 }, (_, index) => ({
+      name: `extra-${index + 1}.png`,
+      mimeType: "image/png",
+      buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+    })),
+  );
+  await expect(page.getByText("К публикации можно добавить не больше 4 фото.")).toBeVisible();
+  expect(createdBodies).toHaveLength(0);
+
+  await photoInput.setInputFiles([
+    { name: "one.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) },
+    { name: "two.png", mimeType: "image/png", buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]) },
+  ]);
+  const selectedList = page.getByRole("list", { name: "Выбранные фото" });
+  await expect(selectedList).toContainText("one.jpg");
+  await expect(selectedList).toContainText("two.png");
+
+  await page.getByLabel("Текст публикации").fill(
+    "Публикация с двумя фотографиями: покажем парк и площадку для собак.",
+  );
+  await page.getByRole("button", { name: "Отправить на модерацию" }).click();
+
+  // The first photo fails once, the second succeeds; the created post stays visible for retry.
+  await expect(
+    page.getByRole("heading", { name: "Публикация отправлена на модерацию" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Не удалось загрузить фото: 1 из 2. Публикация уже создана — можно повторить загрузку."),
+  ).toBeVisible();
+  await expect(page.locator(".post-photo-failures")).toContainText(
+    "one.jpg: Не удалось выполнить запрос. Попробуйте ещё раз.",
+  );
+  await expect(page.getByRole("img", { name: /Фото созданной публикации/ })).toHaveCount(1);
+  expect(uploadBodies).toHaveLength(2);
+  expect(uploadBodies[0]).toContain('filename="one.jpg"');
+  expect(uploadBodies[1]).toContain('filename="two.png"');
+
+  await page.getByRole("button", { name: "Повторить загрузку фото" }).click();
+  await expect(page.getByText("Фото загружено: 2 из 2.")).toBeVisible();
+  await expect(page.getByRole("img", { name: "Фото созданной публикации 1" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Фото созданной публикации 2" })).toBeVisible();
+  expect(uploadBodies).toHaveLength(3);
+  expect(uploadBodies[2]).toContain('filename="one.jpg"');
+  expect(createdBodies).toEqual([
+    { body: "Публикация с двумя фотографиями: покажем парк и площадку для собак." },
+  ]);
+  await expect(page.getByRole("button", { name: "Повторить загрузку фото" })).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+});
+
+test("feed and own posts show photos, and the owner deletes a photo with error recovery", async ({
+  page,
+}) => {
+  const feedPost = {
+    ...OWN_PUBLISHED,
+    photos: [attachment("feed-photo-1", 1), attachment("feed-photo-2", 2)],
+  };
+  const pendingPost = {
+    ...OWN_PENDING,
+    photos: [attachment("pending-photo-1", 3)],
+  };
+  const deleteRequests: string[] = [];
+  let failFirstDelete = true;
+
+  await mockLogin(page, OWNER_PROFILE);
+  await page.route(/\/api\/v1\/community\/posts(\?.*)?$/, async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() !== "GET") {
+      await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+      return;
+    }
+    await json(route, 200, { items: [feedPost], total: 1, limit: 10, offset: 0 });
+  });
+  await page.route(/\/api\/v1\/community\/posts\/mine$/, async (route) => {
+    if (await preflight(route)) return;
+    await json(route, 200, [feedPost, pendingPost]);
+  });
+  await page.route(/\/api\/v1\/community\/posts\/[^/]+\/photos\/[^/]+$/, async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() !== "DELETE") {
+      await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+      return;
+    }
+    deleteRequests.push(route.request().url());
+    if (failFirstDelete) {
+      failFirstDelete = false;
+      await json(route, 500, { code: "internal_error", message: "Internal error" });
+      return;
+    }
+    await route.fulfill({ status: 204, headers: CORS_HEADERS });
+  });
+
+  await signIn(page, OWNER_PROFILE.email);
+  await openMainTab(page, "Сообщество");
+  await expect(page).toHaveURL(/\/community$/);
+
+  const feedSection = page.getByRole("region", { name: "Лента города Москва" });
+  const mineSection = page.getByRole("region", { name: "Мои публикации" });
+  const feedArticle = feedSection.locator("article.post-card").filter({ hasText: OWN_PUBLISHED.body });
+  await expect(feedArticle.getByRole("img", { name: "Фото к публикации 1" })).toBeVisible();
+  await expect(feedArticle.getByRole("img", { name: "Фото к публикации 2" })).toBeVisible();
+
+  const ownArticle = mineSection.locator("article.post-card").filter({ hasText: OWN_PUBLISHED.body });
+  const pendingArticle = mineSection.locator("article.post-card").filter({ hasText: OWN_PENDING.body });
+  await expect(ownArticle.getByRole("img", { name: /Фото вашей публикации/ })).toHaveCount(2);
+  await expect(pendingArticle.getByRole("img", { name: "Фото вашей публикации 1" })).toBeVisible();
+
+  // First delete fails with a localized error; retry removes it from own list and the feed.
+  await ownArticle.getByRole("button", { name: "Удалить фото 1" }).click();
+  await expect(
+    ownArticle.getByText("Не удалось выполнить запрос. Попробуйте ещё раз."),
+  ).toBeVisible();
+  await expect(ownArticle.getByRole("img", { name: /Фото вашей публикации/ })).toHaveCount(2);
+  expect(deleteRequests).toEqual([
+    "http://localhost:8080/api/v1/community/posts/community-mock-own-published/photos/feed-photo-1",
+  ]);
+
+  await ownArticle.getByRole("button", { name: "Удалить фото 1" }).click();
+  await expect(page.getByText("Фото удалено.")).toBeVisible();
+  await expect(ownArticle.getByRole("img", { name: /Фото вашей публикации/ })).toHaveCount(1);
+  await expect(feedArticle.getByRole("img", { name: /Фото к публикации/ })).toHaveCount(1);
+  await expect(feedArticle.getByRole("img", { name: "Фото к публикации 1" })).toBeVisible();
+  await expect(pendingArticle.getByRole("img", { name: "Фото вашей публикации 1" })).toBeVisible();
+  expect(deleteRequests).toEqual([
+    "http://localhost:8080/api/v1/community/posts/community-mock-own-published/photos/feed-photo-1",
+    "http://localhost:8080/api/v1/community/posts/community-mock-own-published/photos/feed-photo-1",
+  ]);
   await expectNoHorizontalOverflow(page);
 });

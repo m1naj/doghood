@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { AppealSection } from "@/components/AppealSection";
 import { BlockAuthorAction } from "@/components/BlockAuthorAction";
 import { CommunityComments } from "@/components/CommunityComments";
+import { PostPhotoGrid } from "@/components/PostPhotoGrid";
 import { ReactionBar } from "@/components/ReactionBar";
 import { ReportForm } from "@/components/ReportForm";
 import { PublicCityChooser } from "@/components/PublicCityChooser";
@@ -58,6 +59,8 @@ export default function CommunityPage() {
   const [mineReloadKey, setMineReloadKey] = useState(0);
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
+  const [photoErrors, setPhotoErrors] = useState<Record<string, string>>({});
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [appeals, setAppeals] = useState<Appeal[]>([]);
@@ -262,6 +265,38 @@ export default function CommunityPage() {
     }
   }
 
+  async function handleDeletePhoto(postId: string, photoId: string): Promise<void> {
+    if (!authToken) return;
+    const key = `${postId}:${photoId}`;
+    setDeletingPhotoId(photoId);
+    setNotice(null);
+    setPhotoErrors((previous) => {
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+    try {
+      await api.deleteCommunityPostPhoto(authToken, postId, photoId);
+      const withoutPhoto = (photos: CommunityPost["photos"] | undefined) =>
+        (photos ?? []).filter((photo) => photo.id !== photoId);
+      setMine((previous) =>
+        previous.map((item) =>
+          item.id === postId ? { ...item, photos: withoutPhoto(item.photos) } : item,
+        ),
+      );
+      setFeedItems((previous) =>
+        previous.map((item) =>
+          item.id === postId ? { ...item, photos: withoutPhoto(item.photos) } : item,
+        ),
+      );
+      setNotice("Фото удалено.");
+    } catch (cause) {
+      setPhotoErrors((previous) => ({ ...previous, [key]: errorMessage(cause) }));
+    } finally {
+      setDeletingPhotoId(null);
+    }
+  }
+
   async function handleDelete(postId: string): Promise<void> {
     if (!authToken) return;
     setDeletingId(postId);
@@ -365,7 +400,9 @@ export default function CommunityPage() {
             </h2>
             <p className="form-hint">
               Опубликованные публикации жителей. В профиле пока нет отображаемого имени,
-              поэтому автор показан нейтральной подписью «{COMMUNITY_AUTHOR_LABEL}».
+              поэтому автор показан нейтральной подписью «{COMMUNITY_AUTHOR_LABEL}». К записям
+              можно прикладывать до 4 фото; они проходят антивирусную проверку, а EXIF/GPS
+              удаляются до публикации.
             </p>
           </div>
 
@@ -428,6 +465,11 @@ export default function CommunityPage() {
                       </span>
                     </div>
                     <p className="post-card__body">{post.body}</p>
+                    <PostPhotoGrid
+                      photos={post.photos}
+                      ariaLabel={`Фото к публикации в ленте города ${post.cityName}`}
+                      altPrefix="Фото к публикации"
+                    />
                     <ReactionBar
                       token={authToken}
                       targetType="COMMUNITY_POST"
@@ -491,7 +533,7 @@ export default function CommunityPage() {
           </div>
           <p className="form-hint community-mine-hint">
             До одобрения модератором публикация видна только вам. Удалить можно любую свою
-            публикацию.
+            публикацию и любое прикреплённое к ней фото.
           </p>
 
           {mineStatus === "idle" || mineStatus === "loading" ? (
@@ -546,6 +588,38 @@ export default function CommunityPage() {
                       </span>
                     </div>
                     <p className="post-card__body">{post.body}</p>
+                    <PostPhotoGrid
+                      photos={post.photos}
+                      ariaLabel="Фото вашей публикации"
+                      altPrefix="Фото вашей публикации"
+                    />
+                    {post.photos && post.photos.length > 0 ? (
+                      <div className="post-photo-actions" role="group" aria-label="Удаление фото публикации">
+                        {post.photos.map((photo, index) => {
+                          const photoKey = `${post.id}:${photo.id}`;
+                          const photoError = photoErrors[photoKey];
+                          return (
+                            <div className="post-photo-actions__item" key={photo.id}>
+                              <button
+                                type="button"
+                                className="button button--secondary"
+                                onClick={() => handleDeletePhoto(post.id, photo.id)}
+                                disabled={deletingPhotoId !== null}
+                              >
+                                {deletingPhotoId === photo.id
+                                  ? "Удаляем фото…"
+                                  : `Удалить фото ${index + 1}`}
+                              </button>
+                              {photoError ? (
+                                <p className="form-error" role="alert">
+                                  {photoError}
+                                </p>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : null}
 
                     {post.status === "NEEDS_REVIEW" ? (
                       <p className="form-hint">

@@ -2,9 +2,11 @@ package com.doghood.community.api.dto;
 
 import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.community.domain.CommunityPostStatus;
+import com.doghood.community.photo.api.dto.CommunityPostPhotoResponse;
 import com.doghood.community.reaction.api.dto.ReactionSummaryResponse;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -15,6 +17,7 @@ import java.util.UUID;
 public record CommunityPostResponse(
         UUID id,
         String body,
+        List<CommunityPostPhotoResponse> photos,
         UUID cityId,
         String cityName,
         CommunityPostStatus status,

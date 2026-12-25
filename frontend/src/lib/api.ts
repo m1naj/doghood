@@ -458,6 +458,7 @@ export type CommunityPostStatus = "NEEDS_REVIEW" | "PUBLISHED" | "REJECTED";
 export type CommunityPost = {
   id: string;
   body: string;
+  photos: Attachment[];
   cityId: string;
   cityName: string;
   status: CommunityPostStatus;
@@ -528,6 +529,7 @@ export type ModerationCommunityPost = {
   postId: string;
   body: string;
   cityName: string;
+  photos: Attachment[];
 };
 
 export type ModerationComment = {
@@ -950,6 +952,10 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   report_photo_not_allowed:
     "В объявлении с профилем собаки используется фото из её профиля.",
   post_not_found: "Публикация не найдена",
+  post_photo_not_allowed:
+    "Фото можно добавлять только к публикации на модерации или к сразу опубликованной публикации доверенного автора.",
+  post_photo_limit_reached: "К публикации можно добавить не больше 4 фото.",
+  photo_not_found: "Фото не найдено или уже удалено.",
   comment_not_found: "Комментарий не найден или уже удалён.",
   comment_not_allowed: "Демо-места нельзя комментировать.",
   invalid_phone: "Укажите корректный номер телефона, например +7 999 123-45-67.",
@@ -1803,6 +1809,25 @@ export const api = {
 
   deleteCommunityPost(token: string, postId: string) {
     return request<void>(`/api/v1/community/posts/${postId}`, { method: "DELETE" }, token);
+  },
+
+  uploadCommunityPostPhoto(token: string, postId: string, file: File) {
+    return request<Attachment>(
+      `/api/v1/community/posts/${postId}/photos`,
+      {
+        method: "POST",
+        body: uploadForm(file),
+      },
+      token,
+    );
+  },
+
+  deleteCommunityPostPhoto(token: string, postId: string, photoId: string) {
+    return request<void>(
+      `/api/v1/community/posts/${postId}/photos/${photoId}`,
+      { method: "DELETE" },
+      token,
+    );
   },
 
   createBlock(token: string, input: BlockInput) {

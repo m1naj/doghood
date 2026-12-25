@@ -21,6 +21,8 @@ import com.doghood.community.api.exception.CommunityPostValidationException;
 import com.doghood.community.api.exception.InvalidCommunityFilterException;
 import com.doghood.community.domain.CommunityPost;
 import com.doghood.community.domain.CommunityPostStatus;
+import com.doghood.community.photo.api.dto.CommunityPostPhotoResponse;
+import com.doghood.community.photo.service.CommunityPostPhotoService;
 import com.doghood.community.reaction.api.dto.ReactionSummaryResponse;
 import com.doghood.community.reaction.service.CommunityReactionService;
 import com.doghood.community.repo.CommunityPostRepository;
@@ -29,6 +31,7 @@ import com.doghood.identity.repo.CityRepository;
 import com.doghood.identity.service.PublisherTrustService;
 import com.doghood.owner.domain.OwnerProfile;
 import com.doghood.owner.repo.OwnerProfileRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -62,6 +65,8 @@ public class CommunityPostService {
     private final BlockVisibilityService blockVisibility;
     private final PublisherTrustService trust;
     private final CommunityReactionService reactions;
+    private final CommunityPostPhotoService postPhotos;
+    private final ApplicationEventPublisher events;
 
     public CommunityPostService(
             CommunityPostRepository posts,
@@ -71,7 +76,9 @@ public class CommunityPostService {
             NotificationService notifications,
             BlockVisibilityService blockVisibility,
             PublisherTrustService trust,
-            CommunityReactionService reactions
+            CommunityReactionService reactions,
+            CommunityPostPhotoService postPhotos,
+            ApplicationEventPublisher events
     ) {
         this.posts = posts;
         this.profiles = profiles;
@@ -81,6 +88,8 @@ public class CommunityPostService {
         this.blockVisibility = blockVisibility;
         this.trust = trust;
         this.reactions = reactions;
+        this.postPhotos = postPhotos;
+        this.events = events;
     }
 
     @Transactional
@@ -171,6 +180,7 @@ public class CommunityPostService {
         CommunityPost post = posts.findById(postId)
                 .filter(candidate -> candidate.getAuthorId().equals(author.userId()))
                 .orElseThrow(CommunityPostNotFoundException::new);
+        events.publishEvent(new CommunityPostDeletingEvent(postId));
         reactions.deleteForPost(postId);
         posts.delete(post);
     }
@@ -189,13 +199,17 @@ public class CommunityPostService {
         for (City city : cities.findAllById(cityIds)) {
             cityNames.put(city.getId(), city.getName());
         }
+        Map<UUID, List<CommunityPostPhotoResponse>> photoDetails =
+                postPhotos.findPhotosForPosts(
+                        found.stream().map(CommunityPost::getId).toList());
         Map<UUID, CommunityPostModerationItem> result = new HashMap<>();
         for (CommunityPost post : found) {
             result.put(post.getId(), new CommunityPostModerationItem(
                     post.getId(),
                     post.getBody(),
                     cityNames.getOrDefault(post.getCityId(), "Город не указан"),
-                    post.getCreatedAt()
+                    post.getCreatedAt(),
+                    photoDetails.getOrDefault(post.getId(), List.of())
             ));
         }
         return result;
@@ -325,11 +339,14 @@ public class CommunityPostService {
     ) {
         List<UUID> ids = rows.stream().map(CommunityPost::getId).toList();
         Map<UUID, ReactionSummaryResponse> summaries = reactions.summariesForPosts(viewerId, ids);
+        Map<UUID, List<CommunityPostPhotoResponse>> photos =
+                postPhotos.findPhotosForPosts(ids);
         List<CommunityPostResponse> result = new ArrayList<>(rows.size());
         for (CommunityPost post : rows) {
             result.add(new CommunityPostResponse(
                     post.getId(),
                     post.getBody(),
+                    photos.getOrDefault(post.getId(), List.of()),
                     post.getCityId(),
                     cityNames.getOrDefault(post.getCityId(), "Город не указан"),
                     post.getStatus(),

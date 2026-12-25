@@ -2959,3 +2959,75 @@ a {
     padding: 0 var(--space-2);
   }
 }
+
+/* P2-8: photos in community posts */
+
+.post-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.post-photo {
+  margin: 0;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+}
+
+.post-photo__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.post-photo-status {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.post-photo-files,
+.post-photo-failures {
+  margin: 0;
+  padding-left: 1.2em;
+  font-size: var(--font-size-small);
+  overflow-wrap: anywhere;
+}
+
+.post-photo-files {
+  color: var(--color-text-muted);
+}
+
+.post-photo-failures {
+  color: var(--color-danger);
+}
+
+.post-photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.post-photo-actions__item {
+  display: grid;
+  gap: var(--space-1);
+}
+
+@media (max-width: 520px) {
+  .post-photos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .post-photo-actions {
+    flex-direction: column;
+  }
+
+  .post-photo-actions__item .button {
+    width: 100%;
+  }
+}

@@ -140,6 +140,7 @@ public class ModerationService {
                 lostPetReports.getModerationItems(lostPetIds);
         Map<UUID, CommunityPostModerationItem> communityPostDetails =
                 communityPosts.getModerationItems(communityPostIds);
+
         Map<UUID, CommunityCommentModerationItem> communityCommentDetails =
                 communityComments.getModerationItems(communityCommentIds);
 
@@ -264,7 +265,8 @@ public class ModerationService {
                     ModerationCommunityPostView postView = new ModerationCommunityPostView(
                             post.id(),
                             post.body(),
-                            post.cityName()
+                            post.cityName(),
+                            post.photos()
                     );
                     items.add(item(
                             ModerationTargetType.COMMUNITY_POST,

@@ -854,6 +854,17 @@ test("moderator publishes a community post and filters the queue by its type", a
       postId: "moderation-post-mock-1",
       body: "Публикация для модерации: гуляем с собакой в парке Сокол по утрам.",
       cityName: "Москва",
+      photos: [
+        {
+          id: "moderation-post-photo-1",
+          mimeType: "image/png",
+          sizeBytes: 68,
+          createdAt: "2026-12-22T11:45:01Z",
+          downloadUrl:
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+          downloadUrlExpiresAt: "2026-12-22T11:50:01Z",
+        },
+      ],
     },
   };
   const queueRequests: URL[] = [];
@@ -897,10 +908,14 @@ test("moderator publishes a community post and filters the queue by its type", a
   await expect(card).toBeVisible();
   await expect(card).toContainText("Публикация сообщества");
   await expect(card).toContainText("Публикация в ленте · Москва");
-  await expect(card).toContainText("Текстовая публикация жителя города; автор не раскрывается.");
+  await expect(card).toContainText("Публикация жителя города; автор не раскрывается.");
   await expect(card).toContainText(postItem.communityPost.body);
+  await expect(card.getByRole("img", { name: "Фото публикации 1" })).toBeVisible();
   await expect(card).toContainText(
-    "Комментарии к публикации проходят отдельную проверку; реакций и вложений в MVP нет.",
+    "Фото проверены антивирусом, EXIF/GPS и комментарии удалены. До решения видны только автору и модераторам.",
+  );
+  await expect(card).toContainText(
+    "Одобрение опубликует пост и его фото в ленте города. До решения публикация и фото видны только автору. Комментарии к публикации проходят отдельную проверку.",
   );
 
   await card.getByRole("button", { name: "Опубликовать пост" }).click();

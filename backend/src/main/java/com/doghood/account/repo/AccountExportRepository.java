@@ -205,6 +205,17 @@ public class AccountExportRepository {
     ) {
     }
 
+    public record CommunityPostPhotoRow(
+            UUID postId,
+            String mimeType,
+            long sizeBytes,
+            boolean metadataStripped,
+            Instant createdAt,
+            Instant antivirusCheckedAt,
+            String storageKey
+    ) {
+    }
+
     public record CommentRow(
             UUID id,
             UUID postId,
@@ -287,6 +298,7 @@ public class AccountExportRepository {
             List<LostPetRow> lostPets,
             List<LostPetReportPhotoRow> lostPetReportPhotos,
             List<PostRow> posts,
+            List<CommunityPostPhotoRow> communityPostPhotos,
             List<CommentRow> comments,
             List<ReactionRow> reactions,
             List<AppealRow> appeals,
@@ -556,6 +568,22 @@ public class AccountExportRepository {
                 row.getString("rejection_comment")
         ), userId);
 
+        List<CommunityPostPhotoRow> communityPostPhotos = jdbc.query("""
+                SELECT p.post_id, p.mime_type, p.size_bytes, p.metadata_stripped,
+                       p.created_at, p.antivirus_checked_at, p.storage_key
+                FROM community_post_photos p
+                JOIN community_posts cp ON cp.id = p.post_id
+                WHERE cp.author_id = ? ORDER BY p.created_at ASC, p.id ASC
+                """, (row, rowNum) -> new CommunityPostPhotoRow(
+                uuid(row, "post_id"),
+                row.getString("mime_type"),
+                row.getLong("size_bytes"),
+                row.getBoolean("metadata_stripped"),
+                instant(row, "created_at"),
+                instant(row, "antivirus_checked_at"),
+                row.getString("storage_key")
+        ), userId);
+
         List<CommentRow> comments = jdbc.query("""
                 SELECT id, post_id, body, status, created_at, updated_at, published_at,
                        moderated_at, rejection_reason, rejection_comment, auto_published
@@ -653,6 +681,7 @@ public class AccountExportRepository {
                 lostPets,
                 lostPetReportPhotos,
                 posts,
+                communityPostPhotos,
                 comments,
                 reactions,
                 appeals,

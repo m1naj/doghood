@@ -7,6 +7,7 @@ import com.doghood.filesecurity.domain.QuarantineStatus;
 import com.doghood.filesecurity.domain.QuarantinedFile;
 import com.doghood.filesecurity.repo.QuarantinedFileRepository;
 import com.doghood.attachments.storage.S3StorageService;
+import com.doghood.community.service.CommunityPostDeletingEvent;
 import com.doghood.moderation.domain.ModerationActionType;
 import com.doghood.moderation.domain.ModerationTargetType;
 import com.doghood.moderation.service.AuditLogService;
@@ -59,7 +60,7 @@ public class QuarantineService {
             String extension,
             String signature
     ) {
-        store(ownerId, dogId, null, rawBytes, mimeType, extension, signature);
+        store(ownerId, dogId, null, null, rawBytes, mimeType, extension, signature);
     }
 
     /**
@@ -75,13 +76,31 @@ public class QuarantineService {
             String extension,
             String signature
     ) {
-        store(ownerId, null, lostPetReportId, rawBytes, mimeType, extension, signature);
+        store(ownerId, null, lostPetReportId, null, rawBytes, mimeType, extension, signature);
+    }
+
+    /**
+     * Stores an infected community-post photo upload. The post row must not be
+     * locked by the caller because this runs in a new transaction and checks
+     * the community_post_id foreign key.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void quarantineForCommunityPost(
+            UUID ownerId,
+            UUID communityPostId,
+            byte[] rawBytes,
+            String mimeType,
+            String extension,
+            String signature
+    ) {
+        store(ownerId, null, null, communityPostId, rawBytes, mimeType, extension, signature);
     }
 
     private void store(
             UUID ownerId,
             UUID dogId,
             UUID lostPetReportId,
+            UUID communityPostId,
             byte[] rawBytes,
             String mimeType,
             String extension,
@@ -96,6 +115,7 @@ public class QuarantineService {
                     ownerId,
                     dogId,
                     lostPetReportId,
+                    communityPostId,
                     storageKey,
                     mimeType,
                     rawBytes.length,
@@ -133,6 +153,13 @@ public class QuarantineService {
     @EventListener
     public void onDogDeleting(DogDeletingEvent event) {
         for (QuarantinedFile file : quarantine.findAllByDogId(event.dogId())) {
+            deleteAfterCommit(file.getStorageKey());
+        }
+    }
+
+    @EventListener
+    public void onCommunityPostDeleting(CommunityPostDeletingEvent event) {
+        for (QuarantinedFile file : quarantine.findAllByCommunityPostId(event.postId())) {
             deleteAfterCommit(file.getStorageKey());
         }
     }

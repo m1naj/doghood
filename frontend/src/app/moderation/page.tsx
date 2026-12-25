@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PostPhotoGrid } from "@/components/PostPhotoGrid";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
 import {
@@ -520,13 +521,24 @@ export default function ModerationPage() {
                           Публикация в ленте · {item.communityPost.cityName}
                         </h3>
                         <p className="moderation-card__meta">
-                          Текстовая публикация жителя города; автор не раскрывается.
+                          Публикация жителя города; автор не раскрывается.
                         </p>
                         <p className="moderation-card__text">{item.communityPost.body}</p>
+                        <PostPhotoGrid
+                          photos={item.communityPost.photos}
+                          ariaLabel="Фото публикации в очереди модерации"
+                          altPrefix="Фото публикации"
+                        />
+                        {item.communityPost.photos && item.communityPost.photos.length > 0 ? (
+                          <p className="form-hint">
+                            Фото проверены антивирусом, EXIF/GPS и комментарии удалены. До
+                            решения видны только автору и модераторам.
+                          </p>
+                        ) : null}
                         <p className="form-hint">
-                          Одобрение опубликует пост в ленте города. До решения публикация
-                          видна только автору. Комментарии к публикации проходят отдельную
-                          проверку; реакций и вложений в MVP нет.
+                          Одобрение опубликует пост и его фото в ленте города. До решения
+                          публикация и фото видны только автору. Комментарии к публикации
+                          проходят отдельную проверку.
                         </p>
                       </>
                     ) : null}

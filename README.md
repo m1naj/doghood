@@ -44,13 +44,18 @@ Key decisions:
   blocking and post-author notifications), and reactions «Поддержать»/«Лапа»
   on published posts and comments are implemented (P2-5: set/switch/remove per
   user, block-aware aggregated counts, rate limit, no pre-moderation or
-  notifications), and comments on published non-demo place cards are
+  notifications), comments on published non-demo place cards are
   implemented (P2-6: newest-first list, pre-moderation with trusted bypass,
   rejections/appeals, reports, blocking, own statuses/deletion; comments do not
-  affect place ratings). User-level blocking across community
+  affect place ratings), and **post photos are implemented (P2-8)**: up to four
+  JPEG/PNG/WebP images per post, scanned fail-closed, EXIF/GPS/comments stripped,
+  stored privately and shown with short-lived signed URLs; photos can be added
+  while a post awaits moderation or by a currently trusted author of an
+  auto-published post, and the author can delete them in any status. User-level
+  blocking across community
   posts, lost pets, place reviews and public dog cards (P2-1/P2-2), reports
   (P0-2) and notifications (P1-3) are implemented; next P2 community features
-  are photos and author profiles; separate groups/DMs are not needed now.
+  are author display profiles and photos on comments; separate groups/DMs are not needed now.
 - **Moderation:** new publications pass pre-moderation within up to 24 hours;
   rejection includes a reason and can be appealed. Since P2-3, users with the
   trusted-publisher flag (`Доверенный автор`) bypass pre-moderation for community
@@ -61,7 +66,10 @@ Key decisions:
   immediately. Reactions on posts and comments (P2-5) are lightweight and are
   not pre-moderated; they are available only on published content. Place
   comments (P2-6) follow the same pre-moderation/trusted-bypass rule as
-  community comments and apply only to published non-demo places.
+  community comments and apply only to published non-demo places. Post photos
+  (P2-8) share the post's moderation decision (the queue previews them, approval
+  publishes them together with the post) and cannot be appended by a regular
+  author after moderation.
 - **Registration:** email + password with email confirmation (phone/social
   login later); Russian at launch. Optional phone verification for trusted
   status (P2-3) now uses a free **Telegram bot** contact-sharing flow (P2-7);
@@ -90,9 +98,10 @@ notifications; improved lost-pet reports; public card discovery. **P2 growth** �
 community comments/reactions/photos/author profiles (user-level blocking across
 the community feed, lost pets, place reviews and public dog cards is implemented
 as P2-1/P2-2, trusted publishers with instant publication as P2-3, comments on
-community posts with moderation/trusted bypass as P2-4, and reactions on posts
-and comments as P2-5, and comments on published non-demo place cards as P2-6);
-place photos; more cities.
+community posts with moderation/trusted bypass as P2-4, reactions on posts
+and comments as P2-5, comments on published non-demo place cards as P2-6, free
+Telegram-bot phone verification as P2-7, and photos in community posts as
+P2-8); place photos; more cities.
 
 The repository currently implements the technical baseline through slice 8,
 **all five P0 slices** (P0-1 email confirmation, P0-2 moderation/admin panel,
@@ -125,8 +134,11 @@ rejections/appeals, reports/blocking, own lists/deletion and export/erasure) and
 **P2-7 Telegram-bot phone verification** (free one-time deep-link + Telegram
 contact-sharing flow replacing the legacy email-code test mode, which is now
 disabled by default; verified E.164 phone still auto-grants trust after
-email+phone verification). All five P0 slices, all five P1 slices and the first
-seven P2 slices are implemented. Production email
+email+phone verification) and **P2-8 community post photos** (`V27`, up to four
+AV-scanned, EXIF/GPS-stripped private JPEG/PNG/WebP photos per post, signed URLs
+in feeds/own lists/moderation previews, author deletion and quarantine/export/
+erasure cleanup). All five P0 slices, all five P1 slices and the first
+eight P2 slices are implemented. Production email
 provider/sender domain/DNS configuration, production Telegram bot
 token/webhook HTTPS hosting and operational Telegram Bot API monitoring, a real
 SMS fallback for users without Telegram (P2-7 now covers phone verification
@@ -330,9 +342,11 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | POST | `/api/v1/moderation/lost-pet-reports/{id}/approve` | moderator/admin | Publish the report as `ACTIVE` with `publishedAt`/`expiresAt` |
 | POST | `/api/v1/moderation/lost-pet-reports/{id}/reject` | moderator/admin | Reject a pending report with `{reason, comment?}` |
 | POST | `/api/v1/community/posts` | yes | Create a text post in the owner's city feed; `NEEDS_REVIEW` for regular users, immediately `PUBLISHED` + community notification for trusted publishers |
-| GET | `/api/v1/community/posts?cityId=&limit=&offset=` | no | Public read: published posts of `cityId` (required for guests; fallback to profile city for authenticated callers without `cityId`), newest first; each post includes a block-aware `reactions` summary |
-| GET | `/api/v1/community/posts/mine` | yes | Caller's own posts with statuses and rejection reason/comment |
-| DELETE | `/api/v1/community/posts/{id}` | yes | Author deletes own post (any status); others get the same 404; comments on the post are cascade-deleted |
+| GET | `/api/v1/community/posts?cityId=&limit=&offset=` | no | Public read: published posts of `cityId` (required for guests; fallback to profile city for authenticated callers without `cityId`), newest first; each post includes `photos` (short-lived signed URLs, ordered oldest first) and a block-aware `reactions` summary |
+| GET | `/api/v1/community/posts/mine` | yes | Caller's own posts with statuses, rejection reason/comment and `photos` (signed URLs; includes photos of rejected/pending posts for their author) |
+| DELETE | `/api/v1/community/posts/{id}` | yes | Author deletes own post (any status); others get the same 404; comments, reactions, photos, quarantined uploads and their private storage objects are cascade-deleted |
+| POST | `/api/v1/community/posts/{postId}/photos` | yes | Attach one photo (`multipart file`, JPEG/PNG/WebP ≤10 MB, ClamAV fail-closed, EXIF/GPS/comment stripping, private storage; `201` photo with signed URL). Allowed while the post is `NEEDS_REVIEW`, or on a `PUBLISHED` `autoPublished` post while its author is still trusted; max 4 per post; foreign/missing post `404 post_not_found`, wrong status/trust `409 post_photo_not_allowed`, fifth photo `409 post_photo_limit_reached`, invalid files `400`/`413`/`422` as uploads; rate-limited by `upload-user` |
+| DELETE | `/api/v1/community/posts/{postId}/photos/{photoId}` | yes | Author deletes a photo from own post in any status (`204`, private object removed); foreign/missing post `404 post_not_found`, missing/already-deleted photo `404 photo_not_found` |
 | GET | `/api/v1/community/posts/{postId}/comments?limit=&offset=` | no | Public read of published comments on a published post, oldest first; each comment (and post) includes a `reactions` summary; hidden/missing/not-yet-published post `404 post_not_found`; block-hidden authors excluded mutually for authenticated viewers |
 | POST | `/api/v1/community/posts/{postId}/comments` | yes | Comment on a published post (`{body}` 1..1000 chars); regular users get `NEEDS_REVIEW`, trusted publishers get immediately `PUBLISHED` with `autoPublished=true` and a notification to the post author; `404 post_not_found`, `400 validation_error`/`profile_city_required`, rate-limited by `community-comment-user` |
 | GET | `/api/v1/community/comments/mine` | yes | Caller's own comments (any status) with rejection reason/comment |
@@ -366,7 +380,7 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | PATCH | `/api/v1/admin/users/{id}/trust` | admin | Grant/revoke trusted-publisher flag (`{trusted}`); manual grant works without phone, revoke works even with verified phone+email; audited as `USER_TRUST_GRANTED`/`USER_TRUST_REVOKED`; repeat action `409 admin_conflict` |
 | POST | `/api/v1/admin/users/{id}/block` | admin | Block account with required `{reason}`; revokes all sessions |
 | POST | `/api/v1/admin/users/{id}/unblock` | admin | Unblock account |
-| GET | `/api/v1/admin/quarantine?status=&limit=&offset=` | admin | Quarantine metadata list (`QUARANTINED` default / `PURGED` / `ALL`; no storage keys or download URLs) |
+| GET | `/api/v1/admin/quarantine?status=&limit=&offset=` | admin | Quarantine metadata list (`QUARANTINED` default / `PURGED` / `ALL`; no storage keys or download URLs); targets include `dogId`, `lostPetReportId` or `communityPostId` |
 | POST | `/api/v1/admin/quarantine/{id}/purge` | admin | Mark quarantined file purged, delete its private object, audit `QUARANTINE_PURGED` |
 | GET | `/api/v1/admin/audit?limit=&offset=` | admin | Append-only audit journal newest first (actor, action, target ids, structured details); tombstoned actors/targets have emails hidden |
 
@@ -697,7 +711,7 @@ until the product auth decision is made.
   | `community-reaction-user` | 120/h | setting/switching/removing a reaction on a community post or comment per authenticated user (P2-5) |
   | `place-comment-user` | 20/h | creating a comment on a place card per authenticated user (P2-6) |
   | `phone-code-user` / `phone-code-phone` | 5/h / 5/h | requesting a Telegram verification link per authenticated user / processing a phone contact for a normalized phone number (also used by the legacy email-code test mode) (P2-3, P2-7) |
-  | `upload-user` | 30/h | dog photo and health attachment uploads per authenticated user (before file validation/scan) |
+  | `upload-user` | 30/h | dog photo, health attachment, lost-pet report photo and community post photo uploads per authenticated user (before file validation/scan; P2-8 reuses it for post photos) |
   | `household-invite-user` | 10/h | family invitations sent by the household owner per user (P1-2) |
 
 - **Public read allowlist (GET only, `permitAll`):** `/api/v1/cities`,
@@ -1650,8 +1664,8 @@ until the product auth decision is made.
   do not create a block journal or reason, and do not affect guest-visible
   content (no viewer identity); no author display names so labels are neutral;
   at the time of P2-1/P2-2, comments/reactions/photos/author profiles and place
-  photos/comments remained P2 (community comments, reactions and place comments
-  were added later in P2-4, P2-5 and P2-6).
+  photos/comments remained P2 (community comments, reactions, post photos and
+  place comments were added later in P2-4, P2-5, P2-8 and P2-6).
   User-level blocking is per-author globally across the supported content
   types, not per-content-type scoped.
 
@@ -2098,6 +2112,100 @@ until the product auth decision is made.
   availability/legal review remain operational/product open items; no
   admin-visible Telegram link history; no SMS yet.
 
+### Photos in community posts (P2-8)
+
+- **Approach:** a community post can carry up to **4 photos** (JPEG/PNG/WebP,
+  each ≤10 MB) through the same fail-closed antivirus scan, lossless
+  EXIF/GPS/XMP/comment/trailing-data stripping and private S3 storage as dog and
+  lost-pet photos. Photos are attached by the post author after creation, share
+  the post's moderation decision, and are exposed only as short-lived signed
+  URLs; original filenames/client MIME types, storage keys and metadata are
+  never returned. There is no separate media-moderation queue in this slice.
+- **Schema:** `V27__community_post_photos.sql` adds `community_post_photos`
+  (`id`, `post_id` FK `community_posts` cascade, `owner_id` FK `app_users`
+  cascade, unique random `storage_key`, `mime_type` restricted to JPEG/PNG/WebP,
+  `size_bytes > 0`, `antivirus_checked_at`, `metadata_stripped`, `created_at`,
+  ordered post index and owner index). `quarantined_files` gains nullable
+  `community_post_id` (FK cascade); its target-present check now accepts a dog,
+  lost-pet report or community post and receives an index for post quarantine.
+- **Append/delete rules:** `POST /api/v1/community/posts/{postId}/photos`
+  (`multipart file`, authenticated, `upload-user` 30/h before validation/scan)
+  returns `201` photo metadata + signed URL. Upload is allowed while the post
+  is `NEEDS_REVIEW`, or on a `PUBLISHED` `autoPublished` post while its author
+  is still a trusted publisher; otherwise `409 post_photo_not_allowed`. This
+  prevents adding unreviewed media to a post already approved by a moderator or
+  to a post whose author lost trust. Foreign/missing post `404 post_not_found`
+  (indistinguishable); fifth photo `409 post_photo_limit_reached` (capacity
+  checked under the post row lock after file inspection and again before
+  storage). Invalid/oversized/infected files return the shared upload errors
+  (`400 unsupported_file_type`/`empty_file`/`invalid_file`, `413
+  file_too_large`, `422 file_infected`, `503 file_scan_unavailable`). `DELETE
+  /api/v1/community/posts/{postId}/photos/{photoId}` lets the post author
+  delete a photo in any post status (`204`, private object removed after
+  commit; missing/already deleted `404 photo_not_found`; foreign/missing post
+  `404 post_not_found`).
+- **Moderation/feed/own list:** the `COMMUNITY_POST` moderation queue view
+  includes ordered `photos` signed previews (`communityPost.photos`); own list
+  includes photos in any status (rejected/pending only for the author); the
+  public city feed includes photos only for published posts, where they are
+  visible alongside the text/reactions/comments. Responses expose no author
+  id/email/display name, storage key or filename. Blocking, reports, appeals,
+  notifications and reactions continue to target the post as a whole.
+- **Quarantine/cleanup/export/erasure:** infected photo uploads create no photo
+  row and are isolated in `quarantine/` against `community_post_id` (no dog or
+  report target); admin quarantine list exposes `communityPostId` without keys,
+  URLs or filenames, and purge deletes the private object (`QUARANTINE_PURGED`).
+  Post deletion publishes `CommunityPostDeletingEvent`; photo rows and
+  quarantine rows cascade in PostgreSQL and their private MinIO/S3 objects are
+  deleted after commit. Account erasure includes `community_post_photos` keys
+  in its post-commit object cleanup and removes photo/post/quarantine rows. The
+  JSON export adds `communityPostPhotos` with temporary signed links,
+  `metadataStripped` and AV timestamp (no keys/filenames).
+- **Frontend:** `/community/new` has an optional multi-file picker (client
+  checks ≤4 files and ≤10 MB each; JPEG/PNG/WebP accept hint), uploads selected
+  photos sequentially after creating the post, shows upload progress, keeps
+  already-uploaded photos and failed filenames with «Повторить загрузку фото»
+  on partial failure, and explains AV/EXIF/GPS handling. Published feed cards,
+  «Мои публикации» and the moderation queue render signed photos via
+  `PostPhotoGrid`; own post cards have «Удалить фото N» with inline error
+  recovery, removing the photo from both own list and a matching feed card.
+- **Tests/live (P2-8):** `CommunityPostPhotosIntegrationTest` (2 tests,
+  Testcontainers PostgreSQL V27 + MinIO + stub antivirus: auth/foreign/
+  validation, JPEG EXIF/GPS/comment/trailing stripping and PNG pass-through,
+  queue previews, own list, public approval, regular-author append lock,
+  author delete + object cleanup, per-post limit and slot reuse, rejected post
+  lock, post-delete cleanup, trusted grant/revoke append lock/delete, export,
+  account erasure, quarantine row/object lifecycle with the stub scanner; and
+  infected verdict response with admin quarantine list/purge/post-delete object
+  cleanup) and
+  `RateLimitIntegrationTest.communityPostPhotosReuseUploadLimitBeforeFileValidation`.
+  Full backend `./mvnw -B verify` passed **112 tests**; updated Playwright
+  `tests/community.spec.ts` (photo picker validation/partial-failure retry and
+  feed/mine photo display + delete with error retry) and
+  `tests/moderation.spec.ts` (photo preview) → full suite **142 tests**;
+  lint/typecheck/build 0. Live check against real backend + PostgreSQL V27 +
+  Mailpit/MinIO + real ClamAV passed **241 assertions**: V27
+  schema/constraints/indexes, invalid uploads, real sanitized JPEG/PNG download
+  from MinIO, queue/feed/own visibility, append lock, delete + private object
+  removal, 4-photo limit/replacement, rejected post rules, post-delete cleanup,
+  trusted grant/revoke flow, real ClamAV clean scans + real ClamAV outage
+  failing closed (`503`) with no rows, a local zINSTREAM proxy injecting
+  `Eicar-Test-Signature FOUND` for `422 file_infected` quarantine + admin
+  list/purge + post-delete quarantine cleanup, `upload-user` 429 with
+  hashed-only buckets, export signed links, erasure cleanup, clean logs with no
+  secrets/PII/markers; synthetic rows and bucket cleaned; backend stopped, port
+  8080 free.
+- **Limits / not in this slice:** no photos on comments, no replies/editing/
+  alt-text/order controls or per-photo reports/takedown (reports/blocks target
+  the whole post); no additional human media moderation/image classification,
+  thumbnails, compression or CDN caching (sanitized originals ≤10 MB are
+  served through 5-minute signed URLs); photos are added at post creation with
+  retry on the success panel (no add-photo control in «Мои публикации» for an
+  existing pending post; deleting/re-posting works); rejected posts keep
+  photos visible to their author until post deletion/appeal; photos on a
+  trusted post remain after trust revocation (only appends are blocked) and
+  authors still manage their own photos; author display profiles remain open.
+
 ## Checks
 
 ```bash
@@ -2174,8 +2282,9 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   directory with PostGIS nearby search, filters, detail cards and gated demo
   fixtures, place suggestions, moderated reviews with averages, the moderation
   queue with an audit trail, lost/found pet reports with approximate zones,
-  expiry, author close and moderation, and the city-local text community feed
-  with pre-moderation, own-post statuses and author deletion.
+  expiry, author close and moderation, and the city-local community feed with
+  pre-moderation, own-post statuses, author deletion and up to four
+  AV-scanned/EXIF-stripped private post photos per post (P2-8).
 - Frontend flows: mobile-first auth/onboarding with city search, email
   confirmation at `/verify-email` (pending screen with resend, token
   verification, invalid/expired-link recovery and manual resend request), dog
@@ -2186,7 +2295,11 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   lost-pet board and creation form on `/lost-pets` and `/lost-pets/new` (report
   photo/linked-dog preview, optional photo upload, +30-day extension, close
   after found), the
-  public city feed on `/community` with `/community/new` post form, expandable
+  public city feed on `/community` with `/community/new` post form (photo picker
+  for up to 4 JPEG/PNG/WebP files, client-side count/size validation, upload
+  progress/retry after partial failure and sanitized-photo hints), signed photo
+  grids in the feed, «Мои публикации» and the moderation queue, own-photo
+  deletion in «Мои публикации» (with inline error recovery), expandable
   comments under published posts (loading/empty/error/retry, post
   comment/trusted instant publication, own statuses, report and block comment
   authors), reaction chips/buttons «Поддержать»/«Лапа» with counts on feed posts
@@ -2236,12 +2349,14 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   publication, P2-4 community comments with moderation/trusted bypass,
   reports, blocking and notifications, P2-5 reactions on published posts and
   comments with block-aware counts, P2-6 place comments with
-  moderation/trusted bypass, reports/blocking and own lists, and P2-7 free
-  Telegram-bot phone verification (contact-sharing deep-link flow) are
-  implemented. Still not implemented:
+  moderation/trusted bypass, reports/blocking and own lists, P2-7 free
+  Telegram-bot phone verification (contact-sharing deep-link flow) and P2-8
+  community post photos (up to 4 per post, fail-closed AV, EXIF/GPS stripping,
+  private signed URLs, moderation previews, author deletion, quarantine/export/
+  erasure cleanup) are implemented. Still not implemented:
   radius-based lost-pet alerts (current nearby notifications are city-local;
-  open question #17); **P2** community photos/author
-  profiles, reactions on other content types, place photos, place comment
+  open question #17); **P2** community author display profiles, photos on
+  comments, reactions on other content types, place photos, place comment
   replies/editing/photos and reactions on place comments. An SMS fallback for
   users without Telegram is not connected yet (P2-7 verifies phones via the
   free Telegram bot; the legacy email test mode is disabled by default). Also not
@@ -2259,7 +2374,7 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   unverified in the Москва test city, and are disabled/hidden when
   `DOG_PLACES_DEMO_FIXTURES=false` (the backend default is `false`; local demo
   checks set `DOG_PLACES_DEMO_FIXTURES=true`). User-created suggestions, reviews,
-  lost-pet reports, community posts, comments, reactions and public dog cards/
+  lost-pet reports, community posts, post photos, comments, reactions and public dog cards/
   reports are fictional only in tests/live checks and are cleaned up there (no public cards
   are seeded).
 - Slice-2 technical assumptions (not final product decisions): email/password

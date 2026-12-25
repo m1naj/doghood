@@ -27,7 +27,9 @@ public class AccountErasureRepository {
                 SELECT storage_key FROM lost_pet_report_photos WHERE owner_id = ?
                 UNION
                 SELECT storage_key FROM quarantined_files WHERE owner_id = ?
-                """, String.class, userId, userId, userId);
+                UNION
+                SELECT storage_key FROM community_post_photos WHERE owner_id = ?
+                """, String.class, userId, userId, userId, userId);
     }
 
     public void eraseOwnedContent(UUID userId, String email) {
@@ -72,6 +74,7 @@ public class AccountErasureRepository {
                   AND target_id IN (SELECT id FROM community_posts WHERE author_id = ?)
                 """, userId);
         jdbc.update("DELETE FROM community_comments WHERE author_id = ?", userId);
+        jdbc.update("DELETE FROM community_post_photos WHERE owner_id = ?", userId);
         jdbc.update("DELETE FROM community_posts WHERE author_id = ?", userId);
         jdbc.update("DELETE FROM moderation_appeals WHERE appellant_id = ?", userId);
         jdbc.update("DELETE FROM content_reports WHERE reporter_id = ?", userId);

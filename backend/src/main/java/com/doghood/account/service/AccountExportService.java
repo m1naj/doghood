@@ -10,6 +10,7 @@ import com.doghood.account.api.dto.AccountExportResponse.CityInfo;
 import com.doghood.account.api.dto.AccountExportResponse.CommunityCommentExport;
 import com.doghood.account.api.dto.AccountExportResponse.CommunityReactionExport;
 import com.doghood.account.api.dto.AccountExportResponse.CommunityPostExport;
+import com.doghood.account.api.dto.AccountExportResponse.CommunityPostPhotoExport;
 import com.doghood.account.api.dto.AccountExportResponse.DogExport;
 import com.doghood.account.api.dto.AccountExportResponse.HealthEventExport;
 import com.doghood.account.api.dto.AccountExportResponse.LostPetReportExport;
@@ -28,6 +29,7 @@ import com.doghood.account.repo.AccountExportRepository.AttachmentRow;
 import com.doghood.account.repo.AccountExportRepository.BlockRow;
 import com.doghood.account.repo.AccountExportRepository.CityRow;
 import com.doghood.account.repo.AccountExportRepository.CommentRow;
+import com.doghood.account.repo.AccountExportRepository.CommunityPostPhotoRow;
 import com.doghood.account.repo.AccountExportRepository.CompletionRow;
 import com.doghood.account.repo.AccountExportRepository.DogRow;
 import com.doghood.account.repo.AccountExportRepository.HealthEventRow;
@@ -103,6 +105,22 @@ public class AccountExportService {
             ));
         }
 
+        List<CommunityPostPhotoExport> communityPostPhotos =
+                new ArrayList<>(data.communityPostPhotos().size());
+        for (CommunityPostPhotoRow row : data.communityPostPhotos()) {
+            S3StorageService.PresignedDownload download = storage.presignGet(row.storageKey(), fileLinkTtl);
+            communityPostPhotos.add(new CommunityPostPhotoExport(
+                    row.postId(),
+                    row.mimeType(),
+                    row.sizeBytes(),
+                    row.metadataStripped(),
+                    row.createdAt(),
+                    row.antivirusCheckedAt(),
+                    download.url(),
+                    download.expiresAt()
+            ));
+        }
+
         List<LostPetReportPhotoExport> lostPetPhotos = new ArrayList<>(data.lostPetReportPhotos().size());
         for (LostPetReportPhotoRow row : data.lostPetReportPhotos()) {
             S3StorageService.PresignedDownload download = storage.presignGet(row.storageKey(), fileLinkTtl);
@@ -146,6 +164,7 @@ public class AccountExportService {
                 data.lostPets().stream().map(this::toLostPet).toList(),
                 lostPetPhotos,
                 data.posts().stream().map(this::toPost).toList(),
+                communityPostPhotos,
                 data.comments().stream().map(this::toComment).toList(),
                 data.reactions().stream().map(this::toReaction).toList(),
                 data.appeals().stream().map(this::toAppeal).toList(),

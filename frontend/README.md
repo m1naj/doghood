@@ -222,17 +222,30 @@ expiry, then the page polls `/api/v1/me/phone/telegram/status` every 1.5 s. On
 `FAILED` (`phone_already_used` mapped to a clear message) and `EXPIRED` show
 inline errors. Playwright `tests/trusted-publishers.spec.ts` covers start retry,
 deep link presence, polling and auto-granted trust.
+Community post photos (P2-8): `/community/new` has an optional multi-file photo
+picker (JPEG/PNG/WebP, up to 4 files ≤10 MB each; client-side count/size
+validation), uploads photos sequentially after the post is created, shows
+progress and keeps the created-post panel with failed filenames plus
+«Повторить загрузку фото» after partial failure, and explains AV/EXIF/GPS
+handling. Published feed cards, own posts and the moderation queue render
+signed photo grids via `PostPhotoGrid`; all images use the API-provided
+short-lived URLs (never storage keys/filenames). «Мои публикации» shows each
+own photo with an «Удалить фото N» button, inline error recovery and updates
+both the own list and a matching feed card after deletion. Playwright
+`tests/community.spec.ts` adds photo-picker/validation/retry and feed/mine
+delete-with-error-recovery scenarios; `tests/moderation.spec.ts` checks the
+moderation photo preview.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
-never stored exactly). The community is a text-only city feed with
+never stored exactly). The community is a city feed with optional photos and
 pre-moderation (bypassed for trusted publishers), P2-1/P2-2 user-level blocking
 across community posts, lost pets, place reviews and public dog cards, P2-3
 trusted publishers, P2-4 top-level comments on published posts with
 moderation/trusted bypass, reports and blocking, P2-5 reactions on posts and
-comments, P2-6 comments on published non-demo place cards, and P2-7 free
-Telegram-bot phone verification; comment
+comments, P2-6 comments on published non-demo place cards, P2-7 free
+Telegram-bot phone verification and P2-8 community post photos; comment
 replies/editing, comment photos, reactions on other content,
-groups, media, author display names,
+groups, author display names,
 change-verified-phone UI, admin block visibility and guest-visible blocking are
 not implemented, and phone verification currently requires a Telegram account
 with that phone number (the legacy email test mode is disabled by default and
