@@ -33,6 +33,15 @@ public class AccountExportRepository {
     public record AccountRow(
             UUID id,
             String email,
+            String username,
+            String displayName,
+            String bio,
+            String avatarStorageKey,
+            String avatarMimeType,
+            Long avatarSizeBytes,
+            Boolean avatarMetadataStripped,
+            Instant avatarCreatedAt,
+            Instant avatarAntivirusCheckedAt,
             String role,
             boolean emailVerified,
             Instant createdAt,
@@ -44,6 +53,12 @@ public class AccountExportRepository {
             boolean trustedPublisher,
             String trustedSource,
             Instant trustedAt
+    ) {
+    }
+
+    public record FollowingRow(
+            String username,
+            String displayName
     ) {
     }
 
@@ -304,6 +319,7 @@ public class AccountExportRepository {
             List<AppealRow> appeals,
             List<ReportRow> reports,
             List<BlockRow> blocks,
+            List<FollowingRow> authorFollowing,
             NotificationPreferenceRow notificationPreferences
     ) {
     }
@@ -318,6 +334,13 @@ public class AccountExportRepository {
         AccountRow account = jdbc.query("""
                 SELECT u.id, u.email, u.role, u.email_verified_at, u.created_at,
                        p.locale, p.onboarding_completed_at,
+                       p.username, p.display_name, p.bio,
+                       pa.storage_key AS avatar_storage_key,
+                       pa.mime_type AS avatar_mime_type,
+                       pa.size_bytes AS avatar_size_bytes,
+                       pa.metadata_stripped AS avatar_metadata_stripped,
+                       pa.created_at AS avatar_created_at,
+                       pa.antivirus_checked_at AS avatar_antivirus_checked_at,
                        c.id AS city_id, c.name AS city_name, c.region AS city_region,
                        c.country_code AS city_country_code, c.time_zone AS city_time_zone,
                        c.is_demo AS city_demo, c.center_lat AS city_center_lat,
@@ -326,6 +349,7 @@ public class AccountExportRepository {
                        u.trusted_source, u.trusted_at
                 FROM app_users u
                 LEFT JOIN owner_profiles p ON p.user_id = u.id
+                LEFT JOIN profile_avatars pa ON pa.user_id = u.id
                 LEFT JOIN cities c ON c.id = p.city_id
                 WHERE u.id = ? AND u.deleted_at IS NULL
                 """, (row, rowNum) -> {
@@ -343,6 +367,15 @@ public class AccountExportRepository {
             return new AccountRow(
                     uuid(row, "id"),
                     row.getString("email"),
+                    row.getString("username"),
+                    row.getString("display_name"),
+                    row.getString("bio"),
+                    row.getString("avatar_storage_key"),
+                    row.getString("avatar_mime_type"),
+                    row.getObject("avatar_size_bytes", Long.class),
+                    row.getObject("avatar_metadata_stripped", Boolean.class),
+                    instant(row, "avatar_created_at"),
+                    instant(row, "avatar_antivirus_checked_at"),
                     row.getString("role"),
                     instant(row, "email_verified_at") != null,
                     instant(row, "created_at"),
@@ -653,6 +686,17 @@ public class AccountExportRepository {
                 instant(row, "created_at")
         ), userId);
 
+        List<FollowingRow> authorFollowing = jdbc.query("""
+                SELECT p.username, p.display_name
+                FROM author_follows f
+                JOIN owner_profiles p ON p.user_id = f.followee_id
+                WHERE f.follower_id = ?
+                ORDER BY f.created_at DESC, f.followee_id ASC
+                """, (row, rowNum) -> new FollowingRow(
+                row.getString("username"),
+                row.getString("display_name")
+        ), userId);
+
         NotificationPreferenceRow notificationPreferences = jdbc.query("""
                 SELECT reminders_email, reminders_push, lost_pets_email, lost_pets_push,
                        moderation_email, moderation_push, community_email, community_push
@@ -687,6 +731,7 @@ public class AccountExportRepository {
                 appeals,
                 reports,
                 blocks,
+                authorFollowing,
                 notificationPreferences
         );
     }

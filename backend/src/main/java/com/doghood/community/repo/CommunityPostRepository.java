@@ -42,6 +42,44 @@ public interface CommunityPostRepository extends JpaRepository<CommunityPost, UU
 
     List<CommunityPost> findAllByAuthorIdOrderByCreatedAtDescIdDesc(UUID authorId);
 
+    @Query("""
+            select post from CommunityPost post
+            where post.authorId in :authorIds
+              and post.status = :status
+              and post.authorId not in :excludedAuthorIds
+            """)
+    List<CommunityPost> findVisibleByAuthors(
+            @Param("authorIds") List<UUID> authorIds,
+            @Param("status") CommunityPostStatus status,
+            @Param("excludedAuthorIds") List<UUID> excludedAuthorIds,
+            Pageable pageable
+    );
+
+    @Query("""
+            select count(post) from CommunityPost post
+            where post.authorId in :authorIds
+              and post.status = :status
+              and post.authorId not in :excludedAuthorIds
+            """)
+    long countVisibleByAuthors(
+            @Param("authorIds") List<UUID> authorIds,
+            @Param("status") CommunityPostStatus status,
+            @Param("excludedAuthorIds") List<UUID> excludedAuthorIds
+    );
+
+    @Query("""
+            select post from CommunityPost post
+            where post.authorId = :authorId
+              and post.status = :status
+            """)
+    List<CommunityPost> findPublishedByAuthor(
+            @Param("authorId") UUID authorId,
+            @Param("status") CommunityPostStatus status,
+            Pageable pageable
+    );
+
+    long countByAuthorIdAndStatus(UUID authorId, CommunityPostStatus status);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select post from CommunityPost post where post.id = :id")
     Optional<CommunityPost> findForUpdate(@Param("id") UUID id);

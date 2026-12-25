@@ -12,6 +12,7 @@ import com.doghood.account.api.dto.AccountExportResponse.CommunityReactionExport
 import com.doghood.account.api.dto.AccountExportResponse.CommunityPostExport;
 import com.doghood.account.api.dto.AccountExportResponse.CommunityPostPhotoExport;
 import com.doghood.account.api.dto.AccountExportResponse.DogExport;
+import com.doghood.account.api.dto.AccountExportResponse.FollowingExport;
 import com.doghood.account.api.dto.AccountExportResponse.HealthEventExport;
 import com.doghood.account.api.dto.AccountExportResponse.LostPetReportExport;
 import com.doghood.account.api.dto.AccountExportResponse.LostPetReportPhotoExport;
@@ -19,6 +20,7 @@ import com.doghood.account.api.dto.AccountExportResponse.NotificationPreferences
 import com.doghood.account.api.dto.AccountExportResponse.PlaceCommentExport;
 import com.doghood.account.api.dto.AccountExportResponse.PlaceReviewExport;
 import com.doghood.account.api.dto.AccountExportResponse.PlaceSuggestionExport;
+import com.doghood.account.api.dto.AccountExportResponse.ProfileAvatarExport;
 import com.doghood.account.api.dto.AccountExportResponse.ReminderCompletionExport;
 import com.doghood.account.api.dto.AccountExportResponse.ReminderExport;
 import com.doghood.account.api.dto.AccountExportResponse.SubmittedReportExport;
@@ -32,6 +34,7 @@ import com.doghood.account.repo.AccountExportRepository.CommentRow;
 import com.doghood.account.repo.AccountExportRepository.CommunityPostPhotoRow;
 import com.doghood.account.repo.AccountExportRepository.CompletionRow;
 import com.doghood.account.repo.AccountExportRepository.DogRow;
+import com.doghood.account.repo.AccountExportRepository.FollowingRow;
 import com.doghood.account.repo.AccountExportRepository.HealthEventRow;
 import com.doghood.account.repo.AccountExportRepository.LostPetReportPhotoRow;
 import com.doghood.account.repo.AccountExportRepository.LostPetRow;
@@ -146,12 +149,17 @@ public class AccountExportService {
                     ));
         }
 
+        ProfileAvatarExport avatar = toProfileAvatar(data.account());
+        List<FollowingExport> following = data.authorFollowing().stream()
+                .map(this::toFollowing)
+                .toList();
+
         return new AccountExportResponse(
                 1,
                 now,
                 "Attachment download links expire at downloadUrlExpiresAt. Passwords, sessions, "
                         + "other users' personal data and quarantined/rejected uploads are not included.",
-                toAccountInfo(data.account()),
+                toAccountInfo(data.account(), avatar),
                 data.dogs().stream().map(this::toDog).toList(),
                 attachments,
                 data.healthEvents().stream().map(this::toHealthEvent).toList(),
@@ -170,8 +178,30 @@ public class AccountExportService {
                 data.appeals().stream().map(this::toAppeal).toList(),
                 data.reports().stream().map(this::toReport).toList(),
                 data.blocks().stream().map(this::toBlock).toList(),
+                following,
                 toNotificationPreferences(data.notificationPreferences())
         );
+    }
+
+    private ProfileAvatarExport toProfileAvatar(AccountRow row) {
+        if (row.avatarStorageKey() == null) {
+            return null;
+        }
+        S3StorageService.PresignedDownload download =
+                storage.presignGet(row.avatarStorageKey(), fileLinkTtl);
+        return new ProfileAvatarExport(
+                row.avatarMimeType(),
+                row.avatarSizeBytes() == null ? 0L : row.avatarSizeBytes(),
+                Boolean.TRUE.equals(row.avatarMetadataStripped()),
+                row.avatarCreatedAt(),
+                row.avatarAntivirusCheckedAt(),
+                download.url(),
+                download.expiresAt()
+        );
+    }
+
+    private FollowingExport toFollowing(FollowingRow row) {
+        return new FollowingExport(row.username(), row.displayName());
     }
 
     private static NotificationPreferencesExport toNotificationPreferences(NotificationPreferenceRow row) {
@@ -191,7 +221,7 @@ public class AccountExportService {
         );
     }
 
-    private static AccountInfo toAccountInfo(AccountRow row) {
+    private static AccountInfo toAccountInfo(AccountRow row, ProfileAvatarExport avatar) {
         CityRow city = row.city();
         CityInfo cityInfo = city == null ? null : new CityInfo(
                 city.id(),
@@ -206,6 +236,10 @@ public class AccountExportService {
         return new AccountInfo(
                 row.id(),
                 row.email(),
+                row.username(),
+                row.displayName(),
+                row.bio(),
+                avatar,
                 row.role(),
                 row.emailVerified(),
                 row.createdAt(),

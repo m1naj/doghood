@@ -96,6 +96,14 @@ public class PublicReadRateLimitInterceptor implements HandlerInterceptor {
             String rest = path.substring("/api/v1/public/dogs/".length());
             return !rest.isEmpty() && !rest.contains("/");
         }
+        if (path.startsWith("/api/v1/profiles/")) {
+            String rest = path.substring("/api/v1/profiles/".length());
+            if (rest.endsWith("/posts")) {
+                String username = rest.substring(0, rest.length() - "/posts".length());
+                return !username.isEmpty() && !username.contains("/");
+            }
+            return !rest.isEmpty() && !rest.contains("/") && !rest.equals("follow");
+        }
         if (path.startsWith("/api/v1/community/posts/")) {
             String rest = path.substring("/api/v1/community/posts/".length());
             if (rest.endsWith("/comments")) {

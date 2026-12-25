@@ -149,7 +149,9 @@ class CommunityPostsIntegrationTest {
                 .andExpect(jsonPath("$.moderatedAt").value(nullValue()))
                 .andReturn();
         String createdText = created.getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertThat(createdText).doesNotContain("community-owner1@example.com", "authorId", "author");
+        assertThat(createdText).doesNotContain("community-owner1@example.com", "authorId");
+        assertThat(readJson(created).get("author").get("username").asText())
+                .matches("^user_[0-9a-f]{12}$");
         String post1Id = readJson(created).get("id").asText();
         TestState.post1Id = post1Id;
 

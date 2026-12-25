@@ -1,6 +1,7 @@
 import type {
   BlockTargetType,
   CommunityCommentStatus,
+  CommunityFeedSource,
   CommunityPostStatus,
   ReactionSummary,
   ReactionTargetType,
@@ -13,8 +14,20 @@ export const COMMUNITY_POST_STATUS_LABELS: Record<CommunityPostStatus, string> =
   REJECTED: "Отклонено",
 };
 
-/** Neutral public author label: owner profiles have no display name yet. */
+/** Neutral fallback label when a legacy response/mock has no author summary. */
 export const COMMUNITY_AUTHOR_LABEL = "Пользователь Doghood";
+
+export const FEED_SOURCE_LABELS: Record<CommunityFeedSource, string> = {
+  FOLLOWING: "Подписки",
+  CITY_RECOMMENDED: "Рекомендации города",
+  CITY: "Город",
+  PROMOTED: "Реклама",
+};
+
+export function feedSourceLabel(source: CommunityFeedSource | null | undefined): string | null {
+  if (!source) return null;
+  return FEED_SOURCE_LABELS[source] ?? null;
+}
 
 export const BLOCK_TARGET_LABELS: Record<BlockTargetType, string> = {
   COMMUNITY_POST: "Автор публикации в сообществе",

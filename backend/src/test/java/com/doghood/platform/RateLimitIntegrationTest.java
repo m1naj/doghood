@@ -95,7 +95,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "doghood.rate-limit.phone-code-user.limit=2",
         "doghood.rate-limit.phone-code-user.window=PT1H",
         "doghood.rate-limit.phone-code-phone.limit=2",
-        "doghood.rate-limit.phone-code-phone.window=PT1H"
+        "doghood.rate-limit.phone-code-phone.window=PT1H",
+        "doghood.rate-limit.follow-user.limit=2",
+        "doghood.rate-limit.follow-user.window=PT1H",
+        "doghood.rate-limit.profile-update-user.limit=2",
+        "doghood.rate-limit.profile-update-user.window=PT1H"
 })
 @AutoConfigureMockMvc
 @Testcontainers
@@ -615,6 +619,52 @@ class RateLimitIntegrationTest {
                         .header(AUTH, "Bearer " + owner.token()))
                 .andReturn();
         expectRateLimited(second, 1, 3600);
+    }
+
+    @Test
+    void profileUpdatesAndFollowsAreRateLimitedPerUser() throws Exception {
+        String cityId = jdbcTemplate.queryForObject(
+                "SELECT id::text FROM cities ORDER BY featured_order ASC NULLS LAST, name ASC, id ASC LIMIT 1",
+                String.class);
+        VerifiedUser author = registerVerified(uniqueEmail("profile-owner"));
+        VerifiedUser viewer = registerVerified(uniqueEmail("profile-viewer"));
+        onboard(author.token(), cityId);
+        onboard(viewer.token(), cityId);
+        String authorUsername = jdbcTemplate.queryForObject(
+                "SELECT username FROM owner_profiles WHERE user_id = ?", String.class, UUID.fromString(author.id()));
+
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            MvcResult updated = mockMvc.perform(patch("/api/v1/me/profile")
+                            .header(AUTH, "Bearer " + author.token())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "username", authorUsername,
+                                    "displayName", "Лимит " + attempt
+                            ))))
+                    .andReturn();
+            assertThat(updated.getResponse().getStatus()).isEqualTo(200);
+        }
+        expectRateLimited(mockMvc.perform(patch("/api/v1/me/profile")
+                        .header(AUTH, "Bearer " + author.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "username", authorUsername,
+                                "displayName", "Лимит 3"
+                        ))))
+                .andReturn(), 2, 3600);
+
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            MvcResult followed = mockMvc.perform(post("/api/v1/profiles/" + authorUsername + "/follow")
+                            .header(AUTH, "Bearer " + viewer.token()))
+                    .andReturn();
+            assertThat(followed.getResponse().getStatus()).isEqualTo(200);
+        }
+        expectRateLimited(mockMvc.perform(post("/api/v1/profiles/" + authorUsername + "/follow")
+                        .header(AUTH, "Bearer " + viewer.token()))
+                .andReturn(), 2, 3600);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM author_follows WHERE follower_id = ? AND followee_id = ?",
+                Long.class, UUID.fromString(viewer.id()), UUID.fromString(author.id()))).isEqualTo(1L);
     }
 
     @Test

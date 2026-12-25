@@ -18,6 +18,7 @@ import com.doghood.placecomments.service.PlaceCommentService;
 import com.doghood.platform.ratelimit.RateLimitRule;
 import com.doghood.platform.ratelimit.RateLimitService;
 import com.doghood.reviews.service.ReviewService;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,6 +39,7 @@ public class UserBlockService {
     private final PlaceCommentService placeComments;
     private final DogService dogs;
     private final RateLimitService rateLimits;
+    private final ApplicationEventPublisher events;
 
     public UserBlockService(
             UserBlockRepository blocks,
@@ -47,7 +49,8 @@ public class UserBlockService {
             ReviewService reviews,
             PlaceCommentService placeComments,
             DogService dogs,
-            RateLimitService rateLimits
+            RateLimitService rateLimits,
+            ApplicationEventPublisher events
     ) {
         this.blocks = blocks;
         this.communityPosts = communityPosts;
@@ -57,6 +60,7 @@ public class UserBlockService {
         this.placeComments = placeComments;
         this.dogs = dogs;
         this.rateLimits = rateLimits;
+        this.events = events;
     }
 
     @Transactional
@@ -87,6 +91,7 @@ public class UserBlockService {
         } catch (DataIntegrityViolationException exception) {
             throw new BlockAlreadyExistsException();
         }
+        events.publishEvent(new UserBlockedEvent(blockerId, target.authorId()));
         return BlockResponse.from(block);
     }
 

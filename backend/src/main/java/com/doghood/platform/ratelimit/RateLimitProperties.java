@@ -37,7 +37,9 @@ public record RateLimitProperties(
         Rule householdInviteUser,
         Rule notificationSettingsUser,
         Rule phoneCodeUser,
-        Rule phoneCodePhone
+        Rule phoneCodePhone,
+        Rule followUser,
+        Rule profileUpdateUser
 ) {
 
     public record Rule(int limit, Duration window) {
@@ -72,6 +74,8 @@ public record RateLimitProperties(
         notificationSettingsUser = require(notificationSettingsUser, "notification-settings-user");
         phoneCodeUser = require(phoneCodeUser, "phone-code-user");
         phoneCodePhone = require(phoneCodePhone, "phone-code-phone");
+        followUser = require(followUser, "follow-user");
+        profileUpdateUser = require(profileUpdateUser, "profile-update-user");
     }
 
     public Rule ruleFor(RateLimitRule rule) {
@@ -101,6 +105,8 @@ public record RateLimitProperties(
             case NOTIFICATION_SETTINGS_USER -> notificationSettingsUser;
             case PHONE_CODE_USER -> phoneCodeUser;
             case PHONE_CODE_PHONE -> phoneCodePhone;
+            case FOLLOW_USER -> followUser;
+            case PROFILE_UPDATE_USER -> profileUpdateUser;
         };
     }
 

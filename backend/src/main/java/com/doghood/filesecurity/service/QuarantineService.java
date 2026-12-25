@@ -60,7 +60,7 @@ public class QuarantineService {
             String extension,
             String signature
     ) {
-        store(ownerId, dogId, null, null, rawBytes, mimeType, extension, signature);
+        store(ownerId, dogId, null, null, null, rawBytes, mimeType, extension, signature);
     }
 
     /**
@@ -76,7 +76,7 @@ public class QuarantineService {
             String extension,
             String signature
     ) {
-        store(ownerId, null, lostPetReportId, null, rawBytes, mimeType, extension, signature);
+        store(ownerId, null, lostPetReportId, null, null, rawBytes, mimeType, extension, signature);
     }
 
     /**
@@ -93,7 +93,20 @@ public class QuarantineService {
             String extension,
             String signature
     ) {
-        store(ownerId, null, null, communityPostId, rawBytes, mimeType, extension, signature);
+        store(ownerId, null, null, communityPostId, null, rawBytes, mimeType, extension, signature);
+    }
+
+    /** Stores an infected profile-avatar upload against the account id. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void quarantineForAvatar(
+            UUID ownerId,
+            UUID avatarUserId,
+            byte[] rawBytes,
+            String mimeType,
+            String extension,
+            String signature
+    ) {
+        store(ownerId, null, null, null, avatarUserId, rawBytes, mimeType, extension, signature);
     }
 
     private void store(
@@ -101,6 +114,7 @@ public class QuarantineService {
             UUID dogId,
             UUID lostPetReportId,
             UUID communityPostId,
+            UUID avatarUserId,
             byte[] rawBytes,
             String mimeType,
             String extension,
@@ -116,6 +130,7 @@ public class QuarantineService {
                     dogId,
                     lostPetReportId,
                     communityPostId,
+                    avatarUserId,
                     storageKey,
                     mimeType,
                     rawBytes.length,

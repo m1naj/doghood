@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { AuthorAvatar, authorDisplayName } from "@/components/AuthorLink";
 import { CityPicker } from "@/components/CityPicker";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
@@ -10,6 +11,7 @@ import {
   api,
   errorMessage,
   type City,
+  type OwnerProfile,
   type TelegramPhoneStartResponse,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-store";
@@ -312,6 +314,8 @@ export default function ProfilePage() {
             {citySuccess}
           </p>
         ) : null}
+
+        <PublicProfileEditor token={authToken} profile={profile} onProfileChanged={refreshProfile} />
 
         {editingCity ? (
           <section className="card city-form" aria-labelledby="profile-city-title">
@@ -650,5 +654,264 @@ export default function ProfilePage() {
         </section>
       </div>
     </Screen>
+  );
+}
+
+type PublicProfileEditorProps = {
+  token: string;
+  profile: OwnerProfile;
+  onProfileChanged: () => Promise<OwnerProfile>;
+};
+
+function PublicProfileEditor({ token, profile, onProfileChanged }: PublicProfileEditorProps) {
+  const [usernameInput, setUsernameInput] = useState(profile.username ?? "");
+  const [displayNameInput, setDisplayNameInput] = useState(profile.displayName ?? "");
+  const [bioInput, setBioInput] = useState(profile.bio ?? "");
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileNotice, setProfileNotice] = useState<string | null>(null);
+  const [avatarPending, setAvatarPending] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [avatarNotice, setAvatarNotice] = useState<string | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+  const publicProfileUsername = profile.username ?? "";
+  const publicProfileAuthor = {
+    username: publicProfileUsername,
+    displayName: profile.displayName ?? null,
+    avatarUrl: profile.avatar?.downloadUrl ?? null,
+    avatarUrlExpiresAt: profile.avatar?.downloadUrlExpiresAt ?? null,
+    trustedPublisher: profile.trustedPublisher,
+  };
+
+  async function onSavePublicProfile(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (profileSaving) return;
+    const username = usernameInput.trim().toLowerCase();
+    if (
+      username.length < 3 ||
+      username.length > 30 ||
+      !/^[a-z0-9][a-z0-9._]{1,28}[a-z0-9]$/.test(username) ||
+      username.includes("..")
+    ) {
+      setProfileError(
+        "Укажите @username: 3–30 латинских букв, цифр, точек или подчёркиваний; начинается и заканчивается буквой или цифрой.",
+      );
+      setProfileNotice(null);
+      return;
+    }
+    if (displayNameInput.trim().length > 80) {
+      setProfileError("Отображаемое имя не должно превышать 80 символов.");
+      setProfileNotice(null);
+      return;
+    }
+    if (bioInput.trim().length > 300) {
+      setProfileError("Текст «О себе» не должен превышать 300 символов.");
+      setProfileNotice(null);
+      return;
+    }
+    setProfileSaving(true);
+    setProfileError(null);
+    setProfileNotice(null);
+    try {
+      await api.updateAuthorProfile(token, {
+        username,
+        displayName: displayNameInput.trim(),
+        bio: bioInput.trim(),
+      });
+      await onProfileChanged();
+      setProfileNotice("Публичный профиль сохранён.");
+    } catch (cause) {
+      setProfileError(errorMessage(cause));
+    } finally {
+      setProfileSaving(false);
+    }
+  }
+
+  async function onAvatarSelected(file: File | null): Promise<void> {
+    if (!file || avatarPending) return;
+    setAvatarError(null);
+    setAvatarNotice(null);
+    if (file.size > 10 * 1024 * 1024) {
+      setAvatarError("Фото аватара больше 10 МБ. Выберите файл меньше.");
+      if (avatarInputRef.current) avatarInputRef.current.value = "";
+      return;
+    }
+    setAvatarPending(true);
+    try {
+      await api.uploadProfileAvatar(token, file);
+      await onProfileChanged();
+      setAvatarNotice(
+        "Аватар обновлён: файл проверен антивирусом, EXIF/GPS и комментарии удалены перед приватным хранением.",
+      );
+    } catch (cause) {
+      setAvatarError(errorMessage(cause));
+    } finally {
+      setAvatarPending(false);
+      if (avatarInputRef.current) avatarInputRef.current.value = "";
+    }
+  }
+
+  async function onRemoveAvatar(): Promise<void> {
+    if (avatarPending) return;
+    setAvatarPending(true);
+    setAvatarError(null);
+    setAvatarNotice(null);
+    try {
+      await api.deleteProfileAvatar(token);
+      await onProfileChanged();
+      setAvatarNotice("Аватар удалён.");
+    } catch (cause) {
+      setAvatarError(errorMessage(cause));
+    } finally {
+      setAvatarPending(false);
+    }
+  }
+
+  return (
+    <section className="card public-profile-editor" aria-labelledby="profile-public-title">
+      <div className="public-profile-editor__header">
+        <h2 className="section-title" id="profile-public-title">
+          Публичный профиль
+        </h2>
+        {publicProfileUsername ? (
+          <Link
+            className="button button--secondary"
+            href={`/u/${encodeURIComponent(publicProfileUsername)}`}
+          >
+            Открыть мой профиль
+          </Link>
+        ) : null}
+      </div>
+      <p className="form-hint">
+        Как в Instagram: аватар, отображаемое имя, @username, короткое био и счётчики
+        публикаций, подписчиков и подписок. Email, телефон, город и настройки приватности
+        не показываются другим пользователям.
+      </p>
+
+      <div className="public-profile-editor__avatar">
+        <AuthorAvatar author={publicProfileAuthor} size="large" />
+        <div className="public-profile-editor__avatar-controls">
+          <div className="form-field">
+            <label htmlFor="profile-avatar-input">Аватар профиля</label>
+            <input
+              ref={avatarInputRef}
+              id="profile-avatar-input"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              disabled={avatarPending || profileSaving}
+              onChange={(event) => void onAvatarSelected(event.target.files?.[0] ?? null)}
+            />
+            <p className="form-hint">
+              JPEG, PNG или WebP до 10 МБ. Файл проверяется антивирусом, EXIF/GPS и
+              комментарии удаляются до приватного хранения.
+            </p>
+          </div>
+          {profile.avatar ? (
+            <div className="form-actions">
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => void onRemoveAvatar()}
+                disabled={avatarPending || profileSaving}
+              >
+                {avatarPending ? "Обновляем…" : "Удалить аватар"}
+              </button>
+            </div>
+          ) : null}
+          {avatarPending ? (
+            <p className="form-hint" role="status">
+              Загружаем и проверяем аватар…
+            </p>
+          ) : null}
+          {avatarError ? (
+            <p className="form-error" role="alert">
+              {avatarError}
+            </p>
+          ) : null}
+          {avatarNotice ? (
+            <p className="success-note" role="status">
+              {avatarNotice}
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      <form className="public-profile-editor__form" onSubmit={onSavePublicProfile} noValidate>
+        <div className="form-field">
+          <label htmlFor="profile-username">@username</label>
+          <input
+            id="profile-username"
+            type="text"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={usernameInput}
+            maxLength={30}
+            placeholder="например, alice.dog"
+            onChange={(event) => {
+              setUsernameInput(event.target.value);
+              setProfileError(null);
+              setProfileNotice(null);
+            }}
+            disabled={profileSaving}
+          />
+          <p className="form-hint">
+            3–30 латинских букв, цифр, точек или подчёркиваний. Начинается и заканчивается
+            буквой или цифрой, без двух точек подряд. Ссылка на профиль: /u/
+            {usernameInput.trim().toLowerCase() || "username"}.
+          </p>
+        </div>
+        <div className="form-field">
+          <label htmlFor="profile-display-name">Отображаемое имя</label>
+          <input
+            id="profile-display-name"
+            type="text"
+            autoComplete="name"
+            value={displayNameInput}
+            maxLength={80}
+            placeholder={authorDisplayName(publicProfileAuthor)}
+            onChange={(event) => {
+              setDisplayNameInput(event.target.value);
+              setProfileError(null);
+              setProfileNotice(null);
+            }}
+            disabled={profileSaving}
+          />
+          <p className="form-hint">До 80 символов. Если пусто, в ленте показывается @username.</p>
+        </div>
+        <div className="form-field">
+          <label htmlFor="profile-bio">О себе</label>
+          <textarea
+            id="profile-bio"
+            value={bioInput}
+            maxLength={300}
+            rows={3}
+            placeholder="Коротко о вас и ваших собаках"
+            onChange={(event) => {
+              setBioInput(event.target.value);
+              setProfileError(null);
+              setProfileNotice(null);
+            }}
+            disabled={profileSaving}
+          />
+          <p className="form-hint">До 300 символов. Сейчас: {bioInput.trim().length}.</p>
+        </div>
+        {profileError ? (
+          <p className="form-error" role="alert">
+            {profileError}
+          </p>
+        ) : null}
+        {profileNotice ? (
+          <p className="success-note" role="status">
+            {profileNotice}
+          </p>
+        ) : null}
+        <div className="form-actions">
+          <button type="submit" className="button button--primary" disabled={profileSaving}>
+            {profileSaving ? "Сохраняем…" : "Сохранить профиль"}
+          </button>
+        </div>
+      </form>
+    </section>
   );
 }

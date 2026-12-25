@@ -38,14 +38,27 @@ public class OwnerProfile {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(nullable = false, length = 30)
+    private String username;
+
+    @Column(name = "display_name", length = 80)
+    private String displayName;
+
+    @Column(length = 300)
+    private String bio;
+
+    @Column(name = "profile_updated_at")
+    private Instant profileUpdatedAt;
+
     protected OwnerProfile() {
     }
 
-    public OwnerProfile(UUID id, AppUser user, String locale, Instant createdAt) {
+    public OwnerProfile(UUID id, AppUser user, String locale, Instant createdAt, String username) {
         this.id = id;
         this.user = user;
         this.locale = locale;
         this.createdAt = createdAt;
+        this.username = username;
     }
 
     public UUID getId() {
@@ -62,6 +75,29 @@ public class OwnerProfile {
 
     public String getLocale() {
         return locale;
+    }
+
+    public String getUsername() {
+        return username;
+    }
+
+    public String getDisplayName() {
+        return displayName;
+    }
+
+    public String getBio() {
+        return bio;
+    }
+
+    public Instant getProfileUpdatedAt() {
+        return profileUpdatedAt;
+    }
+
+    public void updatePublicProfile(String username, String displayName, String bio, Instant now) {
+        this.username = username;
+        this.displayName = displayName;
+        this.bio = bio;
+        this.profileUpdatedAt = now;
     }
 
     public boolean isOnboardingCompleted() {

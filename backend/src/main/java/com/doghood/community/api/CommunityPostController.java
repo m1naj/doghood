@@ -44,10 +44,11 @@ public class CommunityPostController {
     public CommunityPostPageResponse feed(
             @AuthenticationPrincipal AuthenticatedUser viewer,
             @RequestParam(required = false) String cityId,
+            @RequestParam(required = false) String feed,
             @RequestParam(required = false) String limit,
             @RequestParam(required = false) String offset
     ) {
-        return posts.feed(viewer, cityId, limit, offset);
+        return posts.feed(viewer, cityId, feed, limit, offset);
     }
 
     @GetMapping("/mine")

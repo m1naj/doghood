@@ -41,8 +41,14 @@ replacing the legacy email-code test mode, which is now disabled by default)
 and **P2-8 community post photos** (up to 4 private AV-scanned,
 EXIF/GPS-stripped JPEG/PNG/WebP photos per post, signed URLs in feed/own
 lists/moderation previews, trusted/pending-only appends, author deletion,
-quarantine/export/erasure cleanup) are implemented (2026-12-24/25). All five P0 slices and all five
-planned P1 slices are complete; P2-1, P2-2, P2-3, P2-4, P2-5, P2-6, P2-7 and P2-8 are implemented. The product
+quarantine/export/erasure cleanup) and **P2-9 author profiles, follows and
+personal feed** (Instagram-like public profile with unique @username/display
+name/bio/AV-scanned avatar, public profile post grid, follow/unfollow, author
+summaries on community posts/comments, `feed=for-you` = followed authors first +
+city recommendations second, reserved `PROMOTED` source for future ads,
+block-aware visibility and export/erasure cleanup) are implemented (2026-12-24/25).
+All five P0 slices and all five
+planned P1 slices are complete; P2-1, P2-2, P2-3, P2-4, P2-5, P2-6, P2-7, P2-8 and P2-9 are implemented. The product
 owner changed decision #4 for trusted authors: regular users stay pre-moderated,
 while the trusted flag bypasses moderation for those content types, and since
 P2-4 the same rule applies to comments on community posts and since P2-6 to
@@ -117,8 +123,9 @@ operational/product items.
 ### P2 — growth
 
 - Community next stage: comments, reactions, post photos, author profiles.
-  Comments, reactions and post photos are implemented (P2-4/P2-5/P2-8); author
-  display profiles and comment photos remain. User-level blocking across the city community feed, lost-pet
+  Comments, reactions, post photos and author profiles/follows are implemented
+  (P2-4/P2-5/P2-8/P2-9); photos on comments and author links in other content
+  types remain. User-level blocking across the city community feed, lost-pet
   reports, place reviews and public dog cards — **done (P2-1/P2-2)** with
   documented defaults below (mutual hiding in feeds, detail links, review
   lists/ratings, card directory and community/lost-pet notifications, `/blocks`,
@@ -141,12 +148,18 @@ operational/product items.
   post photos — **done (P2-8)** with documented defaults below (up to 4 photos
   per post, fail-closed AV + EXIF/GPS stripping, private signed URLs, pending/
   trusted-while-trusted append rules, moderation previews, author deletion,
-  quarantine/export/erasure cleanup). Separate
+  quarantine/export/erasure cleanup). Author profiles/follows/personal feed —
+  **done (P2-9)** with documented defaults below (unique @username/display
+  name/bio/private avatar, public profile + published grid, follow/unfollow,
+  author summaries on community posts/comments, `feed=for-you` with FOLLOWING
+  then CITY_RECOMMENDED and reserved PROMOTED source, block-aware visibility,
+  export/erasure). Separate
   groups and private messages are not needed now.
 - Place photos (moderated) — not implemented; place comment replies/editing/
-  photos and reactions on place comments remain open growth. Author display
-  profiles, photos on community comments, comment threading/editing and
-  reactions on other content types remain open P2 growth.
+  photos and reactions on place comments remain open growth. Photos on
+  community comments, author links outside community (reviews, place comments,
+  lost pets, dog cards), comment threading/editing and reactions on other
+  content types remain open P2 growth.
 - Expanded community and additional cities (launch in Novosibirsk first; the
   other test cities stay test; open all of Russia later).
 
@@ -171,7 +184,7 @@ operational/product items.
 | 15 | Place photos and comments: add later; they must pass moderation. | Not implemented. Place reviews (text + rating, moderated) exist; place photos/comments are P2. |
 | 16 | Separate **admin panel** for administrators: users, moderators, reports, publications, blocks and action journal. | **P0-2 implemented:** ADMIN-only `/admin` and `/api/v1/admin/**` with overview, user search/list, `USER`↔`MODERATOR` role toggle, account block/unblock (reason required, sessions revoked, `403 account_blocked`), content reports queue (resolve/dismiss with note), appeals queue (uphold/overturn), all-publications list with state/type filters and pending approve/reject via moderation endpoints, and audit journal (actor/target emails + codes/ids only). **P2-3** adds `PATCH /api/v1/admin/users/{id}/trust` (grant without phone, revoke even with verified phone/email, audited `USER_TRUST_GRANTED`/`USER_TRUST_REVOKED`), phone/trust fields in the users list, and badges/grant-revoke controls in the users tab. **P2-4** adds community comments to the moderation queue (`COMMUNITY_COMMENT`), admin publications, report targets, appeals and audit actions, with comment labels/views in the moderation and admin panels. `ADMIN` role itself is still assigned via SQL, never through API; publishing-content takedown from a report is not implemented. |
 | 17 | Lost-pet reports: 30-day publication, possible **+30-day extension**; allow photos for found dogs; nearby notifications, reports, closing after found. | **P1-4 implemented with technical defaults:** report approval sets 30-day expiry (`DOG_LOST_PETS_EXPIRY_DAYS`); author can extend an active non-expired report once by +30 days (`POST /lost-pet-reports/{id}/extend`, `DOG_LOST_PETS_EXTENSION_DAYS`, `extendedAt`; second time `409 report_already_extended`, inactive `409 report_not_active`). `V18__lost_pet_improvements.sql` adds `lost_pet_report_photos`; pending `FOUND`/no-profile `LOST` reports accept one private JPEG/PNG/WebP ≤10 MB via `PUT/DELETE .../photo` with magic-byte checks, fail-closed antivirus, EXIF/GPS/comment stripping, signed URLs, moderator queue preview and quarantine support (`quarantined_files.lost_pet_report_id`, nullable `dog_id`); photos lock after approval and linked-dog reports use the profile photo (`409 report_photo_not_allowed`). Content complaints use P0-2 `POST /reports` (`LOST_PET_REPORT`) and the feed form; closing after found is author-only (`POST .../close`); export includes `lostPetReportPhotos` and `extendedAt`, erasure deletes metadata/S3 objects. Published reports notify same-city users via P1-3 `LOST_PETS` preferences (author excluded). Open: user-location radius/frequency targeting (only city is stored), photo replacement/editing after publication and human media queue. |
-| 18 | Community next stage: comments, reactions, photos, author profiles, blocking, reports. Separate groups and private messages are not needed now. | **Partially implemented:** slice 8 city text feed, reports on published posts (P0-2), community notifications (P1-3), **P2-1/P2-2 user-level blocking** (block a published content author; mutual hiding across community posts, lost-pet reports, place reviews and public dog cards in feeds, detail links, review lists/averages, directory search and community/lost-pet notifications; `/blocks` list/unblock; 30/h `block-user` limit; export/erasure integration), and **P2-3 trusted publishers** (trusted users publish posts, lost pets, reviews and places without pre-moderation). **P2-4** adds top-level comments on published community posts: regular comments are pre-moderated (queue/reject/appeal), trusted authors publish comments immediately; comments support reports, blocking by comment target, post-author notifications, own-comment statuses/deletion and export/erasure. **P2-5** adds `SUPPORT`/`PAW` reactions on published posts and comments: one reaction per user per target, set/switch/remove with aggregated counts that exclude block-hidden authors, per-user rate limit, no pre-moderation/notifications, export of own reactions and erasure cleanup. **P2-8** adds up to 4 private AV-scanned/EXIF-stripped photos per community post (`community_post_photos`, `V27`, `upload-user` rate limit): signed URLs in published feed / own list / moderation previews, pending-or-trusted-while-trusted appends, author deletion, quarantine under `community_post_id`, export `communityPostPhotos` and erasure/delete cleanup. Still P2: author display profiles, photos on comments, comment threading/editing/photos, reactions on other content types; separate groups/DMs remain out of scope. Guest-visible content is unaffected by blocks (no viewer identity). |
+| 18 | Community next stage: comments, reactions, photos, author profiles, blocking, reports. Separate groups and private messages are not needed now. | **Partially implemented:** slice 8 city text feed, reports on published posts (P0-2), community notifications (P1-3), **P2-1/P2-2 user-level blocking** (block a published content author; mutual hiding across community posts, lost-pet reports, place reviews and public dog cards in feeds, detail links, review lists/averages, directory search and community/lost-pet notifications; `/blocks` list/unblock; 30/h `block-user` limit; export/erasure integration), and **P2-3 trusted publishers** (trusted users publish posts, lost pets, reviews and places without pre-moderation). **P2-4** adds top-level comments on published community posts: regular comments are pre-moderated (queue/reject/appeal), trusted authors publish comments immediately; comments support reports, blocking by comment target, post-author notifications, own-comment statuses/deletion and export/erasure. **P2-5** adds `SUPPORT`/`PAW` reactions on published posts and comments: one reaction per user per target, set/switch/remove with aggregated counts that exclude block-hidden authors, per-user rate limit, no pre-moderation/notifications, export of own reactions and erasure cleanup. **P2-8** adds up to 4 private AV-scanned/EXIF-stripped photos per community post (`community_post_photos`, `V27`, `upload-user` rate limit): signed URLs in published feed / own list / moderation previews, pending-or-trusted-while-trusted appends, author deletion, quarantine under `community_post_id`, export `communityPostPhotos` and erasure/delete cleanup. **P2-9** adds Instagram-like author profiles and follows (`V28`, unique @username/display name/bio, private AV-scanned avatars, public profile + published post grid, follow/unfollow, `feed=for-you` with FOLLOWING/CITY_RECOMMENDED sources and reserved PROMOTED for future ads, mutual block hiding, export/erasure) while moderation queues stay anonymous. Still P2: photos on comments, author links outside community (reviews/place comments/lost pets/dog cards), comment threading/editing/photos, reactions on other content types; separate groups/DMs remain out of scope. Guest-visible content is unaffected by blocks (no viewer identity). |
 
 ## Remaining open sub-questions (OPEN QUESTION)
 
@@ -266,9 +279,10 @@ before or during the relevant slice:
   `/blocks`, export/erasure). Open: search ranking/fuzzy or full-text matching,
   geolocation-radius discovery, CAPTCHA/edge WAF/CDN bot rules and public-read
   caching, automatic unpublish/takedown or owner notification after a report,
-  admin/support visibility of blocks and block reasons, author profiles/display
-  names (needed for clearer block lists), guest-visible blocking and the
-  remaining P2 community features (author display profiles, photos on comments).
+  admin/support visibility of blocks and block reasons, follower/following list
+  screens and follow notifications, guest-visible blocking and the remaining P2
+  community features (photos on community comments and author links outside
+  community; profiles/follows are done in P2-9).
 - **Trusted publishers and phone verification (P2-3 follow-ups):** technical
   defaults implement the trusted-publisher flag (manual ADMIN grant/revoke,
   automatic grant on email+phone verification, instant publication for
@@ -412,12 +426,15 @@ replaces them. They do not override the product decisions above.
   `400 invalid_filter`). Author-only delete works in any status; missing and
   foreign posts return the same `404 post_not_found`; deleting removes the post
   from the feed and moderation queue.
-- Author identity is not exposed in responses or the moderation queue; UI uses
-  the neutral label “Пользователь Doghood” because owner profiles have no
-  display name. Decision #18: reports (P0-2), notifications (P1-3) and P2-1/P2-2
-  user-level blocking across community posts, lost pets, reviews and public dog
-  cards are implemented; comments, reactions, photos and author profiles remain
-  P2; separate groups/DMs are not needed.
+- Since P2-9, community posts/comments expose a public author summary
+  (username/display name/signed avatar/trusted badge) linking to `/u/{username}`;
+  moderation/admin queues stay anonymous, and legacy missing summaries fall back
+  to the neutral label “Пользователь Doghood”. Decision #18: reports (P0-2),
+  notifications (P1-3), P2-1/P2-2 user-level blocking, comments, reactions,
+  post photos and author profiles/follows/personal feed are implemented; photos
+  on community comments, author links outside community (reviews, place comments,
+  lost pets, dog cards), follower list screens and ads remain open P2; separate
+  groups/DMs are not needed.
 
 ### P0-1 email confirmation defaults
 
@@ -1675,6 +1692,105 @@ replaces them. They do not override the product decisions above.
   editing, alt text/order controls, per-photo reports/takedown (reports/blocks
   currently target the whole post); rejected-post photo retention until post
   deletion/appeal; CDN/caching for signed media URLs.
+
+### P2-9 author profiles, follows and personal feed defaults
+
+- **Schema:** `V28__author_profiles_and_follows.sql` adds `owner_profiles.username`
+  (NOT NULL, unique, lowercase check, 3–30 `[a-z0-9._]`, starts/ends
+  alphanumeric; existing rows backfilled as `user_<12 hex>`),
+  `display_name` (nullable 1–80), `bio` (nullable 1–300) and
+  `profile_updated_at`; `profile_avatars` (`user_id` PK/FK cascade, unique
+  random `storage_key`, MIME JPEG/PNG/WebP, size >0, AV/EXIF flags,
+  `created_at`); `author_follows` (`id`, `follower_id`/`followee_id` FK
+  cascade, unique `(follower_id, followee_id)`, no-self check, followee index);
+  and `quarantined_files.avatar_user_id` (FK cascade) included in the
+  target-present check/index.
+- **Profile API/privacy:** `GET /api/v1/profiles/{username}` (public, with
+  optional viewer token) returns `username`, nullable `displayName`/`bio`,
+  `trustedPublisher`, signed `avatar`, `postsCount` (published only),
+  `followersCount`, `followingCount`, `following` and `self`. Account UUID,
+  email, phone, city, role and trust source are never returned. Usernames are
+  normalized lowercase and editable; `displayName`/`bio` are trimmed plain text
+  (control chars rejected; bio allows newline/tab; blank becomes null). New
+  accounts receive a neutral generated `user_<12 hex>` username so registration
+  is never blocked; invalid/taken handles return `400 validation_error` /
+  `409 username_taken`. `PATCH /api/v1/me/profile` (`profile-update-user` 20/h)
+  updates own fields and returns the extended `OwnerProfileResponse`
+  (`/api/v1/me` also includes username/displayName/bio/avatar).
+- **Avatars:** `PUT /api/v1/me/profile/avatar` (`upload-user` limit) accepts
+  JPEG/PNG/WebP ≤10 MB by magic bytes, fails closed on AV outage, strips
+  EXIF/GPS/comments/trailing data losslessly and stores only sanitized bytes
+  under a random private key; infected uploads return `422 file_infected` and
+  are quarantined with `avatar_user_id` (no dog/report/post target); replacement
+  and `DELETE` remove old private objects after commit. Responses expose only a
+  short-lived signed URL. Admin quarantine metadata adds `avatarUserId` without
+  key/path/filename.
+- **Follows/blocks:** `POST/DELETE /api/v1/profiles/{username}/follow`
+  (`follow-user` 60/h per authenticated user) are idempotent, return
+  `{following,followersCount,followingCount}`, reject self with `400
+  follow_self` and hide missing/deleted/disabled/blocked profiles behind `404
+  profile_not_found`. Public profiles/posts are mutually hidden for blocked
+  pairs; `UserBlockService` publishes `UserBlockedEvent` and follow rows between
+  the pair are deleted in both directions (unblock does not restore follows).
+  Guest profile reads stay available for a blocked account; follow UI for guests
+  is a login link. Blocking/posts visibility still follow the shared block rules.
+- **Public posts grid:** `GET /api/v1/profiles/{username}/posts?limit=&offset=`
+  returns newest-first `PUBLISHED` community posts of that author only (pending,
+  rejected, hidden/deleted accounts never appear), with the same author
+  summary/photos/signed reactions and `404 profile_not_found` for hidden
+  profiles. Public profile `postsCount` uses the same published-only count.
+  `GET /api/v1/me/export` adds `account.username/displayName/bio/avatar`
+  (signed link) and `authorFollowing` usernames/display names; erasure deletes
+  `profile_avatars`, `author_follows` both directions, posts/comments and
+  quarantine rows/objects.
+- **Personal feed / future ads:** `GET /api/v1/community/posts?feed=for-you`
+  requires authentication and a completed profile city; it returns followed
+  authors' published posts across all cities first (`feedSource:"FOLLOWING"`,
+  newest first) and then published posts from the viewer's city by authors not
+  followed yet (`feedSource:"CITY_RECOMMENDED"`), excluding the viewer and all
+  blocked authors; pagination offset/limit spans the combined sequence and
+  `total` = both counts. The legacy city feed (guest/`cityId` or no `feed`)
+  keeps its existing behavior (`feedSource:"CITY"` on items). `feedSource`
+  `PROMOTED` and the section-based composer are reserved for future advertising;
+  no promoted items, ad accounts or fake ads exist in this slice. Invalid `feed`
+  → `400 invalid_filter`; anonymous `feed=for-you` → `401 unauthenticated`.
+  Community post/comment DTOs add public `author {username, displayName,
+  avatarUrl, avatarUrlExpiresAt, trustedPublisher}`; moderation/admin queues
+  remain anonymous.
+- **Frontend/tests/live:** `/u/[username]` is an Instagram-like public profile
+  (large avatar/initials, display name, `@username`, trusted badge, bio,
+  posts/followers/following counters, follow/unfollow button with pending/error/
+  success states, published posts grid, guest login CTA); `/profile` has a
+  «Публичный профиль» editor (avatar upload/remove via file picker, @username,
+  display name, bio, inline validation/server errors, link to own profile).
+  Community feed cards and comments link authors via `AuthorLink`/avatar,
+  personal feed shows «Подписки»/«Рекомендации города» source badges; legacy
+  mocks without `author` keep the neutral fallback label. Playwright
+  `tests/author-profiles.spec.ts` adds 3 scenarios (profile editor +
+  validation/conflict/avatar retry/remove + own profile; feed source badges →
+  profile → follow error retry/unfollow; guest profile + login CTA) — full
+  suite **148 tests**. `AuthorProfilesIntegrationTest` (1
+  comprehensive Testcontainers test with AV stub + MinIO: defaults/validation,
+  uniqueness, public privacy, avatar strip/replace/quarantine/admin purge,
+  follows/idempotency/auth/self, profile posts, composed feed ordering/paging/
+  exclusions, block follow cleanup/visibility/unblock, export, avatar delete,
+  account erasure) + `RateLimitIntegrationTest.profileUpdatesAndFollowsAreRateLimitedPerUser`
+  → backend **114 tests**. Live check on real backend +
+  PostgreSQL V28 + Mailpit/MinIO + real ClamAV (via zINSTREAM proxy for the
+  infection verdict): **254 assertions**, clean logs,
+  synthetic rows/objects/buckets cleaned, backend stopped, port 8080 free.
+- **Open:** follower/following list screens (counts only now); follow
+  notifications/digests; author links on place reviews/comments, lost pets and
+  public dog cards (still anonymous/neutral); profile moderation/reporting or
+  reserved/impersonation handle policy; username rename history/redirects;
+  verified badge semantics beyond the existing trusted-publisher badge;
+  additional profile tabs/media (stories/highlights are out of scope); ads
+  product policy, targeting/privacy, labeling and ad review for the reserved
+  `PROMOTED` source; recommendation ranking beyond “followed first, then city
+  newest-first” and feed de-duplication/viewed-state; follow of blocked/disabled
+  accounts is read-time hidden and cleaned on block, but admin-block without a
+  user block does not delete follow rows; profile data export/erasure covers
+  profile fields/avatar/following but not third-party follower lists.
 
 Per `Doghood_OpenCode_Master_Prompt_2026.md`: if requirements conflict, stop and
 ask; unresolved product details are recorded here as `OPEN QUESTION`.

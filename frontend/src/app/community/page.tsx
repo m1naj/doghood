@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppealSection } from "@/components/AppealSection";
+import { AuthorLink } from "@/components/AuthorLink";
 import { BlockAuthorAction } from "@/components/BlockAuthorAction";
 import { CommunityComments } from "@/components/CommunityComments";
 import { PostPhotoGrid } from "@/components/PostPhotoGrid";
@@ -22,10 +23,10 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-store";
 import {
-  COMMUNITY_AUTHOR_LABEL,
   communityCommentStatusLabel,
   communityPostStatusBadgeClass,
   communityPostStatusLabel,
+  feedSourceLabel,
 } from "@/lib/community-format";
 import { formatPlaceDate } from "@/lib/place-format";
 
@@ -95,8 +96,10 @@ export default function CommunityPage() {
     let cancelled = false;
     setFeedStatus("loading");
     setFeedError(null);
-    api
-      .getCommunityPosts(token, { cityId: activeCityId, limit: PAGE_SIZE, offset: 0 })
+    const feedRequest = token
+      ? api.getCommunityFeed(token, { limit: PAGE_SIZE, offset: 0 })
+      : api.getCommunityPosts(null, { cityId: activeCityId, limit: PAGE_SIZE, offset: 0 });
+    feedRequest
       .then((response) => {
         if (cancelled) return;
         setFeedItems(response.items);
@@ -250,11 +253,16 @@ export default function CommunityPage() {
     setLoadingMore(true);
     setLoadMoreError(null);
     try {
-      const response = await api.getCommunityPosts(authToken, {
-        cityId: activeCityId ?? undefined,
-        limit: PAGE_SIZE,
-        offset: feedFetched,
-      });
+      const response = authToken
+        ? await api.getCommunityFeed(authToken, {
+            limit: PAGE_SIZE,
+            offset: feedFetched,
+          })
+        : await api.getCommunityPosts(null, {
+            cityId: activeCityId ?? undefined,
+            limit: PAGE_SIZE,
+            offset: feedFetched,
+          });
       setFeedItems((previous) => [...previous, ...response.items]);
       setFeedTotal(response.total);
       setFeedFetched((previous) => previous + response.items.length);
@@ -399,10 +407,9 @@ export default function CommunityPage() {
               Лента города {cityName}
             </h2>
             <p className="form-hint">
-              Опубликованные публикации жителей. В профиле пока нет отображаемого имени,
-              поэтому автор показан нейтральной подписью «{COMMUNITY_AUTHOR_LABEL}». К записям
-              можно прикладывать до 4 фото; они проходят антивирусную проверку, а EXIF/GPS
-              удаляются до публикации.
+              {token
+                ? "Персональная лента: сначала новые публикации авторов из ваших подписок, затем рекомендации по городу. Открывайте профиль автора, чтобы подписаться или отписаться. К записям можно прикладывать до 4 фото."
+                : "Опубликованные публикации жителей выбранного города. Зарегистрируйтесь, чтобы подписываться на авторов и получать персональную ленту."}
             </p>
           </div>
 
@@ -459,10 +466,17 @@ export default function CommunityPage() {
                     aria-label={`Публикация в ленте города ${post.cityName}`}
                   >
                     <div className="post-card__header">
-                      <span className="badge badge--muted">{COMMUNITY_AUTHOR_LABEL}</span>
-                      <span className="post-card__date">
-                        {formatPlaceDate(post.publishedAt ?? post.createdAt)}
-                      </span>
+                      <AuthorLink author={post.author} />
+                      <div className="post-card__meta">
+                        {post.feedSource && post.feedSource !== "CITY" ? (
+                          <span className={`badge feed-source feed-source--${post.feedSource.toLowerCase()}`}>
+                            {feedSourceLabel(post.feedSource)}
+                          </span>
+                        ) : null}
+                        <span className="post-card__date">
+                          {formatPlaceDate(post.publishedAt ?? post.createdAt)}
+                        </span>
+                      </div>
                     </div>
                     <p className="post-card__body">{post.body}</p>
                     <PostPhotoGrid

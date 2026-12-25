@@ -26,8 +26,10 @@ import com.doghood.community.repo.CommunityPostRepository;
 import com.doghood.identity.service.PublisherTrustService;
 import com.doghood.moderation.domain.ModerationTargetType;
 import com.doghood.notifications.service.NotificationService;
+import com.doghood.owner.api.dto.AuthorSummaryResponse;
 import com.doghood.owner.domain.OwnerProfile;
 import com.doghood.owner.repo.OwnerProfileRepository;
+import com.doghood.owner.service.AuthorDirectoryService;
 import com.doghood.platform.ratelimit.RateLimitRule;
 import com.doghood.platform.ratelimit.RateLimitService;
 import org.springframework.data.domain.PageRequest;
@@ -65,6 +67,7 @@ public class CommunityCommentService {
     private final BlockVisibilityService blockVisibility;
     private final PublisherTrustService trust;
     private final CommunityReactionService reactions;
+    private final AuthorDirectoryService authorDirectory;
 
     public CommunityCommentService(
             CommunityCommentRepository comments,
@@ -74,7 +77,8 @@ public class CommunityCommentService {
             NotificationService notifications,
             BlockVisibilityService blockVisibility,
             PublisherTrustService trust,
-            CommunityReactionService reactions
+            CommunityReactionService reactions,
+            AuthorDirectoryService authorDirectory
     ) {
         this.comments = comments;
         this.posts = posts;
@@ -84,6 +88,7 @@ public class CommunityCommentService {
         this.blockVisibility = blockVisibility;
         this.trust = trust;
         this.reactions = reactions;
+        this.authorDirectory = authorDirectory;
     }
 
     @Transactional
@@ -119,7 +124,10 @@ public class CommunityCommentService {
         ReactionSummaryResponse summary = reactions
                 .summariesForComments(author.userId(), List.of(comment.getId()))
                 .get(comment.getId());
-        return toResponse(comment, summary);
+        AuthorSummaryResponse authorSummary = authorDirectory
+                .summariesForAuthors(List.of(author.userId()))
+                .get(author.userId());
+        return toResponse(comment, summary, authorSummary);
     }
 
     /**
@@ -156,8 +164,15 @@ public class CommunityCommentService {
         Map<UUID, ReactionSummaryResponse> summaries = reactions.summariesForComments(
                 viewer == null ? null : viewer.userId(),
                 page.stream().map(CommunityComment::getId).toList());
+        Map<UUID, AuthorSummaryResponse> authors = authorDirectory.summariesForAuthors(
+                page.stream().map(CommunityComment::getAuthorId).toList());
         return new CommunityCommentPageResponse(
-                page.stream().map(comment -> toResponse(comment, summaries.get(comment.getId()))).toList(),
+                page.stream()
+                        .map(comment -> toResponse(
+                                comment,
+                                summaries.get(comment.getId()),
+                                authors.get(comment.getAuthorId())))
+                        .toList(),
                 total,
                 limit,
                 offset
@@ -170,8 +185,13 @@ public class CommunityCommentService {
         Map<UUID, ReactionSummaryResponse> summaries = reactions.summariesForComments(
                 author.userId(),
                 mine.stream().map(CommunityComment::getId).toList());
+        Map<UUID, AuthorSummaryResponse> authors = authorDirectory.summariesForAuthors(
+                mine.stream().map(CommunityComment::getAuthorId).toList());
         return mine.stream()
-                .map(comment -> toResponse(comment, summaries.get(comment.getId())))
+                .map(comment -> toResponse(
+                        comment,
+                        summaries.get(comment.getId()),
+                        authors.get(comment.getAuthorId())))
                 .toList();
     }
 
@@ -337,12 +357,14 @@ public class CommunityCommentService {
 
     private static CommunityCommentResponse toResponse(
             CommunityComment comment,
-            ReactionSummaryResponse summary
+            ReactionSummaryResponse summary,
+            AuthorSummaryResponse author
     ) {
         return new CommunityCommentResponse(
                 comment.getId(),
                 comment.getPostId(),
                 comment.getBody(),
+                author,
                 comment.getStatus(),
                 comment.getCreatedAt(),
                 comment.getUpdatedAt(),

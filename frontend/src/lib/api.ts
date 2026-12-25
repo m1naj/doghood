@@ -113,6 +113,10 @@ export type TelegramPhoneStatusResponse = {
 export type OwnerProfile = {
   id: string;
   email: string;
+  username: string;
+  displayName: string | null;
+  bio: string | null;
+  avatar: ProfileAvatar | null;
   city: City | null;
   locale: string;
   onboardingCompleted: boolean;
@@ -122,6 +126,49 @@ export type OwnerProfile = {
   phoneVerified: boolean;
   trustedPublisher: boolean;
   trustedSource: TrustSource | null;
+};
+
+export type ProfileAvatar = {
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+  downloadUrl: string;
+  downloadUrlExpiresAt: string;
+};
+
+export type AuthorSummary = {
+  username: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  avatarUrlExpiresAt: string | null;
+  trustedPublisher: boolean;
+};
+
+export type CommunityFeedSource = "FOLLOWING" | "CITY_RECOMMENDED" | "CITY" | "PROMOTED";
+
+export type PublicAuthorProfile = {
+  username: string;
+  displayName: string | null;
+  bio: string | null;
+  trustedPublisher: boolean;
+  avatar: ProfileAvatar | null;
+  postsCount: number;
+  followersCount: number;
+  followingCount: number;
+  following: boolean;
+  self: boolean;
+};
+
+export type AuthorFollowState = {
+  following: boolean;
+  followersCount: number;
+  followingCount: number;
+};
+
+export type AuthorProfileUpdateInput = {
+  username: string;
+  displayName?: string;
+  bio?: string;
 };
 
 export type AuthResponse = {
@@ -459,6 +506,8 @@ export type CommunityPost = {
   id: string;
   body: string;
   photos: Attachment[];
+  author?: AuthorSummary | null;
+  feedSource?: CommunityFeedSource | null;
   cityId: string;
   cityName: string;
   status: CommunityPostStatus;
@@ -488,6 +537,7 @@ export type CommunityComment = {
   id: string;
   postId: string;
   body: string;
+  author?: AuthorSummary | null;
   status: CommunityCommentStatus;
   createdAt: string;
   updatedAt: string;
@@ -952,6 +1002,9 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   report_photo_not_allowed:
     "В объявлении с профилем собаки используется фото из её профиля.",
   post_not_found: "Публикация не найдена",
+  profile_not_found: "Профиль не найден или недоступен.",
+  username_taken: "Этот @username уже занят. Выберите другой.",
+  follow_self: "Нельзя подписаться на себя.",
   post_photo_not_allowed:
     "Фото можно добавлять только к публикации на модерации или к сразу опубликованной публикации доверенного автора.",
   post_photo_limit_reached: "К публикации можно добавить не больше 4 фото.",
@@ -1803,8 +1856,93 @@ export const api = {
     );
   },
 
+  getCommunityFeed(
+    token: string,
+    params?: { limit?: number; offset?: number },
+  ) {
+    const query = new URLSearchParams();
+    query.set("feed", "for-you");
+    if (params?.limit !== undefined) query.set("limit", String(params.limit));
+    if (params?.offset !== undefined) query.set("offset", String(params.offset));
+    return request<CommunityPostPage>(
+      `/api/v1/community/posts?${query.toString()}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
   getMyCommunityPosts(token: string) {
     return request<CommunityPost[]>("/api/v1/community/posts/mine", { method: "GET" }, token);
+  },
+
+  updateAuthorProfile(token: string, input: AuthorProfileUpdateInput) {
+    return request<OwnerProfile>(
+      "/api/v1/me/profile",
+      {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      },
+      token,
+    );
+  },
+
+  uploadProfileAvatar(token: string, file: File) {
+    return request<OwnerProfile>(
+      "/api/v1/me/profile/avatar",
+      {
+        method: "PUT",
+        body: uploadForm(file),
+      },
+      token,
+    );
+  },
+
+  deleteProfileAvatar(token: string) {
+    return request<OwnerProfile>(
+      "/api/v1/me/profile/avatar",
+      { method: "DELETE" },
+      token,
+    );
+  },
+
+  getPublicProfile(token: string | null | undefined, username: string) {
+    return request<PublicAuthorProfile>(
+      `/api/v1/profiles/${encodeURIComponent(username)}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  getProfilePosts(
+    token: string | null | undefined,
+    username: string,
+    params?: { limit?: number; offset?: number },
+  ) {
+    const query = new URLSearchParams();
+    if (params?.limit !== undefined) query.set("limit", String(params.limit));
+    if (params?.offset !== undefined) query.set("offset", String(params.offset));
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request<CommunityPostPage>(
+      `/api/v1/profiles/${encodeURIComponent(username)}/posts${suffix}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  followProfile(token: string, username: string) {
+    return request<AuthorFollowState>(
+      `/api/v1/profiles/${encodeURIComponent(username)}/follow`,
+      { method: "POST" },
+      token,
+    );
+  },
+
+  unfollowProfile(token: string, username: string) {
+    return request<AuthorFollowState>(
+      `/api/v1/profiles/${encodeURIComponent(username)}/follow`,
+      { method: "DELETE" },
+      token,
+    );
   },
 
   deleteCommunityPost(token: string, postId: string) {

@@ -32,8 +32,26 @@ public record AccountExportResponse(
         List<AppealExport> appeals,
         List<SubmittedReportExport> reportsSubmitted,
         List<BlockedAuthorExport> blockedAuthors,
+        List<FollowingExport> authorFollowing,
         NotificationPreferencesExport notificationPreferences
 ) {
+
+    public record ProfileAvatarExport(
+            String mimeType,
+            long sizeBytes,
+            boolean metadataStripped,
+            Instant createdAt,
+            Instant antivirusCheckedAt,
+            String downloadUrl,
+            Instant downloadUrlExpiresAt
+    ) {
+    }
+
+    public record FollowingExport(
+            String username,
+            String displayName
+    ) {
+    }
 
     public record ChannelPreference(boolean email, boolean push) {
     }
@@ -49,6 +67,10 @@ public record AccountExportResponse(
     public record AccountInfo(
             UUID id,
             String email,
+            String username,
+            String displayName,
+            String bio,
+            ProfileAvatarExport avatar,
             String role,
             boolean emailVerified,
             Instant createdAt,

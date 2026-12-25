@@ -8,6 +8,10 @@ import java.util.UUID;
 public record OwnerProfileResponse(
         UUID id,
         String email,
+        String username,
+        String displayName,
+        String bio,
+        ProfileAvatarResponse avatar,
         CitySummary city,
         String locale,
         boolean onboardingCompleted,
