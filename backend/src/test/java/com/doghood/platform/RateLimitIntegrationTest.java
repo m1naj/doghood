@@ -29,10 +29,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 @SpringBootTest(properties = {
         "doghood.notifications.scheduling-enabled=false",
@@ -64,6 +66,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "doghood.rate-limit.community-post-user.window=PT1H",
         "doghood.rate-limit.community-comment-user.limit=2",
         "doghood.rate-limit.community-comment-user.window=PT1H",
+        "doghood.rate-limit.community-reaction-user.limit=2",
+        "doghood.rate-limit.community-reaction-user.window=PT1H",
         "doghood.rate-limit.lost-pet-user.limit=1",
         "doghood.rate-limit.lost-pet-user.window=PT1H",
         "doghood.rate-limit.place-suggestion-user.limit=1",
@@ -428,6 +432,53 @@ class RateLimitIntegrationTest {
     }
 
     @Test
+    void communityReactionsAreRateLimitedPerUser() throws Exception {
+        String cityId = jdbcTemplate.queryForObject(
+                "SELECT id::text FROM cities ORDER BY featured_order ASC NULLS LAST, name ASC, id ASC LIMIT 1",
+                String.class);
+        VerifiedUser author = registerVerified(uniqueEmail("reaction-rate-author"));
+        VerifiedUser reactor = registerVerified(uniqueEmail("reaction-rate-reactor"));
+        VerifiedUser moderator = registerVerified(uniqueEmail("reaction-rate-moderator"));
+        jdbcTemplate.update("UPDATE app_users SET role = 'MODERATOR' WHERE id = ?",
+                UUID.fromString(moderator.id()));
+        onboard(author.token(), cityId);
+        onboard(reactor.token(), cityId);
+        MvcResult postResult = postJson("/api/v1/community/posts",
+                Map.of("body", "Публикация для проверки лимита реакций."),
+                author.token(), null);
+        assertThat(postResult.getResponse().getStatus()).isEqualTo(201);
+        String postId = readJson(postResult).get("id").asText();
+        assertThat(postJson("/api/v1/moderation/community-posts/" + postId + "/approve",
+                null, moderator.token(), null).getResponse().getStatus()).isEqualTo(200);
+
+        // community-reaction-user: 2/hour per user (set, switch and remove all count).
+        assertThat(putJson("/api/v1/community/posts/" + postId + "/reaction",
+                Map.of("reaction", "SUPPORT"), reactor.token()).getResponse().getStatus()).isEqualTo(200);
+        assertThat(putJson("/api/v1/community/posts/" + postId + "/reaction",
+                Map.of("reaction", "PAW"), reactor.token()).getResponse().getStatus()).isEqualTo(200);
+        expectRateLimited(putJson("/api/v1/community/posts/" + postId + "/reaction",
+                Map.of("reaction", "SUPPORT"), reactor.token()), 2, 3600);
+        expectRateLimited(mockMvc.perform(delete("/api/v1/community/posts/" + postId + "/reaction")
+                        .header(AUTH, "Bearer " + reactor.token()))
+                .andReturn(), 2, 3600);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM community_reactions WHERE target_id = ?::uuid",
+                Long.class, UUID.fromString(postId))).isEqualTo(1L);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT reaction FROM community_reactions WHERE target_id = ?::uuid",
+                String.class, UUID.fromString(postId))).isEqualTo("PAW");
+        // Another user has their own bucket.
+        assertThat(putJson("/api/v1/community/posts/" + postId + "/reaction",
+                Map.of("reaction", "SUPPORT"), author.token()).getResponse().getStatus()).isEqualTo(200);
+        List<String> buckets = jdbcTemplate.queryForList(
+                "SELECT bucket_key FROM rate_limit_buckets WHERE bucket_key LIKE 'community-reaction-user:%'",
+                String.class);
+        assertThat(buckets).isNotEmpty();
+        assertThat(buckets).allSatisfy(key -> assertThat(key)
+                .doesNotContain(reactor.id()).doesNotContain(reactor.email()));
+    }
+
+    @Test
     void uploadLimitIsEnforcedBeforeFileValidation() throws Exception {
         VerifiedUser owner = registerVerified(uniqueEmail("upload-owner"));
         MvcResult dog = postJson("/api/v1/dogs",
@@ -596,6 +647,16 @@ class RateLimitIntegrationTest {
         }
         if (ip != null) {
             builder.with(remote(ip));
+        }
+        return mockMvc.perform(builder).andReturn();
+    }
+
+    private MvcResult putJson(String path, Object body, String token) throws Exception {
+        var builder = put(path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(body));
+        if (token != null) {
+            builder.header(AUTH, "Bearer " + token);
         }
         return mockMvc.perform(builder).andReturn();
     }

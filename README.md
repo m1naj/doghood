@@ -41,11 +41,13 @@ Key decisions:
 - **Community:** keep the city feed of publications; walks/meetups are not added
   for now. Text comments on published community posts are implemented (P2-4:
   pre-moderation with the trusted-author bypass, rejections/appeals, reports,
-  blocking and post-author notifications). User-level blocking across community
+  blocking and post-author notifications), and reactions «Поддержать»/«Лапа»
+  on published posts and comments are implemented (P2-5: set/switch/remove per
+  user, block-aware aggregated counts, rate limit, no pre-moderation or
+  notifications). User-level blocking across community
   posts, lost pets, place reviews and public dog cards (P2-1/P2-2), reports
   (P0-2) and notifications (P1-3) are implemented; next P2 community features
-  are reactions, photos and author profiles; separate groups/DMs are not needed
-  now.
+  are photos and author profiles; separate groups/DMs are not needed now.
 - **Moderation:** new publications pass pre-moderation within up to 24 hours;
   rejection includes a reason and can be appealed. Since P2-3, users with the
   trusted-publisher flag (`Доверенный автор`) bypass pre-moderation for community
@@ -53,7 +55,8 @@ Key decisions:
   granted manually by an ADMIN or automatically after confirming both email and
   phone. Since P2-4 comments on community posts follow the same rule: regular
   users' comments are pre-moderated, trusted authors' comments publish
-  immediately.
+  immediately. Reactions on posts and comments (P2-5) are lightweight and are
+  not pre-moderated; they are available only on published content.
 - **Registration:** email + password with email confirmation (phone/social
   login later, optional phone verification for trusted status in P2-3); Russian
   at launch.
@@ -79,9 +82,9 @@ limiting/anti-spam. **P1 full MVP** — maps; family access; push/email
 notifications; improved lost-pet reports; public card discovery. **P2 growth** —
 community comments/reactions/photos/author profiles (user-level blocking across
 the community feed, lost pets, place reviews and public dog cards is implemented
-as P2-1/P2-2, trusted publishers with instant publication as P2-3, and comments
-on community posts with moderation/trusted bypass as P2-4); place
-photos/comments; more cities.
+as P2-1/P2-2, trusted publishers with instant publication as P2-3, comments on
+community posts with moderation/trusted bypass as P2-4, and reactions on posts
+and comments as P2-5); place photos/comments; more cities.
 
 The repository currently implements the technical baseline through slice 8,
 **all five P0 slices** (P0-1 email confirmation, P0-2 moderation/admin panel,
@@ -106,8 +109,10 @@ via admin grant or email+phone verification, instant publication of posts, lost
 pets, reviews and places without moderation) and **P2-4 community comments**
 (comments on published posts with pre-moderation, trusted-author instant
 publication, rejections/appeals, reports, blocking and post-author
-notifications). All five P0 slices, all five P1 slices and the first four P2
-slices are implemented. Production email
+notifications) and **P2-5 community reactions** (`SUPPORT`/`PAW` reactions on
+published posts and comments with atomic set/switch/remove, block-aware counts,
+rate limiting and export/erasure cleanup). All five P0 slices, all five P1
+slices and the first five P2 slices are implemented. Production email
 provider/sender domain/DNS
 configuration and a real SMS provider for phone verification (P2-3 currently
 uses test email-outbox delivery), production VAPID key/contact setup and operational
@@ -293,13 +298,17 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | POST | `/api/v1/moderation/lost-pet-reports/{id}/approve` | moderator/admin | Publish the report as `ACTIVE` with `publishedAt`/`expiresAt` |
 | POST | `/api/v1/moderation/lost-pet-reports/{id}/reject` | moderator/admin | Reject a pending report with `{reason, comment?}` |
 | POST | `/api/v1/community/posts` | yes | Create a text post in the owner's city feed; `NEEDS_REVIEW` for regular users, immediately `PUBLISHED` + community notification for trusted publishers |
-| GET | `/api/v1/community/posts?cityId=&limit=&offset=` | no | Public read: published posts of `cityId` (required for guests; fallback to profile city for authenticated callers without `cityId`), newest first |
+| GET | `/api/v1/community/posts?cityId=&limit=&offset=` | no | Public read: published posts of `cityId` (required for guests; fallback to profile city for authenticated callers without `cityId`), newest first; each post includes a block-aware `reactions` summary |
 | GET | `/api/v1/community/posts/mine` | yes | Caller's own posts with statuses and rejection reason/comment |
 | DELETE | `/api/v1/community/posts/{id}` | yes | Author deletes own post (any status); others get the same 404; comments on the post are cascade-deleted |
-| GET | `/api/v1/community/posts/{postId}/comments?limit=&offset=` | no | Public read of published comments on a published post, oldest first; hidden/missing/not-yet-published post `404 post_not_found`; block-hidden authors excluded mutually for authenticated viewers |
+| GET | `/api/v1/community/posts/{postId}/comments?limit=&offset=` | no | Public read of published comments on a published post, oldest first; each comment (and post) includes a `reactions` summary; hidden/missing/not-yet-published post `404 post_not_found`; block-hidden authors excluded mutually for authenticated viewers |
 | POST | `/api/v1/community/posts/{postId}/comments` | yes | Comment on a published post (`{body}` 1..1000 chars); regular users get `NEEDS_REVIEW`, trusted publishers get immediately `PUBLISHED` with `autoPublished=true` and a notification to the post author; `404 post_not_found`, `400 validation_error`/`profile_city_required`, rate-limited by `community-comment-user` |
 | GET | `/api/v1/community/comments/mine` | yes | Caller's own comments (any status) with rejection reason/comment |
-| DELETE | `/api/v1/community/comments/{id}` | yes | Author deletes own comment (`204`); foreign/missing `404 comment_not_found` |
+| DELETE | `/api/v1/community/comments/{id}` | yes | Author deletes own comment (`204`); foreign/missing `404 comment_not_found`; reactions on the comment are removed |
+| PUT | `/api/v1/community/posts/{postId}/reaction` | yes | Set or switch own reaction on a published post (`{reaction:"SUPPORT"\|"PAW"}`); `200 {targetId,targetType,counts:{SUPPORT,PAW},total,myReaction}`; idempotent repeat; pending/hidden/missing `404 post_not_found`, `400 validation_error`/`invalid_request`, rate-limited by `community-reaction-user` |
+| DELETE | `/api/v1/community/posts/{postId}/reaction` | yes | Remove own reaction from a published post (idempotent); `200` updated summary with `myReaction:null`; pending/missing `404 post_not_found` |
+| PUT | `/api/v1/community/comments/{commentId}/reaction` | yes | Set or switch own reaction on a published comment of a published post; same summary/errors as post reactions with `404 comment_not_found` and `targetType:"COMMUNITY_COMMENT"` |
+| DELETE | `/api/v1/community/comments/{commentId}/reaction` | yes | Remove own reaction from a published comment (idempotent); `200` updated summary; pending/hidden/missing `404 comment_not_found` |
 | POST | `/api/v1/blocks` | yes | Block the author of currently public content (`{targetType, targetId}` with `COMMUNITY_POST`, `COMMUNITY_COMMENT`, `LOST_PET_REPORT`, `PLACE_REVIEW` or `PUBLIC_DOG_CARD`); `201 {id,targetType,createdAt}` with no author/post identity; own `400 block_own_content`, pending/private/hidden/unknown `404 block_target_not_found`, duplicate `409 block_already_exists`; rate-limited by `block-user`; blocks apply mutually across all five surfaces (P2-1/P2-2/P2-4) |
 | GET | `/api/v1/blocks` | yes | Caller's own block records newest first (`[{id,targetType,createdAt}]`), no blocked user/post ids or emails |
 | DELETE | `/api/v1/blocks/{id}` | yes | Remove caller's own block (`204`); foreign/missing `404 block_not_found` |
@@ -651,6 +660,7 @@ until the product auth decision is made.
   | `report-user` / `appeal-user` | 20/h / 10/h | submitting reports / appeals per authenticated user |
   | `block-user` | 30/h | blocking an author via a community post, comment, lost-pet report, place review or public dog card (`POST /api/v1/blocks`) per authenticated user (P2-1/P2-2/P2-4) |
   | `community-comment-user` | 30/h | creating a comment on a community post per authenticated user (P2-4) |
+  | `community-reaction-user` | 120/h | setting/switching/removing a reaction on a community post or comment per authenticated user (P2-5) |
   | `phone-code-user` / `phone-code-phone` | 5/h / 5/h | requesting a phone verification code per authenticated user / per normalized phone number (P2-3) |
   | `upload-user` | 30/h | dog photo and health attachment uploads per authenticated user (before file validation/scan) |
   | `household-invite-user` | 10/h | family invitations sent by the household owner per user (P1-2) |
@@ -1802,6 +1812,77 @@ until the product auth decision is made.
   undo; no notification to the post author about comments on other people's
   threads; rate limit tuning for high-activity threads remains open.
 
+### Community reactions (P2-5)
+
+- **Scope:** two fixed reaction types — `SUPPORT` («Поддержать») and `PAW`
+  («Лапа») — on **published community posts** and **published comments of
+  published posts** only. One reaction per user per target; setting the same
+  reaction again is a no-op, setting the other reaction switches it, removing
+  is idempotent. Reactions are lightweight: no pre-moderation, no audit action,
+  no notifications/emails, no reports/blocks on reactions and no admin UI;
+  trusted status does not change reaction behaviour.
+- **Schema:** `V24__community_reactions.sql` adds `community_reactions` (`id`,
+  `user_id` FK with `ON DELETE CASCADE`, polymorphic `target_type`
+  `COMMUNITY_POST`/`COMMUNITY_COMMENT`, `target_id`, `reaction`
+  `SUPPORT`/`PAW`, `created_at`, `updated_at`, CHECK constraints and unique
+  `(user_id, target_type, target_id)`, target and user indexes).
+- **API:** `PUT /api/v1/community/posts/{postId}/reaction {reaction}` and
+  `DELETE .../reaction`; `PUT|DELETE
+  /api/v1/community/comments/{commentId}/reaction`. All require login
+  (`401 unauthenticated` for guests), validate `reaction` (`400
+  validation_error` for missing/null body field, `400 invalid_request` for an
+  unknown enum value), resolve only published targets (`404 post_not_found` /
+  `comment_not_found` for pending, rejected, missing or block-hidden targets)
+  and enforce `community-reaction-user` (default 120/h per user) on every
+  mutation. Writes are an atomic PostgreSQL `INSERT ... ON CONFLICT DO UPDATE`
+  (no duplicate rows under concurrent clicks) and a scoped delete. Responses
+  return the updated summary `{targetId, targetType, counts:{SUPPORT,PAW},
+  total, myReaction}`; `POST/GET` post and comment responses embed the same
+  `reactions` object (`myReaction` is null for guests).
+- **Blocks/visibility:** for authenticated viewers, reaction counts exclude
+  authors hidden by mutual blocks in either direction before totals are summed
+  (guests see all reactions); authenticated users cannot react to content
+  authored by someone hidden from them (including comments by a blocked author
+  or comments under a blocked post author's post). Removing one's own reaction
+  still works after being blocked and returns counts filtered by the same block
+  visibility. No author identity is exposed in summaries.
+- **Export/erasure/cleanup:** JSON export adds `communityReactions` (own
+  reaction rows with target type/id, reaction, timestamps). Deleting a comment
+  removes its reactions; deleting a post removes reactions on the post and on
+  all its comments; account erasure removes the user's own reactions and every
+  reaction targeting the user's posts/comments (including comments on the
+  user's posts).
+- **Frontend:** `ReactionBar` on `/community` feed post cards and on published
+  comment items: «Поддержать»/«Лапа» pills with counts; guests get static
+  read-only chips with count-aware accessible labels and no buttons;
+  authenticated users toggle set/switch/remove with disabled pending state,
+  `aria-pressed` active highlight, `aria-busy` group and inline localized
+  errors (e.g. `rate_limited`) that keep the previous state. Other lists
+  (own posts/comments) do not duplicate reaction controls.
+- **Tests/live (P2-5):** `CommunityReactionsIntegrationTest` (2 Testcontainers
+  tests: idempotent set/switch/remove, validation/auth/pending-target guards,
+  guest vs viewer summaries, comment reactions, export, cleanup on comment/post
+  delete; block-hidden counts, write guards, remove-after-block and erasure
+  cleanup) and `RateLimitIntegrationTest.communityReactionsAreRateLimitedPerUser`.
+  Full backend `./mvnw -B verify` passed **104 tests** (3:50). Playwright
+  `tests/reactions.spec.ts` (2 scenarios ×2: authenticated set/switch/remove +
+  rate-limit error on post and comment; guest read-only chips) and full suite
+  **130 tests** (mobile + desktop); lint/typecheck/build 0. Live check against
+  real backend + PostgreSQL V24 + Mailpit/MinIO passed **223 assertions**:
+  V24 schema/constraints/indexes, auth/validation/pending-target guards,
+  set/repeat/switch/remove counts and DB rows, viewer-specific feed summaries,
+  export, comment reactions/own list, block-hidden counts and write guards,
+  post/comment delete and erasure cleanup, hashed-only `community-reaction-user`
+  buckets, clean logs with no emails/tokens/markers/peppers, synthetic rows
+  cleaned; backend stopped, port 8080 free.
+- **Limits / not in this slice:** only the two fixed reaction types on
+  community posts/comments (no reactions on lost pets, reviews, places or dog
+  cards); no reaction notifications, digests, ranking or trending; no admin
+  moderation of reactions (they are aggregate-only and live on published
+  content); no realtime counters; reaction counts in «Мои публикации»/«Мои
+  комментарии» are not rendered as controls; reaction set/emoji design and
+  abuse/brigading detection remain open product/ops questions.
+
 ## Checks
 
 ```bash
@@ -1865,7 +1946,11 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   mode), community comments on published posts (P2-4: pre-moderation with the
   trusted-author bypass, rejections/appeals, reports/blocks on comments,
   post-author notifications, `community-comment-user` rate limit, export/
-  erasure), owner profile with city/locale onboarding and later city change, searchable
+  erasure), reactions on published community posts and comments (P2-5:
+  `SUPPORT`/`PAW`, one per user per target, atomic set/switch, idempotent
+  remove, block-aware counts, `community-reaction-user` rate limit, export/
+  erasure cleanup, no pre-moderation or notifications), owner profile with
+  city/locale onboarding and later city change, searchable
   directory of Russian cities (four featured test cities), dog
   profiles CRUD (own dogs plus household-shared read/write rules), optional dog
   profile photo, opt-in public dog card, private
@@ -1888,7 +1973,9 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   public city feed on `/community` with `/community/new` post form, expandable
   comments under published posts (loading/empty/error/retry, post
   comment/trusted instant publication, own statuses, report and block comment
-  authors), «Мои комментарии» with moderation statuses, rejection appeal and
+  authors), reaction chips/buttons «Поддержать»/«Лапа» with counts on feed posts
+  and published comments (guest read-only chips, active `aria-pressed` state,
+  disabled pending state, inline errors), «Мои комментарии» with moderation statuses, rejection appeal and
   delete, report forms and «Заблокировать автора» confirm/error/reload flow, the
   public lost-pet
   board and place-reviews list with the same block action, «Заблокировать
@@ -1929,11 +2016,13 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   improvements, public dog card discovery/anti-scraping), P2-1/P2-2 user-level
   blocking across community posts, lost pets, place reviews and public dog
   cards, P2-3 trusted publishers with phone verification and instant
-  publication, and P2-4 community comments with moderation/trusted bypass,
-  reports, blocking and notifications are implemented. Still not implemented:
+  publication, P2-4 community comments with moderation/trusted bypass,
+  reports, blocking and notifications, and P2-5 reactions on published posts and
+  comments with block-aware counts are implemented. Still not implemented:
   radius-based lost-pet alerts (current nearby notifications are city-local;
-  open question #17); **P2** community reactions/photos/author
-  profiles, place photos/comments (place comments remain separate from
+  open question #17); **P2** community photos/author
+  profiles, reactions on other content types, place photos/comments (place
+  comments remain separate from
   community comments). A real SMS provider for phone verification
   is not connected yet (test mode uses email outbox). Also not
   implemented: automatic SLA escalation notifications to moderators, content
@@ -1950,8 +2039,8 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   unverified in the Москва test city, and are disabled/hidden when
   `DOG_PLACES_DEMO_FIXTURES=false` (the backend default is `false`; local demo
   checks set `DOG_PLACES_DEMO_FIXTURES=true`). User-created suggestions, reviews,
-  lost-pet reports, community posts, comments and public dog cards/reports are
-  fictional only in tests/live checks and are cleaned up there (no public cards
+  lost-pet reports, community posts, comments, reactions and public dog cards/
+  reports are fictional only in tests/live checks and are cleaned up there (no public cards
   are seeded).
 - Slice-2 technical assumptions (not final product decisions): email/password
   with BCrypt, opaque 12-hour session stored as SHA-256 hash, only `ru` locale;

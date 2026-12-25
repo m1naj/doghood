@@ -27,14 +27,18 @@ directory/notification hiding, `/blocks` management, `block-user` rate limit and
 export/erasure integration), **P2-3 trusted publishers** (admin-granted or
 email+phone verification flag, instant publication of community posts, lost
 pets, place reviews and place suggestions; phone verification in test email
-delivery mode) and **P2-4 community comments** (comments on published community
+delivery mode), **P2-4 community comments** (comments on published community
 posts with pre-moderation, trusted-author instant publication,
-rejections/appeals, reports, blocking and post-author notifications) are
+rejections/appeals, reports, blocking and post-author notifications) and
+**P2-5 community reactions** (set/switch/remove `SUPPORT`/`PAW` reactions on
+published posts and comments with block-aware aggregated counts, rate limit
+and export/erasure cleanup; no pre-moderation or notifications) are
 implemented (2026-12-24/25). All five P0 slices and all five
-planned P1 slices are complete; P2-1, P2-2, P2-3 and P2-4 are implemented. The product
+planned P1 slices are complete; P2-1, P2-2, P2-3, P2-4 and P2-5 are implemented. The product
 owner changed decision #4 for trusted authors: regular users stay pre-moderated,
 while the trusted flag bypasses moderation for those content types, and since
-P2-4 the same rule applies to comments on community posts. Production
+P2-4 the same rule applies to comments on community posts; reactions (P2-5)
+are lightweight and not pre-moderated. Production
 SMTP provider/sender domain/DNS, a real SMS provider for phone verification
 (currently test email-outbox delivery), production VAPID key/contact operations,
 operational ADMIN assignment, automatic SLA escalation
@@ -115,11 +119,15 @@ operational/product items.
   phone verification in test email mode). Community comments — **done (P2-4)**
   with documented defaults below (top-level comments on published posts,
   pre-moderation with trusted bypass, rejections/appeals, reports, blocking,
-  post-author notification). Separate groups and private messages are not
+  post-author notification). Reactions on published posts and comments —
+  **done (P2-5)** with documented defaults below (`SUPPORT`/`PAW`, atomic
+  set/switch, idempotent remove, block-aware counts, rate limit, export/erasure;
+  no moderation or notifications). Separate groups and private messages are not
   needed now.
 - Place photos and comments (moderated) — not implemented (place comments are
-  separate from P2-4 community-post comments); reactions/photos/author profiles
-  in the community and comment threading/editing remain open P2 growth.
+  separate from P2-4 community-post comments); community photos/author profiles,
+  comment threading/editing/reactions on other content types and comment photos
+  remain open P2 growth.
 - Expanded community and additional cities (launch in Novosibirsk first; the
   other test cities stay test; open all of Russia later).
 
@@ -144,7 +152,7 @@ operational/product items.
 | 15 | Place photos and comments: add later; they must pass moderation. | Not implemented. Place reviews (text + rating, moderated) exist; place photos/comments are P2. |
 | 16 | Separate **admin panel** for administrators: users, moderators, reports, publications, blocks and action journal. | **P0-2 implemented:** ADMIN-only `/admin` and `/api/v1/admin/**` with overview, user search/list, `USER`↔`MODERATOR` role toggle, account block/unblock (reason required, sessions revoked, `403 account_blocked`), content reports queue (resolve/dismiss with note), appeals queue (uphold/overturn), all-publications list with state/type filters and pending approve/reject via moderation endpoints, and audit journal (actor/target emails + codes/ids only). **P2-3** adds `PATCH /api/v1/admin/users/{id}/trust` (grant without phone, revoke even with verified phone/email, audited `USER_TRUST_GRANTED`/`USER_TRUST_REVOKED`), phone/trust fields in the users list, and badges/grant-revoke controls in the users tab. **P2-4** adds community comments to the moderation queue (`COMMUNITY_COMMENT`), admin publications, report targets, appeals and audit actions, with comment labels/views in the moderation and admin panels. `ADMIN` role itself is still assigned via SQL, never through API; publishing-content takedown from a report is not implemented. |
 | 17 | Lost-pet reports: 30-day publication, possible **+30-day extension**; allow photos for found dogs; nearby notifications, reports, closing after found. | **P1-4 implemented with technical defaults:** report approval sets 30-day expiry (`DOG_LOST_PETS_EXPIRY_DAYS`); author can extend an active non-expired report once by +30 days (`POST /lost-pet-reports/{id}/extend`, `DOG_LOST_PETS_EXTENSION_DAYS`, `extendedAt`; second time `409 report_already_extended`, inactive `409 report_not_active`). `V18__lost_pet_improvements.sql` adds `lost_pet_report_photos`; pending `FOUND`/no-profile `LOST` reports accept one private JPEG/PNG/WebP ≤10 MB via `PUT/DELETE .../photo` with magic-byte checks, fail-closed antivirus, EXIF/GPS/comment stripping, signed URLs, moderator queue preview and quarantine support (`quarantined_files.lost_pet_report_id`, nullable `dog_id`); photos lock after approval and linked-dog reports use the profile photo (`409 report_photo_not_allowed`). Content complaints use P0-2 `POST /reports` (`LOST_PET_REPORT`) and the feed form; closing after found is author-only (`POST .../close`); export includes `lostPetReportPhotos` and `extendedAt`, erasure deletes metadata/S3 objects. Published reports notify same-city users via P1-3 `LOST_PETS` preferences (author excluded). Open: user-location radius/frequency targeting (only city is stored), photo replacement/editing after publication and human media queue. |
-| 18 | Community next stage: comments, reactions, photos, author profiles, blocking, reports. Separate groups and private messages are not needed now. | **Partially implemented:** slice 8 city text feed, reports on published posts (P0-2), community notifications (P1-3), **P2-1/P2-2 user-level blocking** (block a published content author; mutual hiding across community posts, lost-pet reports, place reviews and public dog cards in feeds, detail links, review lists/averages, directory search and community/lost-pet notifications; `/blocks` list/unblock; 30/h `block-user` limit; export/erasure integration), and **P2-3 trusted publishers** (trusted users publish posts, lost pets, reviews and places without pre-moderation). **P2-4** adds top-level comments on published community posts: regular comments are pre-moderated (queue/reject/appeal), trusted authors publish comments immediately; comments support reports, blocking by comment target, post-author notifications, own-comment statuses/deletion and export/erasure. Still P2: comment threading/editing/reactions, comment photos, author display profiles; separate groups/DMs remain out of scope. Guest-visible content is unaffected by blocks (no viewer identity). |
+| 18 | Community next stage: comments, reactions, photos, author profiles, blocking, reports. Separate groups and private messages are not needed now. | **Partially implemented:** slice 8 city text feed, reports on published posts (P0-2), community notifications (P1-3), **P2-1/P2-2 user-level blocking** (block a published content author; mutual hiding across community posts, lost-pet reports, place reviews and public dog cards in feeds, detail links, review lists/averages, directory search and community/lost-pet notifications; `/blocks` list/unblock; 30/h `block-user` limit; export/erasure integration), and **P2-3 trusted publishers** (trusted users publish posts, lost pets, reviews and places without pre-moderation). **P2-4** adds top-level comments on published community posts: regular comments are pre-moderated (queue/reject/appeal), trusted authors publish comments immediately; comments support reports, blocking by comment target, post-author notifications, own-comment statuses/deletion and export/erasure. **P2-5** adds `SUPPORT`/`PAW` reactions on published posts and comments: one reaction per user per target, set/switch/remove with aggregated counts that exclude block-hidden authors, per-user rate limit, no pre-moderation/notifications, export of own reactions and erasure cleanup. Still P2: community photos/author display profiles, comment threading/editing/photos, reactions on other content types; separate groups/DMs remain out of scope. Guest-visible content is unaffected by blocks (no viewer identity). |
 
 ## Remaining open sub-questions (OPEN QUESTION)
 
@@ -247,13 +255,23 @@ before or during the relevant slice:
   top-level comments on published community posts with pre-moderation, trusted
   instant publication, rejections/appeals, reports, blocking, post-author
   notifications, own statuses/deletion, admin visibility and export/erasure.
-  Open: replies/threading, comment editing, reactions, comment photos,
+  Open: replies/threading, comment editing, comment photos,
   author display names/avatars, direct post links/comment counts in the feed,
   post-author reply notifications for comments on comments (no threading yet),
   guest commenting (login required), comments on place reviews or other
   content types (separate future flow), automatic comment takedown after a
   resolved report (reports stay manual admin decisions), and rate-limit tuning
   for high-activity threads.
+- **Community reactions (P2-5 follow-ups):** technical defaults implement two
+  fixed reaction types (`SUPPORT`/`PAW`) on published posts and comments with
+  one reaction per user/target, atomic upsert, idempotent remove, block-aware
+  aggregated counts, `community-reaction-user` rate limit, export and erasure
+  cleanup; guests see read-only counts. Open: reaction set/emoji design and
+  whether more types are needed, reactions on lost pets/place reviews/places,
+  reaction notifications or digests (none now), reaction-based sorting or
+  popularity ranking, reactions from deleted/blocked accounts beyond current
+  cleanup policies, spam/brigading detection on reactions, and rate-limit
+  tuning for viral posts.
 
 ## Technical defaults that are not product decisions
 
@@ -1370,6 +1388,53 @@ replaces them. They do not override the product decisions above.
   permalinks, guest commenting, comments outside community posts (place
   reviews/places), notifications beyond the post author, automatic takedown
   after resolved reports, rate-limit tuning for busy threads.
+
+### P2-5 community reactions defaults
+
+- **Schema:** `V24__community_reactions.sql` creates `community_reactions` with
+  `id`, `user_id` (FK `app_users`, `ON DELETE CASCADE`), polymorphic
+  `target_type` (`COMMUNITY_POST`/`COMMUNITY_COMMENT`), `target_id`,
+  `reaction` (`SUPPORT`/`PAW`), `created_at`, `updated_at`, CHECK constraints
+  for target/reaction values, unique `(user_id, target_type, target_id)` and
+  indexes on `(target_type, target_id)` and `(user_id, created_at DESC, id DESC)`.
+- **API:** `PUT /api/v1/community/posts/{postId}/reaction {reaction}` and
+  `DELETE .../reaction`; `PUT|DELETE
+  /api/v1/community/comments/{commentId}/reaction`. Authenticated only; guests
+  get `401 unauthenticated`. Unknown enum → `400 invalid_request`; missing/null
+  reaction → `400 validation_error`; pending/rejected/missing/block-hidden
+  target → `404 post_not_found` or `404 comment_not_found`. Rate limit
+  `community-reaction-user` (default 120/h per user) counts set, switch and
+  remove. Set/switch is an atomic native upsert (repeat of the same reaction is
+  a no-op; changed reaction updates one row), remove is an idempotent scoped
+  delete. Responses return the updated `{targetId, targetType,
+  counts:{SUPPORT,PAW}, total, myReaction}` summary; post/comment list/create
+  responses embed `reactions` and `myReaction` is `null` for guests. No
+  pre-moderation, audit entries or notifications are created for reactions.
+- **Visibility/blocks:** authenticated viewers get counts with authors hidden
+  by mutual blocks excluded in both directions, and cannot react to content
+  hidden from them (post author or comment author hidden); removing one's own
+  reaction still works after a block and returns block-filtered counts; guest
+  counts include all reactions. Summaries never include user ids or emails.
+- **Export/erasure/cleanup:** export adds `communityReactions` (own rows);
+  deleting a comment removes its reactions, deleting a post removes reactions on
+  the post and its comments; erasure deletes the user's reactions plus
+  reactions targeting the user's posts/comments (including comments on the
+  user's posts).
+- **Frontend/tests/live:** `ReactionBar` on feed post cards and published
+  comment items — authenticated pills with counts/`aria-pressed`/disabled
+  pending/inline errors, guest read-only chips with count-aware labels; no
+  reaction controls in own lists. Playwright `tests/reactions.spec.ts`
+  (2 scenarios ×2) → full suite **130 tests**; `CommunityReactionsIntegrationTest`
+  (2 tests) + `RateLimitIntegrationTest.communityReactionsAreRateLimitedPerUser`
+  → backend **104 tests**; live check on real backend + PostgreSQL V24 +
+  Mailpit/MinIO passed **223 assertions** (schema/guards/set-switch-remove/feed
+  summaries/comment reactions/export/blocks/erasure/deletes/hashed-only
+  buckets/clean logs/cleanup; backend stopped, port 8080 free).
+- **Open:** final reaction set/emoji/design and whether more types are needed;
+  reactions on other content types (lost pets, place reviews, places, dog
+  cards); reaction notifications/digests; ranking/popularity sorting;
+  spam/brigading detection and rate-limit tuning for viral posts; realtime
+  counts; reaction controls in own lists/admin visibility.
 
 Per `Doghood_OpenCode_Master_Prompt_2026.md`: if requirements conflict, stop and
 ask; unresolved product details are recorded here as `OPEN QUESTION`.

@@ -2,6 +2,7 @@ package com.doghood.community.api.dto;
 
 import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.community.domain.CommunityPostStatus;
+import com.doghood.community.reaction.api.dto.ReactionSummaryResponse;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -22,6 +23,7 @@ public record CommunityPostResponse(
         Instant publishedAt,
         Instant moderatedAt,
         ModerationRejectionReason rejectionReason,
-        String rejectionComment
+        String rejectionComment,
+        ReactionSummaryResponse reactions
 ) {
 }

@@ -204,6 +204,16 @@ public class AccountExportRepository {
     ) {
     }
 
+    public record ReactionRow(
+            UUID id,
+            String targetType,
+            UUID targetId,
+            String reaction,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
+    }
+
     public record AppealRow(
             UUID id,
             String targetType,
@@ -261,6 +271,7 @@ public class AccountExportRepository {
             List<LostPetReportPhotoRow> lostPetReportPhotos,
             List<PostRow> posts,
             List<CommentRow> comments,
+            List<ReactionRow> reactions,
             List<AppealRow> appeals,
             List<ReportRow> reports,
             List<BlockRow> blocks,
@@ -525,6 +536,18 @@ public class AccountExportRepository {
                 row.getBoolean("auto_published")
         ), userId);
 
+        List<ReactionRow> reactions = jdbc.query("""
+                SELECT id, target_type, target_id, reaction, created_at, updated_at
+                FROM community_reactions WHERE user_id = ? ORDER BY created_at ASC, id ASC
+                """, (row, rowNum) -> new ReactionRow(
+                uuid(row, "id"),
+                row.getString("target_type"),
+                uuid(row, "target_id"),
+                row.getString("reaction"),
+                instant(row, "created_at"),
+                instant(row, "updated_at")
+        ), userId);
+
         List<AppealRow> appeals = jdbc.query("""
                 SELECT id, target_type, target_id, status, text, created_at, decided_at, decision_note
                 FROM moderation_appeals WHERE appellant_id = ? ORDER BY created_at ASC, id ASC
@@ -592,6 +615,7 @@ public class AccountExportRepository {
                 lostPetReportPhotos,
                 posts,
                 comments,
+                reactions,
                 appeals,
                 reports,
                 blocks,

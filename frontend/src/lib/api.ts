@@ -400,6 +400,18 @@ export type ModerationItemType =
   | "COMMUNITY_POST"
   | "COMMUNITY_COMMENT";
 
+export type ReactionType = "SUPPORT" | "PAW";
+
+export type ReactionTargetType = "COMMUNITY_POST" | "COMMUNITY_COMMENT";
+
+export type ReactionSummary = {
+  targetId: string;
+  targetType: ReactionTargetType;
+  counts: Record<ReactionType, number>;
+  total: number;
+  myReaction: ReactionType | null;
+};
+
 export type CommunityPostStatus = "NEEDS_REVIEW" | "PUBLISHED" | "REJECTED";
 
 export type CommunityPost = {
@@ -414,6 +426,7 @@ export type CommunityPost = {
   moderatedAt: string | null;
   rejectionReason: string | null;
   rejectionComment: string | null;
+  reactions?: ReactionSummary;
 };
 
 export type CommunityPostPage = {
@@ -441,6 +454,7 @@ export type CommunityComment = {
   rejectionReason: string | null;
   rejectionComment: string | null;
   autoPublished: boolean;
+  reactions?: ReactionSummary;
 };
 
 export type CommunityCommentPage = {
@@ -1606,6 +1620,44 @@ export const api = {
 
   deleteCommunityComment(token: string, commentId: string) {
     return request<void>(`/api/v1/community/comments/${commentId}`, { method: "DELETE" }, token);
+  },
+
+  setPostReaction(token: string, postId: string, reaction: ReactionType) {
+    return request<ReactionSummary>(
+      `/api/v1/community/posts/${postId}/reaction`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ reaction }),
+      },
+      token,
+    );
+  },
+
+  removePostReaction(token: string, postId: string) {
+    return request<ReactionSummary>(
+      `/api/v1/community/posts/${postId}/reaction`,
+      { method: "DELETE" },
+      token,
+    );
+  },
+
+  setCommentReaction(token: string, commentId: string, reaction: ReactionType) {
+    return request<ReactionSummary>(
+      `/api/v1/community/comments/${commentId}/reaction`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ reaction }),
+      },
+      token,
+    );
+  },
+
+  removeCommentReaction(token: string, commentId: string) {
+    return request<ReactionSummary>(
+      `/api/v1/community/comments/${commentId}/reaction`,
+      { method: "DELETE" },
+      token,
+    );
   },
 
   createCommunityPost(token: string, input: CommunityPostInput) {

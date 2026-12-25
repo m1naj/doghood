@@ -187,14 +187,25 @@ filter and report/appeal/audit labels cover comments. Playwright
 `tests/comments.spec.ts` covers the untrusted comment/delete/error flow, trusted
 instant publication with blocking a comment author, and moderator
 approve/reject from the queue.
+Reactions (P2-5): every published post card and every published comment shows
+reaction chips/buttons «Поддержать» and «Лапа» with aggregated counts. Guests
+see read-only counts (accessible labels include the count); authenticated users
+can set a reaction, switch to the other one, or press the active reaction again
+to remove it; buttons are disabled while a request is pending, the active
+reaction is highlighted with `aria-pressed`, and server errors (e.g. 429) are
+shown inline without losing the previous state. Counts already exclude authors
+blocked by the viewer (computed server-side). Playwright `tests/reactions.spec.ts`
+covers set/switch/remove on a post and a comment with the error state, and the
+guest read-only view.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community is a text-only city feed with
 pre-moderation (bypassed for trusted publishers), P2-1/P2-2 user-level blocking
 across community posts, lost pets, place reviews and public dog cards, P2-3
-trusted publishers, and P2-4 top-level comments on published posts with
-moderation/trusted bypass, reports and blocking; comment replies/editing,
-reactions, groups, media, author display names,
+trusted publishers, P2-4 top-level comments on published posts with
+moderation/trusted bypass, reports and blocking, and P2-5 reactions on posts and
+comments; comment replies/editing, comment photos, reactions on other content,
+groups, media, author display names,
 change-verified-phone UI, admin block visibility and guest-visible blocking are
 not implemented, and phone verification currently uses test email-outbox
 delivery instead of a real SMS provider. Automatic SLA escalation notifications, post-report takedown

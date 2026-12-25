@@ -6,6 +6,7 @@ import { api, errorMessage, type CommunityComment } from "@/lib/api";
 import { COMMUNITY_AUTHOR_LABEL } from "@/lib/community-format";
 import { formatPlaceDate } from "@/lib/place-format";
 import { BlockAuthorAction } from "@/components/BlockAuthorAction";
+import { ReactionBar } from "@/components/ReactionBar";
 import { ReportForm } from "@/components/ReportForm";
 
 type LoadStatus = "idle" | "loading" | "ready" | "error";
@@ -206,6 +207,12 @@ export function CommunityComments({
                         </span>
                       </div>
                       <p className="comment-item__body">{comment.body}</p>
+                      <ReactionBar
+                        token={token}
+                        targetType="COMMUNITY_COMMENT"
+                        targetId={comment.id}
+                        summary={comment.reactions}
+                      />
                       {token && own ? (
                         <p className="form-hint">Это ваш комментарий.</p>
                       ) : null}

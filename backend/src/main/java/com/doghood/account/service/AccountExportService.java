@@ -8,6 +8,7 @@ import com.doghood.account.api.dto.AccountExportResponse.BlockedAuthorExport;
 import com.doghood.account.api.dto.AccountExportResponse.ChannelPreference;
 import com.doghood.account.api.dto.AccountExportResponse.CityInfo;
 import com.doghood.account.api.dto.AccountExportResponse.CommunityCommentExport;
+import com.doghood.account.api.dto.AccountExportResponse.CommunityReactionExport;
 import com.doghood.account.api.dto.AccountExportResponse.CommunityPostExport;
 import com.doghood.account.api.dto.AccountExportResponse.DogExport;
 import com.doghood.account.api.dto.AccountExportResponse.HealthEventExport;
@@ -33,6 +34,7 @@ import com.doghood.account.repo.AccountExportRepository.LostPetReportPhotoRow;
 import com.doghood.account.repo.AccountExportRepository.LostPetRow;
 import com.doghood.account.repo.AccountExportRepository.NotificationPreferenceRow;
 import com.doghood.account.repo.AccountExportRepository.PostRow;
+import com.doghood.account.repo.AccountExportRepository.ReactionRow;
 import com.doghood.account.repo.AccountExportRepository.ReminderRow;
 import com.doghood.account.repo.AccountExportRepository.ReportRow;
 import com.doghood.account.repo.AccountExportRepository.ReviewRow;
@@ -142,6 +144,7 @@ public class AccountExportService {
                 lostPetPhotos,
                 data.posts().stream().map(this::toPost).toList(),
                 data.comments().stream().map(this::toComment).toList(),
+                data.reactions().stream().map(this::toReaction).toList(),
                 data.appeals().stream().map(this::toAppeal).toList(),
                 data.reports().stream().map(this::toReport).toList(),
                 data.blocks().stream().map(this::toBlock).toList(),
@@ -333,6 +336,17 @@ public class AccountExportService {
                 row.rejectionReason(),
                 row.rejectionComment(),
                 row.autoPublished()
+        );
+    }
+
+    private CommunityReactionExport toReaction(ReactionRow row) {
+        return new CommunityReactionExport(
+                row.id(),
+                row.targetType(),
+                row.targetId(),
+                row.reaction(),
+                row.createdAt(),
+                row.updatedAt()
         );
     }
 

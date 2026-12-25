@@ -2,6 +2,9 @@ import type {
   BlockTargetType,
   CommunityCommentStatus,
   CommunityPostStatus,
+  ReactionSummary,
+  ReactionTargetType,
+  ReactionType,
 } from "@/lib/api";
 
 export const COMMUNITY_POST_STATUS_LABELS: Record<CommunityPostStatus, string> = {
@@ -43,4 +46,35 @@ export function communityPostStatusBadgeClass(status: CommunityPostStatus): stri
 
 export function communityCommentStatusLabel(status: CommunityCommentStatus): string {
   return COMMUNITY_POST_STATUS_LABELS[status] ?? status;
+}
+
+export const REACTION_OPTIONS: Array<{
+  value: ReactionType;
+  label: string;
+  icon: string;
+}> = [
+  { value: "SUPPORT", label: "Поддержать", icon: "❤️" },
+  { value: "PAW", label: "Лапа", icon: "🐾" },
+];
+
+/**
+ * Normalizes a reaction summary from the API and tolerates older fixtures
+ * that do not include the additive `reactions` object yet.
+ */
+export function normalizeReactionSummary(
+  raw: ReactionSummary | null | undefined,
+  targetType: ReactionTargetType,
+  targetId: string,
+): ReactionSummary {
+  const support = raw?.counts?.SUPPORT ?? 0;
+  const paw = raw?.counts?.PAW ?? 0;
+  const myReaction =
+    raw?.myReaction === "SUPPORT" || raw?.myReaction === "PAW" ? raw.myReaction : null;
+  return {
+    targetId: raw?.targetId ?? targetId,
+    targetType: raw?.targetType ?? targetType,
+    counts: { SUPPORT: support, PAW: paw },
+    total: support + paw,
+    myReaction,
+  };
 }

@@ -21,6 +21,8 @@ import com.doghood.community.api.exception.CommunityPostValidationException;
 import com.doghood.community.api.exception.InvalidCommunityFilterException;
 import com.doghood.community.domain.CommunityPost;
 import com.doghood.community.domain.CommunityPostStatus;
+import com.doghood.community.reaction.api.dto.ReactionSummaryResponse;
+import com.doghood.community.reaction.service.CommunityReactionService;
 import com.doghood.community.repo.CommunityPostRepository;
 import com.doghood.identity.domain.City;
 import com.doghood.identity.repo.CityRepository;
@@ -59,6 +61,7 @@ public class CommunityPostService {
     private final NotificationService notifications;
     private final BlockVisibilityService blockVisibility;
     private final PublisherTrustService trust;
+    private final CommunityReactionService reactions;
 
     public CommunityPostService(
             CommunityPostRepository posts,
@@ -67,7 +70,8 @@ public class CommunityPostService {
             RateLimitService rateLimits,
             NotificationService notifications,
             BlockVisibilityService blockVisibility,
-            PublisherTrustService trust
+            PublisherTrustService trust,
+            CommunityReactionService reactions
     ) {
         this.posts = posts;
         this.profiles = profiles;
@@ -76,6 +80,7 @@ public class CommunityPostService {
         this.notifications = notifications;
         this.blockVisibility = blockVisibility;
         this.trust = trust;
+        this.reactions = reactions;
     }
 
     @Transactional
@@ -103,7 +108,7 @@ public class CommunityPostService {
         if (trusted) {
             notifications.notifyCommunityPostPublished(post);
         }
-        return toResponses(List.of(post), Map.of(city.getId(), city.getName())).get(0);
+        return toResponses(author.userId(), List.of(post), Map.of(city.getId(), city.getName())).get(0);
     }
 
     /**
@@ -136,7 +141,7 @@ public class CommunityPostService {
                 city.getId(), CommunityPostStatus.PUBLISHED, excludedAuthors);
         List<CommunityPost> page = rows.stream().skip(offset).limit(limit).toList();
         return new CommunityPostPageResponse(
-                toResponses(page, Map.of(city.getId(), city.getName())),
+                toResponses(viewer == null ? null : viewer.userId(), page, Map.of(city.getId(), city.getName())),
                 total,
                 limit,
                 offset
@@ -154,7 +159,7 @@ public class CommunityPostService {
         for (City city : cities.findAllById(cityIds)) {
             cityNames.put(city.getId(), city.getName());
         }
-        return toResponses(mine, cityNames);
+        return toResponses(author.userId(), mine, cityNames);
     }
 
     /**
@@ -166,6 +171,7 @@ public class CommunityPostService {
         CommunityPost post = posts.findById(postId)
                 .filter(candidate -> candidate.getAuthorId().equals(author.userId()))
                 .orElseThrow(CommunityPostNotFoundException::new);
+        reactions.deleteForPost(postId);
         posts.delete(post);
     }
 
@@ -312,10 +318,13 @@ public class CommunityPostService {
         return requireCity(viewer.userId());
     }
 
-    private static List<CommunityPostResponse> toResponses(
+    private List<CommunityPostResponse> toResponses(
+            UUID viewerId,
             List<CommunityPost> rows,
             Map<UUID, String> cityNames
     ) {
+        List<UUID> ids = rows.stream().map(CommunityPost::getId).toList();
+        Map<UUID, ReactionSummaryResponse> summaries = reactions.summariesForPosts(viewerId, ids);
         List<CommunityPostResponse> result = new ArrayList<>(rows.size());
         for (CommunityPost post : rows) {
             result.add(new CommunityPostResponse(
@@ -329,7 +338,8 @@ public class CommunityPostService {
                     post.getPublishedAt(),
                     post.getModeratedAt(),
                     post.getRejectionReason(),
-                    post.getRejectionComment()
+                    post.getRejectionComment(),
+                    summaries.get(post.getId())
             ));
         }
         return result;

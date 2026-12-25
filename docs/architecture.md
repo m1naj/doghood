@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P2-4 community comments)
+# Architecture (ADR-0001, accepted for slice 0; updated for P2-5 reactions)
 
 ## Shape
 
@@ -90,8 +90,11 @@ test email-outbox mode, `PublisherTrustService`, instant auto-publication with
 `auto_published=true`, admin grant/revoke audit) and P2-4 community comments
 (`V23__community_comments.sql`, top-level comments on published posts with
 pre-moderation, trusted bypass, queue/appeals, reports, blocking, post-author
-notifications and export/erasure) are implemented. All five
-planned P1 slices are complete and P2-1/P2-2/P2-3/P2-4 are implemented; remaining
+notifications and export/erasure) and P2-5 reactions (`V24__community_reactions.sql`,
+`SUPPORT`/`PAW` reactions on published posts/comments with atomic idempotent
+set/switch/remove, block-aware aggregated counts, `community-reaction-user` rate
+limit, export/erasure cleanup and no moderation/notifications). All five
+planned P1 slices are complete and P2-1/P2-2/P2-3/P2-4/P2-5 are implemented; remaining
 items are radius-based lost-pet alerts and the rest of the P2 growth items.
 
 ## Boundaries
@@ -322,7 +325,8 @@ Implemented:
   `public-dog-card` (60/min) buckets for opt-in dog card discovery.
   `UserBlockService` enforces `block-user` (30/h default) per blocker;
   `PhoneVerificationService` enforces `phone-code-user` and `phone-code-phone`
-  (5/h each).
+  (5/h each). `CommunityCommentService` enforces `community-comment-user`
+  (30/h); `CommunityReactionService` enforces `community-reaction-user` (120/h).
   `SecurityConfig` explicitly permits only those public
   GET routes (with private matchers first for `/mine`, `/suggestions`), leaving
   all writes/private routes authenticated. `ClientIpResolver` uses the socket
@@ -351,7 +355,11 @@ Implemented:
   report/block author actions, «Показать ещё комментарии»), a «Мои
   комментарии» section with statuses/rejection appeal/delete, comment cards in
   `/moderation` and the `COMMUNITY_COMMENT` filter in moderation/admin
-  publications. `/map` also renders `DogMap`
+  publications. P2-5 adds reaction buttons/chips «Поддержать» and «Лапа» with
+  counts on `/community` post cards and comment items: guests get read-only
+  chips with count-aware labels, authenticated users toggle set/switch/remove
+  with disabled pending state, `aria-pressed` active state and inline errors.
+  `/map` also renders `DogMap`
   (Leaflet, `NEXT_PUBLIC_MAP_TILE_URL`, OSM/ODbL attribution) and explicit
   address-search UI over the geocoder proxy. `/profile` links to `/family`
   (owner invites/roles/removal/revoke + shared-with-me + accept/decline link);
@@ -391,8 +399,16 @@ Implemented:
   own-comment list/delete, `community-comment-user` rate limit, `NEEDS_REVIEW`
   for regular users and immediate `PUBLISHED` with `auto_published=true` for
   trusted authors; post authors are notified about published comments on their
-  posts (community topic, blocked pairs and self skipped). Separate groups,
-  replies/threading, reactions, media and messaging are not implemented.
+  posts (community topic, blocked pairs and self skipped). P2-5 adds
+  `CommunityReaction` (`V24__community_reactions.sql`): one reaction per user
+  per target (`COMMUNITY_POST`/`COMMUNITY_COMMENT`), `SUPPORT` or `PAW`;
+  set/switch is an atomic native upsert, remove is idempotent; only published
+  posts/comments are reactable, authors hidden by mutual blocks cannot be
+  reacted to and their reactions are excluded from viewer counts; guests see
+  aggregated counts with `myReaction=null`. Responses embed a `reactions`
+  summary `{targetId,targetType,counts,total,myReaction}` on posts and comments.
+  Separate groups, replies/threading, reactions on other content types, media
+  and messaging are not implemented.
 - `blocks` — P2-1/P2-2 user-level blocking (`UserBlock`, `V20__user_blocks.sql`,
   target types extended by `V21__cross_section_blocking.sql`):
   `POST /api/v1/blocks` accepts `{targetType, targetId}` for
@@ -501,7 +517,7 @@ Implemented:
 Planned, not yet implemented (in agreed priority order): radius-based lost-pet
 alerts (current nearby notifications are city-local because no user coordinates
 are stored); **P2** community
-reactions/photos/author profiles, comment replies/editing, place
+photos/author profiles, comment replies/editing, place
 photos/comments, additional cities; a real SMS provider for phone verification
 (P2-3 currently delivers codes in test mode via the email outbox). `billing` is
 later only; a production SMTP
@@ -544,6 +560,7 @@ extend these checks instead of adding client-side visibility rules.
 | User-level blocking (P2-1/P2-2) | `user_blocks` unique block pair (`V20`, target types extended by `V21`) + `BlockVisibilityService` read port + filtered community/lost-pet/place-review queries + dog directory SQL + `block-user` rule + export/erasure integration | Blocking keyed by content target so anonymous author ids stay private; mutual hiding computed before paging/counting/rating; notifications skip blocked pairs both directions; no display names required; guests unaffected; erasure handles tombstones explicitly |
 | Trusted publishers (P2-3) | `app_users` phone/trust columns + `phone_verification_codes` + `auto_published` flags on four publication tables (`V22`) + `PublisherTrustService` checks + admin trust endpoint/audit + test email-outbox phone codes | Explicit trust boolean separate from roles; manual ADMIN grant/revoke overrides verification events; auto-publication skips only moderation (validation/rate limits/blocks still active); places stay `USER_SUBMITTED` (never fake moderator verification); phone codes stored only as HMAC hashes, delivery isolated in test mode; export/erasure covers phone/trust data |
 | Community comments (P2-4) | `community_comments` (`V23`, cascade on post delete) + `CommunityCommentService` + unified queue/appeal/report/block target `COMMUNITY_COMMENT` + `community-comment-user` rate limit + `NotificationService` post-author comment notification + export/erasure | Top-level comments on published posts only; regular comments pre-moderated, trusted comments auto-published without a moderator; same rejection vocabulary/appeal flow; authors stay anonymous; block-hidden authors filtered before totals/paging; self/blocked notifications skipped; hard delete by author; place comments remain a separate future flow |
+| Community reactions (P2-5) | `community_reactions` (`V24`, polymorphic target type/id, one row per user/target, native upsert + idempotent delete) + `CommunityReactionService` summaries embedded in post/comment DTOs + `community-reaction-user` rate limit + explicit cleanup on post/comment delete and erasure + export list | Two fixed reaction types (`SUPPORT`/`PAW`) without pre-moderation, notifications or extra admin UI; reactions only on published posts/comments; atomic idempotent writes prevent duplicate rows; block-hidden authors excluded from viewer counts and hidden content cannot be reacted to; guests see aggregated counts only; aggregate-only public DTOs preserve author anonymity |
 | CI | GitHub Actions | Lint/test/build on every PR |
 | City reference data | `hflabs/city` (Wikipedia city list), CC BY-SA 4.0 | Full Russian city directory with coordinates; attribution recorded in README/migration |
 
@@ -593,6 +610,17 @@ extend these checks instead of adding client-side visibility rules.
   direction, and never with author identity). Export includes own
   `communityComments`; erasure deletes the account's comments and blocks on both
   sides (comments on a deleted post cascade with it).
+- Community reactions (P2-5): reactions are aggregate-only in responses (no
+  user ids/emails); `myReaction` is returned only for the authenticated caller.
+  Writes require a published target not hidden by mutual blocks and are limited
+  by `community-reaction-user` (120/h default); repeat set is a no-op and remove
+  is idempotent. Counts exclude authors blocked by the viewer in either
+  direction for authenticated viewers (guests see all). No pre-moderation,
+  audit action or notification is generated for reactions. Deleting a comment
+  or post removes reactions on it (post deletion also removes reactions on its
+  comments); export lists the caller's own reactions; account erasure removes
+  the user's reactions and all reactions targeting the user's posts/comments
+  (including comments on the user's posts).
 - Uploaded files are checked by magic bytes, not client MIME type or filename.
   Profile photos are images only; health attachments may also be PDF. Limits are
   10 MB per file. Before storage every file is scanned by antivirus (fail-closed;
@@ -756,8 +784,10 @@ extend these checks instead of adding client-side visibility rules.
   posts of the city feed (guest-visible unless block-filtered for a signed-in
   viewer), while creating comments requires login and a completed city profile;
   regular comments are pre-moderated and trusted comments publish immediately.
-  Comment authors are never exposed and there are no replies/threading/reactions
-  yet. Post responses and moderation queue items expose no
+  Comment authors are never exposed and there are no replies/threading yet.
+  P2-5 reactions (`SUPPORT`/`PAW`) are available on published posts and comments
+  for authenticated users (guests see read-only counts), with block-aware
+  aggregated counts and no moderation/notifications. Post responses and moderation queue items expose no
   author id, email or display name; the UI uses the neutral label “Пользователь
   Doghood”. Posts are plain text (no HTML, media, comments or reactions rendered),
   and only the author can delete a post (foreign and missing posts are

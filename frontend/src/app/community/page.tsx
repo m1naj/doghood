@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { AppealSection } from "@/components/AppealSection";
 import { BlockAuthorAction } from "@/components/BlockAuthorAction";
 import { CommunityComments } from "@/components/CommunityComments";
+import { ReactionBar } from "@/components/ReactionBar";
 import { ReportForm } from "@/components/ReportForm";
 import { PublicCityChooser } from "@/components/PublicCityChooser";
 import { Screen } from "@/components/Screen";
@@ -427,6 +428,12 @@ export default function CommunityPage() {
                       </span>
                     </div>
                     <p className="post-card__body">{post.body}</p>
+                    <ReactionBar
+                      token={authToken}
+                      targetType="COMMUNITY_POST"
+                      targetId={post.id}
+                      summary={post.reactions}
+                    />
                     <CommunityComments
                       token={authToken}
                       postId={post.id}

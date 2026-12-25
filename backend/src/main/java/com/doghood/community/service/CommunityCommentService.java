@@ -19,6 +19,8 @@ import com.doghood.community.domain.CommunityComment;
 import com.doghood.community.domain.CommunityCommentStatus;
 import com.doghood.community.domain.CommunityPost;
 import com.doghood.community.domain.CommunityPostStatus;
+import com.doghood.community.reaction.api.dto.ReactionSummaryResponse;
+import com.doghood.community.reaction.service.CommunityReactionService;
 import com.doghood.community.repo.CommunityCommentRepository;
 import com.doghood.community.repo.CommunityPostRepository;
 import com.doghood.identity.service.PublisherTrustService;
@@ -62,6 +64,7 @@ public class CommunityCommentService {
     private final NotificationService notifications;
     private final BlockVisibilityService blockVisibility;
     private final PublisherTrustService trust;
+    private final CommunityReactionService reactions;
 
     public CommunityCommentService(
             CommunityCommentRepository comments,
@@ -70,7 +73,8 @@ public class CommunityCommentService {
             RateLimitService rateLimits,
             NotificationService notifications,
             BlockVisibilityService blockVisibility,
-            PublisherTrustService trust
+            PublisherTrustService trust,
+            CommunityReactionService reactions
     ) {
         this.comments = comments;
         this.posts = posts;
@@ -79,6 +83,7 @@ public class CommunityCommentService {
         this.notifications = notifications;
         this.blockVisibility = blockVisibility;
         this.trust = trust;
+        this.reactions = reactions;
     }
 
     @Transactional
@@ -111,7 +116,10 @@ public class CommunityCommentService {
         if (trusted) {
             notifications.notifyCommunityCommentPublished(comment, post);
         }
-        return toResponse(comment);
+        ReactionSummaryResponse summary = reactions
+                .summariesForComments(author.userId(), List.of(comment.getId()))
+                .get(comment.getId());
+        return toResponse(comment, summary);
     }
 
     /**
@@ -145,8 +153,11 @@ public class CommunityCommentService {
         long total = comments.countVisiblePublished(
                 post.getId(), CommunityCommentStatus.PUBLISHED, excludedAuthors);
         List<CommunityComment> page = rows.stream().skip(offset).limit(limit).toList();
+        Map<UUID, ReactionSummaryResponse> summaries = reactions.summariesForComments(
+                viewer == null ? null : viewer.userId(),
+                page.stream().map(CommunityComment::getId).toList());
         return new CommunityCommentPageResponse(
-                page.stream().map(CommunityCommentService::toResponse).toList(),
+                page.stream().map(comment -> toResponse(comment, summaries.get(comment.getId()))).toList(),
                 total,
                 limit,
                 offset
@@ -155,9 +166,12 @@ public class CommunityCommentService {
 
     @Transactional(readOnly = true)
     public List<CommunityCommentResponse> listMine(AuthenticatedUser author) {
-        return comments.findAllByAuthorIdOrderByCreatedAtDescIdDesc(author.userId())
-                .stream()
-                .map(CommunityCommentService::toResponse)
+        List<CommunityComment> mine = comments.findAllByAuthorIdOrderByCreatedAtDescIdDesc(author.userId());
+        Map<UUID, ReactionSummaryResponse> summaries = reactions.summariesForComments(
+                author.userId(),
+                mine.stream().map(CommunityComment::getId).toList());
+        return mine.stream()
+                .map(comment -> toResponse(comment, summaries.get(comment.getId())))
                 .toList();
     }
 
@@ -170,6 +184,7 @@ public class CommunityCommentService {
         CommunityComment comment = comments.findById(commentId)
                 .filter(candidate -> candidate.getAuthorId().equals(author.userId()))
                 .orElseThrow(CommunityCommentNotFoundException::new);
+        reactions.deleteForComment(commentId);
         comments.delete(comment);
     }
 
@@ -320,7 +335,10 @@ public class CommunityCommentService {
         }
     }
 
-    private static CommunityCommentResponse toResponse(CommunityComment comment) {
+    private static CommunityCommentResponse toResponse(
+            CommunityComment comment,
+            ReactionSummaryResponse summary
+    ) {
         return new CommunityCommentResponse(
                 comment.getId(),
                 comment.getPostId(),
@@ -332,7 +350,8 @@ public class CommunityCommentService {
                 comment.getModeratedAt(),
                 comment.getRejectionReason(),
                 comment.getRejectionComment(),
-                comment.isAutoPublished()
+                comment.isAutoPublished(),
+                summary
         );
     }
 

@@ -49,6 +49,27 @@ public class AccountErasureRepository {
         }
         jdbc.update("DELETE FROM lost_pet_report_photos WHERE owner_id = ?", userId);
         jdbc.update("DELETE FROM lost_pet_reports WHERE author_id = ?", userId);
+        // Community reactions: own reactions and reactions on the user's posts/comments.
+        jdbc.update("DELETE FROM community_reactions WHERE user_id = ?", userId);
+        jdbc.update("""
+                DELETE FROM community_reactions
+                WHERE target_type = 'COMMUNITY_COMMENT'
+                  AND target_id IN (SELECT id FROM community_comments WHERE author_id = ?)
+                """, userId);
+        jdbc.update("""
+                DELETE FROM community_reactions
+                WHERE target_type = 'COMMUNITY_COMMENT'
+                  AND target_id IN (
+                      SELECT cc.id FROM community_comments cc
+                      JOIN community_posts cp ON cp.id = cc.post_id
+                      WHERE cp.author_id = ?
+                  )
+                """, userId);
+        jdbc.update("""
+                DELETE FROM community_reactions
+                WHERE target_type = 'COMMUNITY_POST'
+                  AND target_id IN (SELECT id FROM community_posts WHERE author_id = ?)
+                """, userId);
         jdbc.update("DELETE FROM community_comments WHERE author_id = ?", userId);
         jdbc.update("DELETE FROM community_posts WHERE author_id = ?", userId);
         jdbc.update("DELETE FROM moderation_appeals WHERE appellant_id = ?", userId);
