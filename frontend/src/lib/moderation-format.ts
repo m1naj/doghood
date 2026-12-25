@@ -85,6 +85,7 @@ export const MODERATION_TYPE_LABELS: Record<ModerationItemType, string> = {
   PLACE_REVIEW: "Отзыв",
   LOST_PET_REPORT: "Объявление о потеряшке",
   COMMUNITY_POST: "Публикация сообщества",
+  COMMUNITY_COMMENT: "Комментарий сообщества",
 };
 
 export function moderationTypeLabel(type: string): string {
@@ -96,6 +97,7 @@ export const AUDIT_TARGET_LABELS: Record<string, string> = {
   PLACE_REVIEW: "отзыв",
   LOST_PET_REPORT: "объявление о потеряшке",
   COMMUNITY_POST: "публикация сообщества",
+  COMMUNITY_COMMENT: "комментарий сообщества",
   PUBLIC_DOG_CARD: "публичная карточка собаки",
   USER: "пользователь",
   CONTENT_REPORT: "жалоба",
@@ -129,12 +131,14 @@ export const APPEAL_TARGET_LABELS: Record<AppealTargetType, string> = {
   PLACE_REVIEW: "Отзыв",
   LOST_PET_REPORT: "Объявление о потеряшке",
   COMMUNITY_POST: "Публикация сообщества",
+  COMMUNITY_COMMENT: "Комментарий сообщества",
 };
 
 export const REPORT_TARGET_LABELS: Record<string, string> = {
   PLACE_REVIEW: "Отзыв",
   LOST_PET_REPORT: "Объявление о потеряшке",
   COMMUNITY_POST: "Публикация сообщества",
+  COMMUNITY_COMMENT: "Комментарий сообщества",
   PUBLIC_DOG_CARD: "Публичная карточка собаки",
 };
 
@@ -147,6 +151,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   LOST_PET_REJECTED: "Объявление о потеряшке отклонено",
   COMMUNITY_POST_PUBLISHED: "Публикация сообщества опубликована",
   COMMUNITY_POST_REJECTED: "Публикация сообщества отклонена",
+  COMMUNITY_COMMENT_PUBLISHED: "Комментарий сообщества опубликован",
+  COMMUNITY_COMMENT_REJECTED: "Комментарий сообщества отклонён",
   PLACE_APPEAL_UPHELD: "Апелляция по предложению места: отклонение оставлено в силе",
   PLACE_APPEAL_OVERTURNED: "Апелляция по предложению места: публикация опубликована",
   REVIEW_APPEAL_UPHELD: "Апелляция по отзыву: отклонение оставлено в силе",
@@ -155,6 +161,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   LOST_PET_APPEAL_OVERTURNED: "Апелляция по объявлению о потеряшке: объявление опубликовано",
   COMMUNITY_POST_APPEAL_UPHELD: "Апелляция по публикации сообщества: отклонение оставлено в силе",
   COMMUNITY_POST_APPEAL_OVERTURNED: "Апелляция по публикации сообщества: публикация опубликована",
+  COMMUNITY_COMMENT_APPEAL_UPHELD: "Апелляция по комментарию: отклонение оставлено в силе",
+  COMMUNITY_COMMENT_APPEAL_OVERTURNED: "Апелляция по комментарию: комментарий опубликован",
   USER_ROLE_CHANGED: "Изменена роль пользователя",
   USER_BLOCKED: "Пользователь заблокирован",
   USER_UNBLOCKED: "Пользователь разблокирован",

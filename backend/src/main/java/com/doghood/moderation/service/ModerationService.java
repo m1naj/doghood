@@ -1,11 +1,14 @@
 package com.doghood.moderation.service;
 
 import com.doghood.common.moderation.ModerationRejectionReason;
+import com.doghood.community.service.CommunityCommentModerationItem;
+import com.doghood.community.service.CommunityCommentService;
 import com.doghood.community.service.CommunityPostModerationItem;
 import com.doghood.community.service.CommunityPostService;
 import com.doghood.lostpets.service.LostPetModerationItem;
 import com.doghood.lostpets.service.LostPetReportService;
 import com.doghood.moderation.api.dto.ModerationCommunityPostView;
+import com.doghood.moderation.api.dto.ModerationCommentView;
 import com.doghood.moderation.api.dto.ModerationDecisionResponse;
 import com.doghood.moderation.api.dto.ModerationItemResponse;
 import com.doghood.moderation.api.dto.ModerationLostPetView;
@@ -49,6 +52,7 @@ public class ModerationService {
     private final ReviewService reviews;
     private final LostPetReportService lostPetReports;
     private final CommunityPostService communityPosts;
+    private final CommunityCommentService communityComments;
     private final PlaceService places;
     private final Duration slaDuration;
 
@@ -59,6 +63,7 @@ public class ModerationService {
             ReviewService reviews,
             LostPetReportService lostPetReports,
             CommunityPostService communityPosts,
+            CommunityCommentService communityComments,
             PlaceService places,
             @Value("${doghood.moderation.sla-hours:24}") long slaHours
     ) {
@@ -71,6 +76,7 @@ public class ModerationService {
         this.reviews = reviews;
         this.lostPetReports = lostPetReports;
         this.communityPosts = communityPosts;
+        this.communityComments = communityComments;
         this.places = places;
         this.slaDuration = Duration.ofHours(slaHours);
     }
@@ -104,6 +110,10 @@ public class ModerationService {
                 .filter(ref -> ref.type() == ModerationTargetType.COMMUNITY_POST)
                 .map(QueueRef::id)
                 .toList();
+        List<UUID> communityCommentIds = refs.stream()
+                .filter(ref -> ref.type() == ModerationTargetType.COMMUNITY_COMMENT)
+                .map(QueueRef::id)
+                .toList();
 
         Map<UUID, PlaceSuggestionModerationItem> suggestionDetails =
                 placeSuggestions.getModerationItems(suggestionIds);
@@ -114,6 +124,8 @@ public class ModerationService {
                 lostPetReports.getModerationItems(lostPetIds);
         Map<UUID, CommunityPostModerationItem> communityPostDetails =
                 communityPosts.getModerationItems(communityPostIds);
+        Map<UUID, CommunityCommentModerationItem> communityCommentDetails =
+                communityComments.getModerationItems(communityCommentIds);
 
         List<ModerationItemResponse> items = new ArrayList<>();
         for (QueueRef ref : refs) {
@@ -144,6 +156,7 @@ public class ModerationService {
                             placeView,
                             null,
                             null,
+                            null,
                             null
                     ));
                 }
@@ -167,6 +180,7 @@ public class ModerationService {
                             now,
                             null,
                             reviewView,
+                            null,
                             null,
                             null
                     ));
@@ -195,6 +209,7 @@ public class ModerationService {
                             null,
                             null,
                             lostPetView,
+                            null,
                             null
                     ));
                 }
@@ -216,7 +231,31 @@ public class ModerationService {
                             null,
                             null,
                             null,
-                            postView
+                            postView,
+                            null
+                    ));
+                }
+                case COMMUNITY_COMMENT -> {
+                    CommunityCommentModerationItem comment = communityCommentDetails.get(ref.id());
+                    if (comment == null) {
+                        continue;
+                    }
+                    ModerationCommentView commentView = new ModerationCommentView(
+                            comment.id(),
+                            comment.postId(),
+                            comment.postPreview(),
+                            comment.body()
+                    );
+                    items.add(item(
+                            ModerationTargetType.COMMUNITY_COMMENT,
+                            comment.id(),
+                            comment.createdAt(),
+                            now,
+                            null,
+                            null,
+                            null,
+                            null,
+                            commentView
                     ));
                 }
                 case USER, CONTENT_REPORT, QUARANTINE_FILE -> {
@@ -323,6 +362,30 @@ public class ModerationService {
                 ModerationTargetType.COMMUNITY_POST, postId, "REJECTED", at);
     }
 
+    @Transactional
+    public ModerationDecisionResponse approveCommunityComment(UUID commentId, UUID moderatorId) {
+        Instant at = communityComments.publish(commentId, moderatorId);
+        audit.record(moderatorId, ModerationActionType.COMMUNITY_COMMENT_PUBLISHED,
+                ModerationTargetType.COMMUNITY_COMMENT, commentId, null, at);
+        return new ModerationDecisionResponse(
+                ModerationTargetType.COMMUNITY_COMMENT, commentId, "PUBLISHED", at);
+    }
+
+    @Transactional
+    public ModerationDecisionResponse rejectCommunityComment(
+            UUID commentId,
+            UUID moderatorId,
+            ModerationRejectionReason reason,
+            String comment
+    ) {
+        String normalizedComment = normalizeRejectRequest(reason, comment);
+        Instant at = communityComments.reject(commentId, moderatorId, reason, normalizedComment);
+        audit.record(moderatorId, ModerationActionType.COMMUNITY_COMMENT_REJECTED,
+                ModerationTargetType.COMMUNITY_COMMENT, commentId, "reason=" + reason.name(), at);
+        return new ModerationDecisionResponse(
+                ModerationTargetType.COMMUNITY_COMMENT, commentId, "REJECTED", at);
+    }
+
     public static String normalizeComment(String raw) {
         if (raw == null) {
             return null;
@@ -352,7 +415,8 @@ public class ModerationService {
             ModerationPlaceView place,
             ModerationReviewView review,
             ModerationLostPetView lostPet,
-            ModerationCommunityPostView communityPost
+            ModerationCommunityPostView communityPost,
+            ModerationCommentView communityComment
     ) {
         Instant slaDueAt = createdAt.plus(slaDuration).truncatedTo(ChronoUnit.MICROS);
         return new ModerationItemResponse(
@@ -363,6 +427,7 @@ public class ModerationService {
                 review,
                 lostPet,
                 communityPost,
+                communityComment,
                 slaDueAt,
                 now.isAfter(slaDueAt)
         );
@@ -377,7 +442,8 @@ public class ModerationService {
             if (type != ModerationTargetType.PLACE_SUGGESTION
                     && type != ModerationTargetType.PLACE_REVIEW
                     && type != ModerationTargetType.LOST_PET_REPORT
-                    && type != ModerationTargetType.COMMUNITY_POST) {
+                    && type != ModerationTargetType.COMMUNITY_POST
+                    && type != ModerationTargetType.COMMUNITY_COMMENT) {
                 throw new InvalidModerationFilterException();
             }
             return type;

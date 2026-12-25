@@ -397,7 +397,8 @@ export type ModerationItemType =
   | "PLACE_SUGGESTION"
   | "PLACE_REVIEW"
   | "LOST_PET_REPORT"
-  | "COMMUNITY_POST";
+  | "COMMUNITY_POST"
+  | "COMMUNITY_COMMENT";
 
 export type CommunityPostStatus = "NEEDS_REVIEW" | "PUBLISHED" | "REJECTED";
 
@@ -426,8 +427,32 @@ export type CommunityPostInput = {
   body: string;
 };
 
+export type CommunityCommentStatus = "NEEDS_REVIEW" | "PUBLISHED" | "REJECTED";
+
+export type CommunityComment = {
+  id: string;
+  postId: string;
+  body: string;
+  status: CommunityCommentStatus;
+  createdAt: string;
+  updatedAt: string;
+  publishedAt: string | null;
+  moderatedAt: string | null;
+  rejectionReason: string | null;
+  rejectionComment: string | null;
+  autoPublished: boolean;
+};
+
+export type CommunityCommentPage = {
+  items: CommunityComment[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type BlockTargetType =
   | "COMMUNITY_POST"
+  | "COMMUNITY_COMMENT"
   | "LOST_PET_REPORT"
   | "PLACE_REVIEW"
   | "PUBLIC_DOG_CARD";
@@ -447,6 +472,13 @@ export type ModerationCommunityPost = {
   postId: string;
   body: string;
   cityName: string;
+};
+
+export type ModerationComment = {
+  commentId: string;
+  postId: string;
+  postPreview: string;
+  body: string;
 };
 
 export type LostPetReportType = "LOST" | "FOUND";
@@ -550,6 +582,7 @@ export type ModerationItem = {
   review: ModerationReview | null;
   lostPet: ModerationLostPet | null;
   communityPost: ModerationCommunityPost | null;
+  communityComment: ModerationComment | null;
   slaDueAt: string | null;
   overdue: boolean;
 };
@@ -572,6 +605,7 @@ export type ReportTargetType =
   | "PLACE_REVIEW"
   | "LOST_PET_REPORT"
   | "COMMUNITY_POST"
+  | "COMMUNITY_COMMENT"
   | "PUBLIC_DOG_CARD";
 
 export type ReportReason =
@@ -851,6 +885,7 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   report_photo_not_allowed:
     "В объявлении с профилем собаки используется фото из её профиля.",
   post_not_found: "Публикация не найдена",
+  comment_not_found: "Комментарий не найден или уже удалён.",
   invalid_phone: "Укажите корректный номер телефона, например +7 999 123-45-67.",
   phone_code_invalid: "Неверный или истёкший код подтверждения. Запросите новый код.",
   phone_already_used: "Этот номер уже подтверждён другим аккаунтом.",
@@ -1521,6 +1556,56 @@ export const api = {
         : { method: "POST" },
       token,
     );
+  },
+
+  decideCommunityComment(
+    token: string,
+    commentId: string,
+    decision: "approve" | "reject",
+    rejectInput?: ModerationRejectInput,
+  ) {
+    return request<ModerationDecision>(
+      `/api/v1/moderation/community-comments/${commentId}/${decision}`,
+      rejectInput
+        ? { method: "POST", body: JSON.stringify(rejectInput) }
+        : { method: "POST" },
+      token,
+    );
+  },
+
+  getCommunityComments(
+    token: string | null | undefined,
+    postId: string,
+    params?: { limit?: number; offset?: number },
+  ) {
+    const query = new URLSearchParams();
+    if (params?.limit !== undefined) query.set("limit", String(params.limit));
+    if (params?.offset !== undefined) query.set("offset", String(params.offset));
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request<CommunityCommentPage>(
+      `/api/v1/community/posts/${postId}/comments${suffix}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  createCommunityComment(token: string, postId: string, body: string) {
+    return request<CommunityComment>(
+      `/api/v1/community/posts/${postId}/comments`,
+      {
+        method: "POST",
+        body: JSON.stringify({ body }),
+      },
+      token,
+    );
+  },
+
+  getMyCommunityComments(token: string) {
+    return request<CommunityComment[]>("/api/v1/community/comments/mine", { method: "GET" }, token);
+  },
+
+  deleteCommunityComment(token: string, commentId: string) {
+    return request<void>(`/api/v1/community/comments/${commentId}`, { method: "DELETE" }, token);
   },
 
   createCommunityPost(token: string, input: CommunityPostInput) {

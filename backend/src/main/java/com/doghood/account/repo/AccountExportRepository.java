@@ -189,6 +189,21 @@ public class AccountExportRepository {
     ) {
     }
 
+    public record CommentRow(
+            UUID id,
+            UUID postId,
+            String body,
+            String status,
+            Instant createdAt,
+            Instant updatedAt,
+            Instant publishedAt,
+            Instant moderatedAt,
+            String rejectionReason,
+            String rejectionComment,
+            boolean autoPublished
+    ) {
+    }
+
     public record AppealRow(
             UUID id,
             String targetType,
@@ -245,6 +260,7 @@ public class AccountExportRepository {
             List<LostPetRow> lostPets,
             List<LostPetReportPhotoRow> lostPetReportPhotos,
             List<PostRow> posts,
+            List<CommentRow> comments,
             List<AppealRow> appeals,
             List<ReportRow> reports,
             List<BlockRow> blocks,
@@ -491,6 +507,24 @@ public class AccountExportRepository {
                 row.getString("rejection_comment")
         ), userId);
 
+        List<CommentRow> comments = jdbc.query("""
+                SELECT id, post_id, body, status, created_at, updated_at, published_at,
+                       moderated_at, rejection_reason, rejection_comment, auto_published
+                FROM community_comments WHERE author_id = ? ORDER BY created_at ASC, id ASC
+                """, (row, rowNum) -> new CommentRow(
+                uuid(row, "id"),
+                uuid(row, "post_id"),
+                row.getString("body"),
+                row.getString("status"),
+                instant(row, "created_at"),
+                instant(row, "updated_at"),
+                instant(row, "published_at"),
+                instant(row, "moderated_at"),
+                row.getString("rejection_reason"),
+                row.getString("rejection_comment"),
+                row.getBoolean("auto_published")
+        ), userId);
+
         List<AppealRow> appeals = jdbc.query("""
                 SELECT id, target_type, target_id, status, text, created_at, decided_at, decision_note
                 FROM moderation_appeals WHERE appellant_id = ? ORDER BY created_at ASC, id ASC
@@ -557,6 +591,7 @@ public class AccountExportRepository {
                 lostPets,
                 lostPetReportPhotos,
                 posts,
+                comments,
                 appeals,
                 reports,
                 blocks,

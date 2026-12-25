@@ -1,6 +1,7 @@
 package com.doghood.moderation.service;
 
 import com.doghood.common.moderation.AppealTargetInfo;
+import com.doghood.community.service.CommunityCommentService;
 import com.doghood.community.service.CommunityPostService;
 import com.doghood.lostpets.service.LostPetReportService;
 import com.doghood.moderation.api.dto.AppealResponse;
@@ -41,6 +42,7 @@ public class AppealService {
     private final ReviewService reviews;
     private final LostPetReportService lostPetReports;
     private final CommunityPostService communityPosts;
+    private final CommunityCommentService communityComments;
     private final AuditLogService audit;
     private final RateLimitService rateLimits;
     private final NotificationService notifications;
@@ -52,6 +54,7 @@ public class AppealService {
             ReviewService reviews,
             LostPetReportService lostPetReports,
             CommunityPostService communityPosts,
+            CommunityCommentService communityComments,
             AuditLogService audit,
             RateLimitService rateLimits,
             NotificationService notifications,
@@ -65,6 +68,7 @@ public class AppealService {
         this.reviews = reviews;
         this.lostPetReports = lostPetReports;
         this.communityPosts = communityPosts;
+        this.communityComments = communityComments;
         this.audit = audit;
         this.rateLimits = rateLimits;
         this.notifications = notifications;
@@ -171,7 +175,7 @@ public class AppealService {
                     .map(placeId -> "/places/" + placeId)
                     .orElse("/map");
             case LOST_PET_REPORT -> "/lost-pets";
-            case COMMUNITY_POST -> "/community";
+            case COMMUNITY_POST, COMMUNITY_COMMENT -> "/community";
             case USER, CONTENT_REPORT, QUARANTINE_FILE -> "/notifications";
         };
     }
@@ -187,6 +191,7 @@ public class AppealService {
             case PLACE_REVIEW -> reviews.overturnRejection(targetId, adminId, at);
             case LOST_PET_REPORT -> lostPetReports.overturnRejection(targetId, adminId, at);
             case COMMUNITY_POST -> communityPosts.overturnRejection(targetId, adminId, at);
+            case COMMUNITY_COMMENT -> communityComments.overturnRejection(targetId, adminId, at);
             case USER, CONTENT_REPORT, QUARANTINE_FILE -> throw new InvalidAppealRequestException();
         }
     }
@@ -197,6 +202,7 @@ public class AppealService {
             case PLACE_REVIEW -> reviews.getAppealTarget(targetId);
             case LOST_PET_REPORT -> lostPetReports.getAppealTarget(targetId);
             case COMMUNITY_POST -> communityPosts.getAppealTarget(targetId);
+            case COMMUNITY_COMMENT -> communityComments.getAppealTarget(targetId);
             case USER, CONTENT_REPORT, QUARANTINE_FILE -> Optional.empty();
         };
     }
@@ -239,6 +245,9 @@ public class AppealService {
             case COMMUNITY_POST -> overturn
                     ? ModerationActionType.COMMUNITY_POST_APPEAL_OVERTURNED
                     : ModerationActionType.COMMUNITY_POST_APPEAL_UPHELD;
+            case COMMUNITY_COMMENT -> overturn
+                    ? ModerationActionType.COMMUNITY_COMMENT_APPEAL_OVERTURNED
+                    : ModerationActionType.COMMUNITY_COMMENT_APPEAL_UPHELD;
             case USER, CONTENT_REPORT, QUARANTINE_FILE -> throw new InvalidAppealRequestException();
         };
     }

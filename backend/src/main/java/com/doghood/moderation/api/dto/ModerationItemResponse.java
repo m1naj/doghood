@@ -13,6 +13,7 @@ public record ModerationItemResponse(
         ModerationReviewView review,
         ModerationLostPetView lostPet,
         ModerationCommunityPostView communityPost,
+        ModerationCommentView communityComment,
         Instant slaDueAt,
         boolean overdue
 ) {

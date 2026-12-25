@@ -24,6 +24,7 @@ public record RateLimitProperties(
         Rule publicDogCard,
         Rule publicDogSearch,
         Rule communityPostUser,
+        Rule communityCommentUser,
         Rule lostPetUser,
         Rule placeSuggestionUser,
         Rule reviewUser,
@@ -55,6 +56,7 @@ public record RateLimitProperties(
         publicDogCard = require(publicDogCard, "public-dog-card");
         publicDogSearch = require(publicDogSearch, "public-dog-search");
         communityPostUser = require(communityPostUser, "community-post-user");
+        communityCommentUser = require(communityCommentUser, "community-comment-user");
         lostPetUser = require(lostPetUser, "lost-pet-user");
         placeSuggestionUser = require(placeSuggestionUser, "place-suggestion-user");
         reviewUser = require(reviewUser, "review-user");
@@ -81,6 +83,7 @@ public record RateLimitProperties(
             case PUBLIC_DOG_CARD -> publicDogCard;
             case PUBLIC_DOG_SEARCH -> publicDogSearch;
             case COMMUNITY_POST_USER -> communityPostUser;
+            case COMMUNITY_COMMENT_USER -> communityCommentUser;
             case LOST_PET_USER -> lostPetUser;
             case PLACE_SUGGESTION_USER -> placeSuggestionUser;
             case REVIEW_USER -> reviewUser;

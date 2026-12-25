@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P2-3 trusted publishers)
+# Architecture (ADR-0001, accepted for slice 0; updated for P2-4 community comments)
 
 ## Shape
 
@@ -19,10 +19,11 @@ decision log is in [open-questions.md](open-questions.md). Architecture impact:
   24 h SLA, rejection reason and appeal flow; a separate admin panel manages
   users, moderators, reports, publications, blocks and the audit journal.
   Changed in P2-3: users with the trusted-publisher flag bypass pre-moderation
-  for community posts, lost pets, place reviews and place suggestions (comments
-  later); the flag is granted manually by ADMIN or automatically after
-  email+phone verification, and revocable by ADMIN even with verified
-  phone/email.
+  for community posts, lost pets, place reviews and place suggestions; the flag
+  is granted manually by ADMIN or automatically after email+phone verification,
+  and revocable by ADMIN even with verified phone/email. P2-4 applies the same
+  rule to comments on community posts: regular comments are pre-moderated
+  (queue/reject/appeal), trusted comments publish immediately.
 - **Auth & accounts (P0):** email + password with email confirmation; optional
   phone verification in test email-delivery mode for trusted status; account
   deletion and data export; personal data deleted within 30 days except legally
@@ -86,8 +87,11 @@ place reviews and public dog cards; hide them mutually in lost-pet feeds/detail,
 review lists/ratings, card directory/direct links and lost-pet notifications)
 and P2-3 trusted publishers (`V22__trusted_publishers.sql`, phone verification in
 test email-outbox mode, `PublisherTrustService`, instant auto-publication with
-`auto_published=true`, admin grant/revoke audit) are implemented. All five
-planned P1 slices are complete and P2-1/P2-2/P2-3 are implemented; remaining
+`auto_published=true`, admin grant/revoke audit) and P2-4 community comments
+(`V23__community_comments.sql`, top-level comments on published posts with
+pre-moderation, trusted bypass, queue/appeals, reports, blocking, post-author
+notifications and export/erasure) are implemented. All five
+planned P1 slices are complete and P2-1/P2-2/P2-3/P2-4 are implemented; remaining
 items are radius-based lost-pet alerts and the rest of the P2 growth items.
 
 ## Boundaries
@@ -236,7 +240,9 @@ Implemented:
   It checks place visibility through `PlaceService.getReviewTarget` instead of
   reading place repositories. Demo places cannot be reviewed.
 - `moderation` — unified oldest-first queue over pending suggestions, reviews,
-  lost-pet reports and community posts (native SQL union with stable paging),
+  lost-pet reports, community posts and community comments (native SQL union with
+  stable paging; P2-4 adds `COMMUNITY_COMMENT` with a comment view carrying
+  `postId`/`postPreview`/`body`),
   approve/reject decisions that call the owning services in one transaction, and
   an append-only `moderation_actions` audit table (actor id, action code,
   target type/id, structured details, timestamp). P0-2 adds 24 h SLA fields
@@ -250,13 +256,15 @@ Implemented:
   endpoints are restricted to `MODERATOR`/`ADMIN`; appeal decisions are ADMIN-only
   via `/api/v1/admin/appeals/**`.
 - `reports` — `ContentReport` (`V12__moderation_admin.sql`, V19 adds
-  `PUBLIC_DOG_CARD`): reports on published reviews, publicly readable lost-pet
-  reports, published community posts and currently public opt-in dog cards from
-  `POST /api/v1/reports` (one per reporter/target, no own content,
+  `PUBLIC_DOG_CARD`, V23 adds `COMMUNITY_COMMENT`): reports on published reviews,
+  publicly readable lost-pet reports, published community posts, published
+  comments on published community posts and currently public opt-in dog cards
+  from `POST /api/v1/reports` (one per reporter/target, no own content,
   `OPEN`/`RESOLVED`/`DISMISSED`). `ReportService` validates targets through
-  `ReviewService`/`LostPetReportService`/`CommunityPostService`/`DogService`
-  (`ReportTargetInfo`) and writes `REPORT_RESOLVED`/`REPORT_DISMISSED` audit
-  entries on admin resolution. Closing a report does not alter the publication.
+  `ReviewService`/`LostPetReportService`/`CommunityPostService`/
+  `CommunityCommentService`/`DogService` (`ReportTargetInfo`) and writes
+  `REPORT_RESOLVED`/`REPORT_DISMISSED` audit entries on admin resolution.
+  Closing a report does not alter the publication.
 - `admin` — ADMIN-only panel API (`/api/v1/admin/**`) and read projections in
   `AdminReadRepository` (JDBC): overview counters, unified publications list
   with author email/state/rejection/SLA, reports and appeals queues with target
@@ -337,7 +345,13 @@ Implemented:
   publication copy and buttons on `/community/new`, `/lost-pets/new`,
   `/places/suggest` and `/places/{id}`, and `/admin` users cards show phone/trust
   badges plus «Выдать доверенного»/«Отозвать доверенного» (ADMIN-only
-  `PATCH /api/v1/admin/users/{id}/trust`, audited). `/map` also renders `DogMap`
+  `PATCH /api/v1/admin/users/{id}/trust`, audited). P2-4 adds expandable
+  comments under `/community` post cards (toggle, loading/empty/error/retry,
+  post/guest-login states, trusted instant-publication hint, own marker,
+  report/block author actions, «Показать ещё комментарии»), a «Мои
+  комментарии» section with statuses/rejection appeal/delete, comment cards in
+  `/moderation` and the `COMMUNITY_COMMENT` filter in moderation/admin
+  publications. `/map` also renders `DogMap`
   (Leaflet, `NEXT_PUBLIC_MAP_TILE_URL`, OSM/ODbL attribution) and explicit
   address-search UI over the geocoder proxy. `/profile` links to `/family`
   (owner invites/roles/removal/revoke + shared-with-me + accept/decline link);
@@ -371,19 +385,26 @@ Implemented:
   blocks in either direction before total/pagination are computed. Authors can
   delete their own posts in any status (missing/foreign posts return the same
   404). Responses contain no author id, email or display name (owner profiles
-  have no display name yet). Separate groups, comments, reactions, media and
-  messaging are not implemented.
+  have no display name yet). P2-4 adds `CommunityComment`
+  (`V23__community_comments.sql`): top-level comments on published posts, body
+  1..1000 chars, public oldest-first list with block-hidden authors excluded,
+  own-comment list/delete, `community-comment-user` rate limit, `NEEDS_REVIEW`
+  for regular users and immediate `PUBLISHED` with `auto_published=true` for
+  trusted authors; post authors are notified about published comments on their
+  posts (community topic, blocked pairs and self skipped). Separate groups,
+  replies/threading, reactions, media and messaging are not implemented.
 - `blocks` — P2-1/P2-2 user-level blocking (`UserBlock`, `V20__user_blocks.sql`,
   target types extended by `V21__cross_section_blocking.sql`):
   `POST /api/v1/blocks` accepts `{targetType, targetId}` for
-  `COMMUNITY_POST`, `LOST_PET_REPORT`, `PLACE_REVIEW` or `PUBLIC_DOG_CARD`,
-  resolves the author via content-module `BlockTargetInfo` ports
-  (`CommunityPostService`, `LostPetReportService`, `ReviewService`,
+  `COMMUNITY_POST`, `COMMUNITY_COMMENT`, `LOST_PET_REPORT`, `PLACE_REVIEW` or
+  `PUBLIC_DOG_CARD` (comments added in V23), resolves the author via
+  content-module `BlockTargetInfo` ports (`CommunityPostService`,
+  `CommunityCommentService`, `LostPetReportService`, `ReviewService`,
   `DogService`) and stores a unique `(blocker_id, blocked_id)` pair with
   `block-user` rate limiting; `GET /api/v1/blocks` and
   `DELETE /api/v1/blocks/{id}` are owner-only. Responses expose only
   `{id,targetType,createdAt}` (no author/post identity). `BlockVisibilityService`
-  is the read port used by `community` and `lostpets` feed/detail filtering,
+  is the read port used by `community` (posts and comments) and `lostpets` feed/detail filtering,
   `ReviewService` visible review list/rating, `DogService` direct card hiding,
   and `NotificationService` community/lost-pet notifications (mutual exclusion);
   export lists own blocks without third-party identifiers and account erasure
@@ -436,15 +457,19 @@ Implemented:
   `attachments.storage.S3StorageService`/`StorageProperties` and `filesecurity`
   (`AntivirusScanner`, `FileMetadataSanitizer`, `QuarantineService`) for private
   report photos; it does not read dog or attachment repositories directly.
-- `community` depends on `OwnerProfileRepository` (author's city),
-  `CityRepository` (city names) and `BlockVisibilityService` (P2-1 feed
-  filtering); it owns posts and their moderation state and has no direct
-  dependency on places, pets or attachments. `blocks` depends on
-  `CommunityPostService`, `LostPetReportService`, `ReviewService` and
-  `DogService` `getBlockTarget` ports for author resolution, `UserBlockRepository`
+- `community` depends on `OwnerProfileRepository` (author's city/onboarding),
+  `CityRepository` (city names), `BlockVisibilityService` (P2-1 feed and P2-4
+  comment filtering) and `PublisherTrustService` (trusted auto-publication);
+  it owns posts and comments with their moderation state and has no direct
+  dependency on places, pets or attachments. `CommunityCommentService` exposes
+  `getBlockTarget`/`getReportTarget`/`getAppealTarget` ports used by `blocks`,
+  `reports` and `moderation`. `blocks` depends on
+  `CommunityPostService`, `CommunityCommentService`, `LostPetReportService`,
+  `ReviewService` and `DogService` `getBlockTarget` ports for author
+  resolution, `UserBlockRepository`
   for storage and `RateLimitService` (`block-user`); notifications read
-  `BlockVisibilityService` to skip blocked pairs for community and lost-pet
-  notifications. `pets`/`DogService` also reads `BlockVisibilityService` for
+  `BlockVisibilityService` to skip blocked pairs for community post/comment and
+  lost-pet notifications. `pets`/`DogService` also reads `BlockVisibilityService` for
   direct card hiding and uses `user_blocks` in `DogRepository` directory SQL.
 - `geocoding` depends only on `identity.CityRepository` for city names and on
   the configured external Nominatim-compatible HTTP provider; it writes no DB
@@ -460,7 +485,7 @@ Implemented:
   rows directly.
 - `notifications` event facade is called inside the owning business transaction
   by `moderation`/`AppealService` (decisions/appeals), `lostpets` and `community`
-  (publishing), `places`/`reviews` (moderation decisions), and the reminder
+  (post publishing and P2-4 comments), `places`/`reviews` (moderation decisions), and the reminder
   scheduler reads `reminders` + `pets`/`household` recipients; `account` erasure
   removes notification rows. Push transport is behind `PushGateway` so tests
   replace it with a recording gateway, while `WebPushGateway` uses an allowlisted
@@ -476,7 +501,7 @@ Implemented:
 Planned, not yet implemented (in agreed priority order): radius-based lost-pet
 alerts (current nearby notifications are city-local because no user coordinates
 are stored); **P2** community
-comments/reactions/photos/author profiles, place
+reactions/photos/author profiles, comment replies/editing, place
 photos/comments, additional cities; a real SMS provider for phone verification
 (P2-3 currently delivers codes in test mode via the email outbox). `billing` is
 later only; a production SMTP
@@ -518,6 +543,7 @@ extend these checks instead of adding client-side visibility rules.
 | Public dog cards (P1-5) | V19 indexes + `DogRepository` opt-in city-scoped search + `PUBLIC_DOG_CARD` in `ContentReport`/admin queue + stacked `public-dog-search`/`public-dog-card` rate-limit rules | Owner consent and active/onboarded owner checks enforced in SQL; no nationwide listing or extra search dependency; safe public DTO unchanged; reports reuse P0-2 moderation/admin; scraping limited by hashed fixed windows while keeping ops simple |
 | User-level blocking (P2-1/P2-2) | `user_blocks` unique block pair (`V20`, target types extended by `V21`) + `BlockVisibilityService` read port + filtered community/lost-pet/place-review queries + dog directory SQL + `block-user` rule + export/erasure integration | Blocking keyed by content target so anonymous author ids stay private; mutual hiding computed before paging/counting/rating; notifications skip blocked pairs both directions; no display names required; guests unaffected; erasure handles tombstones explicitly |
 | Trusted publishers (P2-3) | `app_users` phone/trust columns + `phone_verification_codes` + `auto_published` flags on four publication tables (`V22`) + `PublisherTrustService` checks + admin trust endpoint/audit + test email-outbox phone codes | Explicit trust boolean separate from roles; manual ADMIN grant/revoke overrides verification events; auto-publication skips only moderation (validation/rate limits/blocks still active); places stay `USER_SUBMITTED` (never fake moderator verification); phone codes stored only as HMAC hashes, delivery isolated in test mode; export/erasure covers phone/trust data |
+| Community comments (P2-4) | `community_comments` (`V23`, cascade on post delete) + `CommunityCommentService` + unified queue/appeal/report/block target `COMMUNITY_COMMENT` + `community-comment-user` rate limit + `NotificationService` post-author comment notification + export/erasure | Top-level comments on published posts only; regular comments pre-moderated, trusted comments auto-published without a moderator; same rejection vocabulary/appeal flow; authors stay anonymous; block-hidden authors filtered before totals/paging; self/blocked notifications skipped; hard delete by author; place comments remain a separate future flow |
 | CI | GitHub Actions | Lint/test/build on every PR |
 | City reference data | `hflabs/city` (Wikipedia city list), CC BY-SA 4.0 | Full Russian city directory with coordinates; attribution recorded in README/migration |
 
@@ -552,6 +578,21 @@ extend these checks instead of adding client-side visibility rules.
   `MODERATOR_VERIFIED`), and trusted active auto-published lost-pet reports may
   still manage report photos through the AV/EXIF pipeline. Account erasure
   removes phone codes and tombstones phone/trust fields.
+- Community comments (P2-4): comment bodies are trimmed 1..1000 chars; public
+  responses never include author ids/emails; only published comments of a
+  published post are publicly readable (pending/rejected hidden; hidden or
+  missing post returns `404 post_not_found`), and only the author can hard-delete
+  a comment (`404 comment_not_found` for foreign/missing). Rate limits
+  (`community-comment-user` 30/h), block visibility, reports and input
+  validation remain active for trusted authors; trusted comments are
+  `PUBLISHED` with `auto_published=true` and `moderated_by/at=NULL`, regular
+  comments go through the shared moderation queue (`COMMUNITY_COMMENT`),
+  rejection vocabulary/appeal flow and audit actions. Notifications about a
+  published comment go only to the post author via the opt-in community topic
+  (never to the commenter about themselves, never across a block in either
+  direction, and never with author identity). Export includes own
+  `communityComments`; erasure deletes the account's comments and blocks on both
+  sides (comments on a deleted post cascade with it).
 - Uploaded files are checked by magic bytes, not client MIME type or filename.
   Profile photos are images only; health attachments may also be PDF. Limits are
   10 MB per file. Before storage every file is scanned by antivirus (fail-closed;
@@ -711,7 +752,12 @@ extend these checks instead of adding client-side visibility rules.
   before appearing in the city feed unless the author is a trusted publisher
   (P2-3 auto-published `PUBLISHED` with `autoPublished=true`); pending and
   rejected posts are visible only
-  to their author's own list. Post responses and moderation queue items expose no
+  to their author's own list. P2-4 comments are public to read for published
+  posts of the city feed (guest-visible unless block-filtered for a signed-in
+  viewer), while creating comments requires login and a completed city profile;
+  regular comments are pre-moderated and trusted comments publish immediately.
+  Comment authors are never exposed and there are no replies/threading/reactions
+  yet. Post responses and moderation queue items expose no
   author id, email or display name; the UI uses the neutral label “Пользователь
   Doghood”. Posts are plain text (no HTML, media, comments or reactions rendered),
   and only the author can delete a post (foreign and missing posts are

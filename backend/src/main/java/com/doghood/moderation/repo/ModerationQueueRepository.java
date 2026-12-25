@@ -9,9 +9,9 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Union queue over pending suggestions, reviews, lost-pet reports and community
- * posts. Ordering is oldest first with id as a deterministic tiebreaker so
- * paging is stable.
+ * Union queue over pending suggestions, reviews, lost-pet reports, community
+ * posts and community comments. Ordering is oldest first with id as a
+ * deterministic tiebreaker so paging is stable.
  */
 @Repository
 public class ModerationQueueRepository {
@@ -46,6 +46,10 @@ public class ModerationQueueRepository {
                         SELECT 'COMMUNITY_POST'::varchar AS item_type, id AS item_id, created_at
                         FROM community_posts
                         WHERE status = 'NEEDS_REVIEW'
+                        UNION ALL
+                        SELECT 'COMMUNITY_COMMENT'::varchar AS item_type, id AS item_id, created_at
+                        FROM community_comments
+                        WHERE status = 'NEEDS_REVIEW'
                     ) queue_items
                     ORDER BY queue_items.created_at ASC, queue_items.item_id ASC
                     LIMIT :limit OFFSET :offset
@@ -60,6 +64,8 @@ public class ModerationQueueRepository {
                         + "FROM lost_pet_reports WHERE status = 'NEEDS_REVIEW'";
                 case COMMUNITY_POST -> "SELECT 'COMMUNITY_POST'::varchar AS item_type, id AS item_id "
                         + "FROM community_posts WHERE status = 'NEEDS_REVIEW'";
+                case COMMUNITY_COMMENT -> "SELECT 'COMMUNITY_COMMENT'::varchar AS item_type, id AS item_id "
+                        + "FROM community_comments WHERE status = 'NEEDS_REVIEW'";
                 default -> throw new IllegalArgumentException("Unsupported queue type");
             };
             sql = source + " ORDER BY created_at ASC, id ASC LIMIT :limit OFFSET :offset";
@@ -85,11 +91,13 @@ public class ModerationQueueRepository {
                          + (SELECT count(*) FROM place_reviews WHERE moderation_status = 'NEEDS_REVIEW')
                          + (SELECT count(*) FROM lost_pet_reports WHERE status = 'NEEDS_REVIEW')
                          + (SELECT count(*) FROM community_posts WHERE status = 'NEEDS_REVIEW')
+                         + (SELECT count(*) FROM community_comments WHERE status = 'NEEDS_REVIEW')
                     """;
             case PLACE_SUGGESTION -> "SELECT count(*) FROM place_suggestions WHERE status = 'PENDING'";
             case PLACE_REVIEW -> "SELECT count(*) FROM place_reviews WHERE moderation_status = 'NEEDS_REVIEW'";
             case LOST_PET_REPORT -> "SELECT count(*) FROM lost_pet_reports WHERE status = 'NEEDS_REVIEW'";
             case COMMUNITY_POST -> "SELECT count(*) FROM community_posts WHERE status = 'NEEDS_REVIEW'";
+            case COMMUNITY_COMMENT -> "SELECT count(*) FROM community_comments WHERE status = 'NEEDS_REVIEW'";
             default -> throw new IllegalArgumentException("Unsupported queue type");
         };
         Object result = entityManager.createNativeQuery(sql).getSingleResult();

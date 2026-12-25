@@ -199,7 +199,11 @@ test("owner reads the local feed, loads more posts, sees own statuses and delete
   await openMainTab(page, "Сообщество");
   await expect(page).toHaveURL(/\/community$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Сообщество");
-  await expect(page.getByText(/Это не мессенджер: личные сообщения, комментарии, реакции/)).toBeVisible();
+  await expect(
+    page.getByText(
+      /Публикации и комментарии появляются в ленте после проверки модератором, доверенные авторы публикуют сразу/,
+    ),
+  ).toBeVisible();
   await expect(page.getByRole("link", { name: "Написать пост" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Открыть доску объявлений" })).toBeVisible();
 

@@ -107,4 +107,22 @@ public class ModerationController {
         return moderation.rejectCommunityPost(
                 id, moderator.userId(), request.reason(), request.comment());
     }
+
+    @PostMapping("/community-comments/{id}/approve")
+    public ModerationDecisionResponse approveCommunityComment(
+            @AuthenticationPrincipal AuthenticatedUser moderator,
+            @PathVariable UUID id
+    ) {
+        return moderation.approveCommunityComment(id, moderator.userId());
+    }
+
+    @PostMapping("/community-comments/{id}/reject")
+    public ModerationDecisionResponse rejectCommunityComment(
+            @AuthenticationPrincipal AuthenticatedUser moderator,
+            @PathVariable UUID id,
+            @Valid @RequestBody ModerationRejectRequest request
+    ) {
+        return moderation.rejectCommunityComment(
+                id, moderator.userId(), request.reason(), request.comment());
+    }
 }

@@ -7,6 +7,7 @@ import com.doghood.account.api.dto.AccountExportResponse.AttachmentExport;
 import com.doghood.account.api.dto.AccountExportResponse.BlockedAuthorExport;
 import com.doghood.account.api.dto.AccountExportResponse.ChannelPreference;
 import com.doghood.account.api.dto.AccountExportResponse.CityInfo;
+import com.doghood.account.api.dto.AccountExportResponse.CommunityCommentExport;
 import com.doghood.account.api.dto.AccountExportResponse.CommunityPostExport;
 import com.doghood.account.api.dto.AccountExportResponse.DogExport;
 import com.doghood.account.api.dto.AccountExportResponse.HealthEventExport;
@@ -24,6 +25,7 @@ import com.doghood.account.repo.AccountExportRepository.AppealRow;
 import com.doghood.account.repo.AccountExportRepository.AttachmentRow;
 import com.doghood.account.repo.AccountExportRepository.BlockRow;
 import com.doghood.account.repo.AccountExportRepository.CityRow;
+import com.doghood.account.repo.AccountExportRepository.CommentRow;
 import com.doghood.account.repo.AccountExportRepository.CompletionRow;
 import com.doghood.account.repo.AccountExportRepository.DogRow;
 import com.doghood.account.repo.AccountExportRepository.HealthEventRow;
@@ -139,6 +141,7 @@ public class AccountExportService {
                 data.lostPets().stream().map(this::toLostPet).toList(),
                 lostPetPhotos,
                 data.posts().stream().map(this::toPost).toList(),
+                data.comments().stream().map(this::toComment).toList(),
                 data.appeals().stream().map(this::toAppeal).toList(),
                 data.reports().stream().map(this::toReport).toList(),
                 data.blocks().stream().map(this::toBlock).toList(),
@@ -314,6 +317,22 @@ public class AccountExportService {
                 row.moderatedAt(),
                 row.rejectionReason(),
                 row.rejectionComment()
+        );
+    }
+
+    private CommunityCommentExport toComment(CommentRow row) {
+        return new CommunityCommentExport(
+                row.id(),
+                row.postId(),
+                row.body(),
+                row.status(),
+                row.createdAt(),
+                row.updatedAt(),
+                row.publishedAt(),
+                row.moderatedAt(),
+                row.rejectionReason(),
+                row.rejectionComment(),
+                row.autoPublished()
         );
     }
 

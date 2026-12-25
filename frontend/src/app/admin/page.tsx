@@ -963,6 +963,13 @@ function PublicationsPanel({ token, onChanged }: { token: string; onChanged: () 
           decision,
           decision === "reject" ? rejectInput : undefined,
         );
+      } else if (item.type === "COMMUNITY_COMMENT") {
+        await api.decideCommunityComment(
+          token,
+          item.id,
+          decision,
+          decision === "reject" ? rejectInput : undefined,
+        );
       } else {
         await api.decideCommunityPost(
           token,
@@ -1015,6 +1022,7 @@ function PublicationsPanel({ token, onChanged }: { token: string; onChanged: () 
             <option value="PLACE_REVIEW">Отзывы</option>
             <option value="LOST_PET_REPORT">Объявления о потеряшках</option>
             <option value="COMMUNITY_POST">Публикации сообщества</option>
+            <option value="COMMUNITY_COMMENT">Комментарии сообщества</option>
           </select>
         </div>
         <div className="form-field">
@@ -1039,9 +1047,9 @@ function PublicationsPanel({ token, onChanged }: { token: string; onChanged: () 
           </select>
         </div>
         <p className="form-hint">
-          Все публикации города и их авторы. Ожидающие проверки можно одобрить или отклонить
-          с обязательной причиной; причина и комментарий сохраняются для автора. SLA проверки —
-          24 часа, просроченные заявки подсвечиваются.
+          Все публикации и комментарии города и их авторы. Ожидающие проверки можно одобрить
+          или отклонить с обязательной причиной; причина и комментарий сохраняются для автора.
+          SLA проверки — 24 часа, просроченные заявки подсвечиваются.
         </p>
       </div>
 

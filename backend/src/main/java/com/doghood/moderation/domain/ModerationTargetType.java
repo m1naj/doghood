@@ -5,6 +5,7 @@ public enum ModerationTargetType {
     PLACE_REVIEW,
     LOST_PET_REPORT,
     COMMUNITY_POST,
+    COMMUNITY_COMMENT,
     USER,
     CONTENT_REPORT,
     QUARANTINE_FILE

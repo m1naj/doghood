@@ -2,6 +2,7 @@ package com.doghood.notifications.service;
 
 import com.doghood.blocks.service.BlockVisibilityService;
 import com.doghood.common.moderation.ModerationRejectionReason;
+import com.doghood.community.domain.CommunityComment;
 import com.doghood.community.domain.CommunityPost;
 import com.doghood.identity.domain.AppUser;
 import com.doghood.identity.domain.City;
@@ -301,6 +302,45 @@ public class NotificationService {
         }
     }
 
+    /**
+     * Notifies the post author about a published comment (trusted immediate
+     * publication, moderation approval or successful appeal). Commenters never
+     * learn each other's identity and blocked pairs are skipped in both
+     * directions; own comments on own posts produce no notification.
+     */
+    public void notifyCommunityCommentPublished(CommunityComment comment, CommunityPost post) {
+        if (comment == null || post == null) {
+            return;
+        }
+        if (post.getAuthorId().equals(comment.getAuthorId())) {
+            return;
+        }
+        if (blockVisibility.hiddenAuthorIds(post.getAuthorId()).contains(comment.getAuthorId())) {
+            return;
+        }
+        AppUser recipient = activeUser(post.getAuthorId());
+        if (recipient == null) {
+            return;
+        }
+        String path = "/community";
+        String preview = excerpt(comment.getBody(), 300);
+        String subject = "Новый комментарий к вашей публикации — Doghood";
+        String body = "Здравствуйте!\n\n"
+                + "К вашей публикации в сообществе добавлен новый комментарий:\n\n"
+                + preview + "\n\n"
+                + "Открыть: " + absolute(path) + "\n"
+                + "Настроить уведомления: " + absolute("/notifications") + "\n\n"
+                + "Вы получили это письмо, потому что включили уведомления о жизни сообщества в Doghood.";
+        PushPayload push = new PushPayload(
+                NotificationTopic.COMMUNITY.name(),
+                "Новый комментарий к вашей публикации",
+                excerpt(comment.getBody(), 160),
+                path,
+                "community-comment-" + comment.getId()
+        );
+        delivery.deliverToUser(recipient, NotificationTopic.COMMUNITY, subject, body, push);
+    }
+
     private AppUser activeUser(UUID userId) {
         if (userId == null) {
             return null;
@@ -362,7 +402,7 @@ public class NotificationService {
             case PLACE_SUGGESTION -> "/places/suggest";
             case PLACE_REVIEW -> "/map";
             case LOST_PET_REPORT -> "/lost-pets";
-            case COMMUNITY_POST -> "/community";
+            case COMMUNITY_POST, COMMUNITY_COMMENT -> "/community";
             case USER, CONTENT_REPORT, QUARANTINE_FILE -> "/notifications";
         };
     }
@@ -373,6 +413,7 @@ public class NotificationService {
             case PLACE_REVIEW -> "отзыв о месте";
             case LOST_PET_REPORT -> "объявление о потеряшке";
             case COMMUNITY_POST -> "публикация в сообществе";
+            case COMMUNITY_COMMENT -> "комментарий к публикации";
             case USER, CONTENT_REPORT, QUARANTINE_FILE -> "материал";
         };
     }

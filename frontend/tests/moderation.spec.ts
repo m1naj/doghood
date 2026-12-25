@@ -896,7 +896,9 @@ test("moderator publishes a community post and filters the queue by its type", a
   await expect(card).toContainText("Публикация в ленте · Москва");
   await expect(card).toContainText("Текстовая публикация жителя города; автор не раскрывается.");
   await expect(card).toContainText(postItem.communityPost.body);
-  await expect(card).toContainText("Комментариев, реакций и вложений в MVP нет.");
+  await expect(card).toContainText(
+    "Комментарии к публикации проходят отдельную проверку; реакций и вложений в MVP нет.",
+  );
 
   await card.getByRole("button", { name: "Опубликовать пост" }).click();
   await expect(page.getByText("Публикация опубликована в ленте города.")).toBeVisible();

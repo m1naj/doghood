@@ -25,6 +25,7 @@ public record AccountExportResponse(
         List<LostPetReportExport> lostPetReports,
         List<LostPetReportPhotoExport> lostPetReportPhotos,
         List<CommunityPostExport> communityPosts,
+        List<CommunityCommentExport> communityComments,
         List<AppealExport> appeals,
         List<SubmittedReportExport> reportsSubmitted,
         List<BlockedAuthorExport> blockedAuthors,
@@ -212,6 +213,21 @@ public record AccountExportResponse(
             Instant moderatedAt,
             String rejectionReason,
             String rejectionComment
+    ) {
+    }
+
+    public record CommunityCommentExport(
+            UUID id,
+            UUID postId,
+            String body,
+            String status,
+            Instant createdAt,
+            Instant updatedAt,
+            Instant publishedAt,
+            Instant moderatedAt,
+            String rejectionReason,
+            String rejectionComment,
+            boolean autoPublished
     ) {
     }
 

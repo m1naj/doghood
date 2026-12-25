@@ -79,6 +79,7 @@ public class SecurityConfig {
                         // Public read is limited to published/opt-in content; own lists stay private.
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/community/posts/mine",
+                                "/api/v1/community/comments/mine",
                                 "/api/v1/lost-pet-reports/mine",
                                 "/api/v1/places/suggestions"
                         ).authenticated()
@@ -93,7 +94,8 @@ public class SecurityConfig {
                                 "/api/v1/public/dogs/*",
                                 "/api/v1/lost-pet-reports",
                                 "/api/v1/lost-pet-reports/*",
-                                "/api/v1/community/posts"
+                                "/api/v1/community/posts",
+                                "/api/v1/community/posts/*/comments"
                         ).permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/moderation/**").hasAnyRole("MODERATOR", "ADMIN")

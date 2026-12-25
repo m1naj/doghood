@@ -62,6 +62,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "doghood.rate-limit.public-dog-search.window=PT1M",
         "doghood.rate-limit.community-post-user.limit=2",
         "doghood.rate-limit.community-post-user.window=PT1H",
+        "doghood.rate-limit.community-comment-user.limit=2",
+        "doghood.rate-limit.community-comment-user.window=PT1H",
         "doghood.rate-limit.lost-pet-user.limit=1",
         "doghood.rate-limit.lost-pet-user.window=PT1H",
         "doghood.rate-limit.place-suggestion-user.limit=1",
@@ -384,6 +386,45 @@ class RateLimitIntegrationTest {
                 .getResponse().getStatus()).isEqualTo(201);
         expectRateLimited(postJson("/api/v1/appeals", appealBody, author2.token(), null),
                 1, 3600);
+    }
+
+    @Test
+    void communityCommentsAreRateLimitedPerUser() throws Exception {
+        String cityId = jdbcTemplate.queryForObject(
+                "SELECT id::text FROM cities ORDER BY featured_order ASC NULLS LAST, name ASC, id ASC LIMIT 1",
+                String.class);
+        VerifiedUser author = registerVerified(uniqueEmail("comment-rate-author"));
+        VerifiedUser commenter = registerVerified(uniqueEmail("comment-rate-commenter"));
+        VerifiedUser moderator = registerVerified(uniqueEmail("comment-rate-moderator"));
+        jdbcTemplate.update("UPDATE app_users SET role = 'MODERATOR' WHERE id = ?",
+                UUID.fromString(moderator.id()));
+        onboard(author.token(), cityId);
+        onboard(commenter.token(), cityId);
+        MvcResult postResult = postJson("/api/v1/community/posts",
+                Map.of("body", "Публикация для проверки лимита комментариев."),
+                author.token(), null);
+        assertThat(postResult.getResponse().getStatus()).isEqualTo(201);
+        String postId = readJson(postResult).get("id").asText();
+        assertThat(postJson("/api/v1/moderation/community-posts/" + postId + "/approve",
+                null, moderator.token(), null).getResponse().getStatus()).isEqualTo(200);
+
+        // community-comment-user: 2/hour per user.
+        assertThat(postJson("/api/v1/community/posts/" + postId + "/comments",
+                Map.of("body", "Первый комментарий для проверки лимита."),
+                commenter.token(), null).getResponse().getStatus()).isEqualTo(201);
+        assertThat(postJson("/api/v1/community/posts/" + postId + "/comments",
+                Map.of("body", "Второй комментарий для проверки лимита."),
+                commenter.token(), null).getResponse().getStatus()).isEqualTo(201);
+        expectRateLimited(postJson("/api/v1/community/posts/" + postId + "/comments",
+                Map.of("body", "Третий комментарий должен быть отклонён лимитом."),
+                commenter.token(), null), 2, 3600);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM community_comments WHERE author_id = ?",
+                Long.class, UUID.fromString(commenter.id()))).isEqualTo(2L);
+        // Another user has their own bucket.
+        assertThat(postJson("/api/v1/community/posts/" + postId + "/comments",
+                Map.of("body", "Комментарий автора в своём лимите."),
+                author.token(), null).getResponse().getStatus()).isEqualTo(201);
     }
 
     @Test

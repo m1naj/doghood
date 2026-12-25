@@ -10,6 +10,7 @@ import com.doghood.blocks.domain.BlockTargetType;
 import com.doghood.blocks.domain.UserBlock;
 import com.doghood.blocks.repo.UserBlockRepository;
 import com.doghood.common.safety.BlockTargetInfo;
+import com.doghood.community.service.CommunityCommentService;
 import com.doghood.community.service.CommunityPostService;
 import com.doghood.lostpets.service.LostPetReportService;
 import com.doghood.pets.service.DogService;
@@ -30,6 +31,7 @@ public class UserBlockService {
 
     private final UserBlockRepository blocks;
     private final CommunityPostService communityPosts;
+    private final CommunityCommentService communityComments;
     private final LostPetReportService lostPetReports;
     private final ReviewService reviews;
     private final DogService dogs;
@@ -38,6 +40,7 @@ public class UserBlockService {
     public UserBlockService(
             UserBlockRepository blocks,
             CommunityPostService communityPosts,
+            CommunityCommentService communityComments,
             LostPetReportService lostPetReports,
             ReviewService reviews,
             DogService dogs,
@@ -45,6 +48,7 @@ public class UserBlockService {
     ) {
         this.blocks = blocks;
         this.communityPosts = communityPosts;
+        this.communityComments = communityComments;
         this.lostPetReports = lostPetReports;
         this.reviews = reviews;
         this.dogs = dogs;
@@ -103,6 +107,7 @@ public class UserBlockService {
             case LOST_PET_REPORT -> lostPetReports.getBlockTarget(targetId);
             case PLACE_REVIEW -> reviews.getBlockTarget(targetId);
             case PUBLIC_DOG_CARD -> dogs.getBlockTarget(targetId);
+            case COMMUNITY_COMMENT -> communityComments.getBlockTarget(targetId);
         };
     }
 }

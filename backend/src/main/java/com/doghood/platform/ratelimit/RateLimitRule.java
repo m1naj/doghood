@@ -12,6 +12,7 @@ public enum RateLimitRule {
     PUBLIC_DOG_CARD("public-dog-card"),
     PUBLIC_DOG_SEARCH("public-dog-search"),
     COMMUNITY_POST_USER("community-post-user"),
+    COMMUNITY_COMMENT_USER("community-comment-user"),
     LOST_PET_USER("lost-pet-user"),
     PLACE_SUGGESTION_USER("place-suggestion-user"),
     REVIEW_USER("review-user"),

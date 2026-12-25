@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppealSection } from "@/components/AppealSection";
 import { BlockAuthorAction } from "@/components/BlockAuthorAction";
+import { CommunityComments } from "@/components/CommunityComments";
 import { ReportForm } from "@/components/ReportForm";
 import { PublicCityChooser } from "@/components/PublicCityChooser";
 import { Screen } from "@/components/Screen";
@@ -14,11 +15,13 @@ import {
   type Appeal,
   type AppealTargetType,
   type City,
+  type CommunityComment,
   type CommunityPost,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-store";
 import {
   COMMUNITY_AUTHOR_LABEL,
+  communityCommentStatusLabel,
   communityPostStatusBadgeClass,
   communityPostStatusLabel,
 } from "@/lib/community-format";
@@ -57,6 +60,16 @@ export default function CommunityPage() {
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [appeals, setAppeals] = useState<Appeal[]>([]);
+  const [commentsRefreshKey, setCommentsRefreshKey] = useState(0);
+
+  const [myComments, setMyComments] = useState<CommunityComment[]>([]);
+  const [myCommentsStatus, setMyCommentsStatus] = useState<LoadStatus>(
+    token && canLoad ? "loading" : "idle",
+  );
+  const [myCommentsError, setMyCommentsError] = useState<string | null>(null);
+  const [myCommentsReloadKey, setMyCommentsReloadKey] = useState(0);
+  const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
+  const [commentActionErrors, setCommentActionErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!token || !canLoad) return;
@@ -120,6 +133,28 @@ export default function CommunityPage() {
     };
   }, [token, canLoad, mineReloadKey]);
 
+  useEffect(() => {
+    if (!token || !canLoad) return;
+
+    let cancelled = false;
+    api
+      .getMyCommunityComments(token)
+      .then((items) => {
+        if (cancelled) return;
+        setMyComments(items);
+        setMyCommentsStatus("ready");
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        setMyCommentsError(errorMessage(cause));
+        setMyCommentsStatus("error");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token, canLoad, myCommentsReloadKey]);
+
   if (token && !profile) {
     return (
       <Screen title="Сообщество" subtitle="Лента вашего города">
@@ -167,9 +202,44 @@ export default function CommunityPage() {
     setMineReloadKey((key) => key + 1);
   }
 
+  function retryMyComments(): void {
+    setMyCommentsStatus("loading");
+    setMyCommentsError(null);
+    setMyCommentsReloadKey((key) => key + 1);
+  }
+
   function handleAuthorBlocked(message: string): void {
     setNotice(message);
+    setCommentsRefreshKey((key) => key + 1);
     retryFeed();
+  }
+
+  function handleCommentCreated(comment: CommunityComment): void {
+    setMyComments((previous) => [
+      comment,
+      ...previous.filter((item) => item.id !== comment.id),
+    ]);
+  }
+
+  async function handleDeleteComment(commentId: string): Promise<void> {
+    if (!authToken) return;
+    setDeletingCommentId(commentId);
+    setNotice(null);
+    setCommentActionErrors((previous) => {
+      const next = { ...previous };
+      delete next[commentId];
+      return next;
+    });
+    try {
+      await api.deleteCommunityComment(authToken, commentId);
+      setMyComments((previous) => previous.filter((item) => item.id !== commentId));
+      setCommentsRefreshKey((key) => key + 1);
+      setNotice("Комментарий удалён.");
+    } catch (cause) {
+      setCommentActionErrors((previous) => ({ ...previous, [commentId]: errorMessage(cause) }));
+    } finally {
+      setDeletingCommentId(null);
+    }
   }
 
   async function handleLoadMore(): Promise<void> {
@@ -230,15 +300,17 @@ export default function CommunityPage() {
           <p className="form-hint">
             {token ? (
               <>
-                Текстовые публикации жителей города <strong>{cityName}</strong> о жизни с собакой.
-                Пост появляется в ленте только после проверки модератором. Это не мессенджер:
-                личные сообщения, комментарии, реакции и вложения пока не входят в MVP.
+                Текстовые публикации и комментарии жителей города <strong>{cityName}</strong> о
+                жизни с собакой. Публикации и комментарии появляются в ленте после проверки
+                модератором, доверенные авторы публикуют сразу. Личные сообщения, реакции и
+                вложения пока не входят в MVP.
               </>
             ) : (
               <>
-                Публичная лента сообщества Doghood: посты горожан о жизни с собакой после
-                проверки модератором. Выберите город ниже, чтобы читать публикации. Создавать
-                посты и жаловаться могут только авторизованные пользователи.
+                Публичная лента сообщества Doghood: публикации и комментарии горожан о жизни с
+                собакой после проверки модератором. Выберите город ниже, чтобы читать
+                публикации. Создавать посты и комментарии, жаловаться и блокировать авторов
+                могут только авторизованные пользователи.
               </>
             )}
           </p>
@@ -355,6 +427,15 @@ export default function CommunityPage() {
                       </span>
                     </div>
                     <p className="post-card__body">{post.body}</p>
+                    <CommunityComments
+                      token={authToken}
+                      postId={post.id}
+                      trusted={Boolean(profile?.trustedPublisher)}
+                      ownCommentIds={myComments.map((comment) => comment.id)}
+                      refreshKey={commentsRefreshKey}
+                      onCommentCreated={handleCommentCreated}
+                      onAuthorBlocked={handleAuthorBlocked}
+                    />
                     {authToken && !mine.some((own) => own.id === post.id) ? (
                       <div className="post-card__actions">
                         <ReportForm
@@ -505,6 +586,122 @@ export default function CommunityPage() {
             </div>
           ) : null}
         </section>
+        ) : null}
+
+        {token ? (
+          <section aria-labelledby="community-comments-mine-title">
+            <div className="section-header">
+              <h2 className="section-title" id="community-comments-mine-title">
+                Мои комментарии
+              </h2>
+            </div>
+            <p className="form-hint community-mine-hint">
+              До одобрения модератором комментарий виден только вам. Доверенные авторы
+              публикуют комментарии сразу. Удалить можно любой свой комментарий.
+            </p>
+
+            {myCommentsStatus === "idle" || myCommentsStatus === "loading" ? (
+              <StatePanel
+                kind="loading"
+                title="Загружаем ваши комментарии"
+                description="Подождите немного."
+              />
+            ) : null}
+
+            {myCommentsStatus === "error" ? (
+              <>
+                <StatePanel
+                  kind="error"
+                  title="Не удалось загрузить ваши комментарии"
+                  description={myCommentsError ?? "Попробуйте ещё раз."}
+                />
+                <div className="section-actions">
+                  <button type="button" className="button button--secondary" onClick={retryMyComments}>
+                    Повторить
+                  </button>
+                </div>
+              </>
+            ) : null}
+
+            {myCommentsStatus === "ready" && myComments.length === 0 ? (
+              <StatePanel
+                kind="empty"
+                title="Вы ещё не комментировали"
+                description="Откройте публикацию в ленте города и напишите первый комментарий — он появится здесь."
+                action={{ href: "#community-feed-title", label: "К ленте города" }}
+              />
+            ) : null}
+
+            {myCommentsStatus === "ready" && myComments.length > 0 ? (
+              <div className="post-list">
+                {myComments.map((comment) => {
+                  const commentError = commentActionErrors[comment.id];
+                  const deletingComment = deletingCommentId === comment.id;
+                  return (
+                    <article
+                      key={comment.id}
+                      className="post-card card post-card--mine"
+                      aria-label="Мой комментарий в сообществе"
+                    >
+                      <div className="post-card__header">
+                        <span className={communityPostStatusBadgeClass(comment.status)}>
+                          {communityCommentStatusLabel(comment.status)}
+                        </span>
+                        <span className="post-card__date">
+                          Отправлено {formatPlaceDate(comment.createdAt)}
+                        </span>
+                      </div>
+                      <p className="post-card__body">{comment.body}</p>
+
+                      {comment.status === "NEEDS_REVIEW" ? (
+                        <p className="form-hint">
+                          Видно только вам, пока модератор не проверит комментарий.
+                        </p>
+                      ) : null}
+                      {comment.status === "PUBLISHED" ? (
+                        <p className="form-hint">
+                          Опубликовано в ленте города
+                          {comment.publishedAt
+                            ? `, ${formatPlaceDate(comment.publishedAt)}`
+                            : ""}
+                          .
+                        </p>
+                      ) : null}
+                      {comment.status === "REJECTED" ? (
+                        <AppealSection
+                          token={authToken ?? ""}
+                          targetType="COMMUNITY_COMMENT"
+                          targetId={comment.id}
+                          rejectionReason={comment.rejectionReason ?? null}
+                          rejectionComment={comment.rejectionComment ?? null}
+                          moderatedAt={comment.moderatedAt}
+                          appeal={findAppeal("COMMUNITY_COMMENT", comment.id)}
+                          onAppealCreated={handleAppealCreated}
+                        />
+                      ) : null}
+
+                      {commentError ? (
+                        <p className="form-error" role="alert">
+                          {commentError}
+                        </p>
+                      ) : null}
+
+                      <div className="post-card__actions">
+                        <button
+                          type="button"
+                          className="button button--secondary"
+                          onClick={() => handleDeleteComment(comment.id)}
+                          disabled={deletingCommentId !== null}
+                        >
+                          {deletingComment ? "Удаляем…" : "Удалить комментарий"}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : null}
+          </section>
         ) : null}
       </div>
     </Screen>

@@ -187,6 +187,17 @@ export default function ModerationPage() {
           decision === "approve"
             ? "Объявление о потеряшке опубликовано в ленте города."
             : "Объявление о потеряшке отклонено и не опубликовано.";
+      } else if (item.type === "COMMUNITY_COMMENT") {
+        await api.decideCommunityComment(
+          authToken,
+          item.id,
+          decision,
+          decision === "reject" ? rejectInput : undefined,
+        );
+        message =
+          decision === "approve"
+            ? "Комментарий опубликован и виден под публикацией."
+            : "Комментарий отклонён и не показывается другим пользователям.";
       } else {
         await api.decideCommunityPost(
           authToken,
@@ -260,6 +271,7 @@ export default function ModerationPage() {
               <option value="PLACE_REVIEW">Отзывы</option>
               <option value="LOST_PET_REPORT">Объявления о потеряшках</option>
               <option value="COMMUNITY_POST">Публикации сообщества</option>
+              <option value="COMMUNITY_COMMENT">Комментарии сообщества</option>
             </select>
           </div>
           <p className="form-hint">
@@ -268,7 +280,7 @@ export default function ModerationPage() {
             требует причины и комментария для автора, его можно обжаловать в течение 14
             дней. Каждое решение фиксируется в журнале модерации. Перед одобрением места
             проверьте название, адрес и координаты, а перед публикацией объявления о
-            потеряшке или поста — текст и приблизительную зону.
+            потеряшке, поста или комментария — текст и приблизительную зону.
           </p>
         </div>
 
@@ -305,7 +317,7 @@ export default function ModerationPage() {
           <StatePanel
             kind="empty"
             title="Очередь пуста"
-            description="Новые предложения мест, отзывы, объявления о потеряшках и публикации появятся здесь после отправки пользователями."
+            description="Новые предложения мест, отзывы, объявления о потеряшках, публикации и комментарии появятся здесь после отправки пользователями."
           />
         ) : null}
 
@@ -325,6 +337,7 @@ export default function ModerationPage() {
                 const isReview = item.type === "PLACE_REVIEW";
                 const isLostPet = item.type === "LOST_PET_REPORT";
                 const isCommunityPost = item.type === "COMMUNITY_POST";
+                const isCommunityComment = item.type === "COMMUNITY_COMMENT";
                 const lostPetCoords = isLostPet && item.lostPet
                   ? formatApproxCoordinates(item.lostPet.approxLat, item.lostPet.approxLon)
                   : null;
@@ -341,7 +354,9 @@ export default function ModerationPage() {
                           ? `Отзыв о месте: ${item.review?.placeName ?? ""}`
                           : isLostPet
                             ? `Объявление о потеряшке: ${item.lostPet?.petName ?? "без клички"}`
-                            : `Публикация сообщества: ${item.communityPost?.cityName ?? ""}`
+                            : isCommunityComment
+                              ? "Комментарий к публикации в сообществе"
+                              : `Публикация сообщества: ${item.communityPost?.cityName ?? ""}`
                     }
                   >
                     <div className="moderation-card__header">
@@ -352,7 +367,9 @@ export default function ModerationPage() {
                             ? "Отзыв"
                             : isLostPet
                               ? "Объявление о потеряшке"
-                              : "Публикация сообщества"}
+                              : isCommunityComment
+                                ? "Комментарий сообщества"
+                                : "Публикация сообщества"}
                       </span>
                       <span className="moderation-card__date">
                         {formatPlaceDate(item.createdAt)}
@@ -476,7 +493,22 @@ export default function ModerationPage() {
                         <p className="moderation-card__text">{item.communityPost.body}</p>
                         <p className="form-hint">
                           Одобрение опубликует пост в ленте города. До решения публикация
-                          видна только автору. Комментариев, реакций и вложений в MVP нет.
+                          видна только автору. Комментарии к публикации проходят отдельную
+                          проверку; реакций и вложений в MVP нет.
+                        </p>
+                      </>
+                    ) : null}
+
+                    {isCommunityComment && item.communityComment ? (
+                      <>
+                        <h3 className="moderation-card__title">Комментарий к публикации</h3>
+                        <p className="moderation-card__meta">
+                          Публикация: {item.communityComment.postPreview || "текст недоступен"}
+                        </p>
+                        <p className="moderation-card__text">{item.communityComment.body}</p>
+                        <p className="form-hint">
+                          Одобрение опубликует комментарий под публикацией. До решения
+                          комментарий виден только автору; автор не раскрывается.
                         </p>
                       </>
                     ) : null}
@@ -502,7 +534,9 @@ export default function ModerationPage() {
                               ? "Опубликовать объявление"
                               : isCommunityPost
                                 ? "Опубликовать пост"
-                                : "Опубликовать"}
+                                : isCommunityComment
+                                  ? "Опубликовать комментарий"
+                                  : "Опубликовать"}
                       </button>
                       <button
                         type="button"

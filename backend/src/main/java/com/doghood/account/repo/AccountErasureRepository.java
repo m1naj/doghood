@@ -49,6 +49,7 @@ public class AccountErasureRepository {
         }
         jdbc.update("DELETE FROM lost_pet_report_photos WHERE owner_id = ?", userId);
         jdbc.update("DELETE FROM lost_pet_reports WHERE author_id = ?", userId);
+        jdbc.update("DELETE FROM community_comments WHERE author_id = ?", userId);
         jdbc.update("DELETE FROM community_posts WHERE author_id = ?", userId);
         jdbc.update("DELETE FROM moderation_appeals WHERE appellant_id = ?", userId);
         jdbc.update("DELETE FROM content_reports WHERE reporter_id = ?", userId);

@@ -170,12 +170,31 @@ badges, phone/trust facts and «Выдать доверенного»/«Отоз
 buttons; audit labels cover trust grant/revoke. Playwright
 `tests/trusted-publishers.spec.ts` covers profile phone verification auto-trust,
 admin manual grant/revoke and trusted community instant publication.
+Community comments (P2-4): each published post on `/community` has a
+«Комментарии» toggle that lazily loads an oldest-first list with
+loading/empty/error/retry states, «Показать ещё комментарии» pagination, neutral
+author labels, and «Пожаловаться»/«Заблокировать автора» actions on other
+authors' comments (guests see a login hint instead of the form). Authenticated
+users get a comment form with validation, disabled/pending states, localized
+errors and success notices: regular comments say they are sent for moderation,
+trusted authors see the instant-publication hint and notice and the new comment
+appears immediately. A «Мои комментарии» section (after «Мои публикации») lists
+own comments with moderation statuses, pending/published hints, rejection reason
+with an appeal form and «Удалить комментарий». `/moderation` adds
+«Комментарии сообщества» to the type filter and renders comment cards with post
+preview, approve/reject decisions and rejection reasons; `/admin` publications
+filter and report/appeal/audit labels cover comments. Playwright
+`tests/comments.spec.ts` covers the untrusted comment/delete/error flow, trusted
+instant publication with blocking a comment author, and moderator
+approve/reject from the queue.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community is a text-only city feed with
 pre-moderation (bypassed for trusted publishers), P2-1/P2-2 user-level blocking
-across community posts, lost pets, place reviews and public dog cards, and P2-3
-trusted publishers; comments, reactions, groups, media, author display names,
+across community posts, lost pets, place reviews and public dog cards, P2-3
+trusted publishers, and P2-4 top-level comments on published posts with
+moderation/trusted bypass, reports and blocking; comment replies/editing,
+reactions, groups, media, author display names,
 change-verified-phone UI, admin block visibility and guest-visible blocking are
 not implemented, and phone verification currently uses test email-outbox
 delivery instead of a real SMS provider. Automatic SLA escalation notifications, post-report takedown
