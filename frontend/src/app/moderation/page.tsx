@@ -187,6 +187,17 @@ export default function ModerationPage() {
           decision === "approve"
             ? "Объявление о потеряшке опубликовано в ленте города."
             : "Объявление о потеряшке отклонено и не опубликовано.";
+      } else if (item.type === "PLACE_COMMENT") {
+        await api.decidePlaceComment(
+          authToken,
+          item.id,
+          decision,
+          decision === "reject" ? rejectInput : undefined,
+        );
+        message =
+          decision === "approve"
+            ? "Комментарий к месту опубликован и виден на карточке места."
+            : "Комментарий к месту отклонён и не показывается другим пользователям.";
       } else if (item.type === "COMMUNITY_COMMENT") {
         await api.decideCommunityComment(
           authToken,
@@ -269,6 +280,7 @@ export default function ModerationPage() {
               <option value="ALL">Все заявки</option>
               <option value="PLACE_SUGGESTION">Предложения мест</option>
               <option value="PLACE_REVIEW">Отзывы</option>
+              <option value="PLACE_COMMENT">Комментарии к местам</option>
               <option value="LOST_PET_REPORT">Объявления о потеряшках</option>
               <option value="COMMUNITY_POST">Публикации сообщества</option>
               <option value="COMMUNITY_COMMENT">Комментарии сообщества</option>
@@ -338,6 +350,7 @@ export default function ModerationPage() {
                 const isLostPet = item.type === "LOST_PET_REPORT";
                 const isCommunityPost = item.type === "COMMUNITY_POST";
                 const isCommunityComment = item.type === "COMMUNITY_COMMENT";
+                const isPlaceComment = item.type === "PLACE_COMMENT";
                 const lostPetCoords = isLostPet && item.lostPet
                   ? formatApproxCoordinates(item.lostPet.approxLat, item.lostPet.approxLon)
                   : null;
@@ -352,7 +365,9 @@ export default function ModerationPage() {
                         ? `Предложение места: ${item.place?.name ?? ""}`
                         : isReview
                           ? `Отзыв о месте: ${item.review?.placeName ?? ""}`
-                          : isLostPet
+                          : isPlaceComment
+                            ? `Комментарий к месту: ${item.placeComment?.placeName ?? ""}`
+                            : isLostPet
                             ? `Объявление о потеряшке: ${item.lostPet?.petName ?? "без клички"}`
                             : isCommunityComment
                               ? "Комментарий к публикации в сообществе"
@@ -365,11 +380,13 @@ export default function ModerationPage() {
                           ? "Предложение места"
                           : isReview
                             ? "Отзыв"
-                            : isLostPet
-                              ? "Объявление о потеряшке"
-                              : isCommunityComment
-                                ? "Комментарий сообщества"
-                                : "Публикация сообщества"}
+                            : isPlaceComment
+                              ? "Комментарий к месту"
+                              : isLostPet
+                                ? "Объявление о потеряшке"
+                                : isCommunityComment
+                                  ? "Комментарий сообщества"
+                                  : "Публикация сообщества"}
                       </span>
                       <span className="moderation-card__date">
                         {formatPlaceDate(item.createdAt)}
@@ -435,6 +452,21 @@ export default function ModerationPage() {
                         <p className="form-hint">
                           После публикации отзыв и оценка попадут в открытый список и средний
                           рейтинг места. До решения отзыв видит только его автор.
+                        </p>
+                      </>
+                    ) : null}
+
+                    {isPlaceComment && item.placeComment ? (
+                      <>
+                        <h3 className="moderation-card__title">{item.placeComment.placeName}</h3>
+                        <p className="moderation-card__meta">
+                          Комментарий к карточке места; автор не раскрывается.
+                        </p>
+                        <p className="moderation-card__text">{item.placeComment.body}</p>
+                        <p className="form-hint">
+                          Одобрение опубликует комментарий на карточке места. До решения
+                          комментарий виден только автору. Комментарии не влияют на рейтинг
+                          места.
                         </p>
                       </>
                     ) : null}
@@ -534,7 +566,7 @@ export default function ModerationPage() {
                               ? "Опубликовать объявление"
                               : isCommunityPost
                                 ? "Опубликовать пост"
-                                : isCommunityComment
+                                : isCommunityComment || isPlaceComment
                                   ? "Опубликовать комментарий"
                                   : "Опубликовать"}
                       </button>

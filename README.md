@@ -44,7 +44,10 @@ Key decisions:
   blocking and post-author notifications), and reactions «Поддержать»/«Лапа»
   on published posts and comments are implemented (P2-5: set/switch/remove per
   user, block-aware aggregated counts, rate limit, no pre-moderation or
-  notifications). User-level blocking across community
+  notifications), and comments on published non-demo place cards are
+  implemented (P2-6: newest-first list, pre-moderation with trusted bypass,
+  rejections/appeals, reports, blocking, own statuses/deletion; comments do not
+  affect place ratings). User-level blocking across community
   posts, lost pets, place reviews and public dog cards (P2-1/P2-2), reports
   (P0-2) and notifications (P1-3) are implemented; next P2 community features
   are photos and author profiles; separate groups/DMs are not needed now.
@@ -56,7 +59,9 @@ Key decisions:
   phone. Since P2-4 comments on community posts follow the same rule: regular
   users' comments are pre-moderated, trusted authors' comments publish
   immediately. Reactions on posts and comments (P2-5) are lightweight and are
-  not pre-moderated; they are available only on published content.
+  not pre-moderated; they are available only on published content. Place
+  comments (P2-6) follow the same pre-moderation/trusted-bypass rule as
+  community comments and apply only to published non-demo places.
 - **Registration:** email + password with email confirmation (phone/social
   login later, optional phone verification for trusted status in P2-3); Russian
   at launch.
@@ -84,7 +89,8 @@ community comments/reactions/photos/author profiles (user-level blocking across
 the community feed, lost pets, place reviews and public dog cards is implemented
 as P2-1/P2-2, trusted publishers with instant publication as P2-3, comments on
 community posts with moderation/trusted bypass as P2-4, and reactions on posts
-and comments as P2-5); place photos/comments; more cities.
+and comments as P2-5, and comments on published non-demo place cards as P2-6);
+place photos; more cities.
 
 The repository currently implements the technical baseline through slice 8,
 **all five P0 slices** (P0-1 email confirmation, P0-2 moderation/admin panel,
@@ -109,10 +115,12 @@ via admin grant or email+phone verification, instant publication of posts, lost
 pets, reviews and places without moderation) and **P2-4 community comments**
 (comments on published posts with pre-moderation, trusted-author instant
 publication, rejections/appeals, reports, blocking and post-author
-notifications) and **P2-5 community reactions** (`SUPPORT`/`PAW` reactions on
+notifications), **P2-5 community reactions** (`SUPPORT`/`PAW` reactions on
 published posts and comments with atomic set/switch/remove, block-aware counts,
-rate limiting and export/erasure cleanup). All five P0 slices, all five P1
-slices and the first five P2 slices are implemented. Production email
+rate limiting and export/erasure cleanup) and **P2-6 place comments** (newest-
+first comments on published non-demo places with pre-moderation/trusted bypass,
+rejections/appeals, reports/blocking, own lists/deletion and export/erasure).
+All five P0 slices, all five P1 slices and the first six P2 slices are implemented. Production email
 provider/sender domain/DNS
 configuration and a real SMS provider for phone verification (P2-3 currently
 uses test email-outbox delivery), production VAPID key/contact setup and operational
@@ -282,7 +290,11 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | POST | `/api/v1/places/{id}/reviews` | yes | Submit a review for a published non-demo place; `NEEDS_REVIEW` for regular users, immediately `PUBLISHED` for trusted publishers |
 | GET | `/api/v1/places/{id}/reviews?limit=&offset=` | no | Public read: published reviews with average rating (no author identity) |
 | GET | `/api/v1/places/{id}/reviews/me` | yes | Current owner's own review (any moderation status) or `404 review_not_found` |
-| GET | `/api/v1/moderation/queue?type=&limit=&offset=` | moderator/admin | Pending publications, oldest first, with `slaDueAt` and `overdue` |
+| GET | `/api/v1/places/{placeId}/comments?limit=&offset=` | no | Public read: published place comments newest first (default limit 20, max 50, offset 0..10000, invalid `400 invalid_filter`); hidden/missing place `404 place_not_found`; block-hidden authors excluded mutually for authenticated viewers |
+| GET | `/api/v1/places/{placeId}/comments/mine` | yes | Caller's own comments for the place (any moderation status) with rejection reason/comment |
+| POST | `/api/v1/places/{placeId}/comments` | yes | Comment on a publicly visible non-demo place (`{body}` 1..1000 chars); `NEEDS_REVIEW` for regular users, immediately `PUBLISHED` with `autoPublished=true` for trusted publishers; demo `400 comment_not_allowed`, hidden/missing `404 place_not_found`, rate-limited by `place-comment-user` |
+| DELETE | `/api/v1/places/comments/{commentId}` | yes | Author deletes own place comment (`204`); foreign/missing `404 comment_not_found` |
+| GET | `/api/v1/moderation/queue?type=&limit=&offset=` | moderator/admin | Pending publications (incl. `PLACE_COMMENT` with `placeComment {commentId, placeId, placeName, body}`), oldest first, with `slaDueAt` and `overdue` |
 | POST | `/api/v1/moderation/place-suggestions/{id}/approve` | moderator/admin | Publish the suggested card as `MODERATOR_VERIFIED` with the current date |
 | POST | `/api/v1/moderation/place-suggestions/{id}/reject` | moderator/admin | Reject with body `{reason, comment?}`; reason is required and stored for the author |
 | POST | `/api/v1/moderation/reviews/{id}/approve` | moderator/admin | Publish a pending review |
@@ -309,16 +321,18 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | DELETE | `/api/v1/community/posts/{postId}/reaction` | yes | Remove own reaction from a published post (idempotent); `200` updated summary with `myReaction:null`; pending/missing `404 post_not_found` |
 | PUT | `/api/v1/community/comments/{commentId}/reaction` | yes | Set or switch own reaction on a published comment of a published post; same summary/errors as post reactions with `404 comment_not_found` and `targetType:"COMMUNITY_COMMENT"` |
 | DELETE | `/api/v1/community/comments/{commentId}/reaction` | yes | Remove own reaction from a published comment (idempotent); `200` updated summary; pending/hidden/missing `404 comment_not_found` |
-| POST | `/api/v1/blocks` | yes | Block the author of currently public content (`{targetType, targetId}` with `COMMUNITY_POST`, `COMMUNITY_COMMENT`, `LOST_PET_REPORT`, `PLACE_REVIEW` or `PUBLIC_DOG_CARD`); `201 {id,targetType,createdAt}` with no author/post identity; own `400 block_own_content`, pending/private/hidden/unknown `404 block_target_not_found`, duplicate `409 block_already_exists`; rate-limited by `block-user`; blocks apply mutually across all five surfaces (P2-1/P2-2/P2-4) |
+| POST | `/api/v1/blocks` | yes | Block the author of currently public content (`{targetType, targetId}` with `COMMUNITY_POST`, `COMMUNITY_COMMENT`, `LOST_PET_REPORT`, `PLACE_REVIEW`, `PLACE_COMMENT` or `PUBLIC_DOG_CARD`); `201 {id,targetType,createdAt}` with no author/post identity; own `400 block_own_content`, pending/private/hidden/unknown `404 block_target_not_found`, duplicate `409 block_already_exists`; rate-limited by `block-user`; blocks apply mutually across all six surfaces (P2-1/P2-2/P2-4/P2-6) |
 | GET | `/api/v1/blocks` | yes | Caller's own block records newest first (`[{id,targetType,createdAt}]`), no blocked user/post ids or emails |
 | DELETE | `/api/v1/blocks/{id}` | yes | Remove caller's own block (`204`); foreign/missing `404 block_not_found` |
+| POST | `/api/v1/moderation/place-comments/{id}/approve` | moderator/admin | Publish a pending place comment and notify its author |
+| POST | `/api/v1/moderation/place-comments/{id}/reject` | moderator/admin | Reject a pending place comment with `{reason, comment?}`, notify the author |
 | POST | `/api/v1/moderation/community-posts/{id}/approve` | moderator/admin | Publish a pending community post |
 | POST | `/api/v1/moderation/community-posts/{id}/reject` | moderator/admin | Reject a pending post with `{reason, comment?}` |
 | POST | `/api/v1/moderation/community-comments/{id}/approve` | moderator/admin | Publish a pending community comment and notify the commenter and post author |
 | POST | `/api/v1/moderation/community-comments/{id}/reject` | moderator/admin | Reject a pending comment with `{reason, comment?}`, notify the author |
-| POST | `/api/v1/appeals` | yes | Author appeals a rejected publication (`{targetType, targetId, text}` with `COMMUNITY_COMMENT` supported; once per publication within 14 days) |
+| POST | `/api/v1/appeals` | yes | Author appeals a rejected publication (`{targetType, targetId, text}` with `COMMUNITY_COMMENT`/`PLACE_COMMENT` supported; once per publication within 14 days) |
 | GET | `/api/v1/appeals/mine` | yes | Current author's appeals with status and decision note |
-| POST | `/api/v1/reports` | yes | Report a published review, lost-pet report, community post, community comment or public dog card (`{targetType, targetId, reason, comment?}`; hidden/private targets return `404 report_target_not_found`) |
+| POST | `/api/v1/reports` | yes | Report a published review, place comment, lost-pet report, community post/comment or public dog card (`{targetType, targetId, reason, comment?}`; hidden/private targets return `404 report_target_not_found`) |
 | GET | `/api/v1/admin/overview` | admin | Counters: pending/overdue publications, open reports, submitted appeals, blocked users (deleted tombstones excluded), quarantined files |
 | GET | `/api/v1/admin/publications?type=&state=&limit=&offset=` | admin | All publications with author email, status, rejection reason and SLA fields |
 | GET | `/api/v1/admin/reports?status=&limit=&offset=` | admin | Reports queue with previews/emails (default `OPEN`; `status=ALL`) |
@@ -661,6 +675,7 @@ until the product auth decision is made.
   | `block-user` | 30/h | blocking an author via a community post, comment, lost-pet report, place review or public dog card (`POST /api/v1/blocks`) per authenticated user (P2-1/P2-2/P2-4) |
   | `community-comment-user` | 30/h | creating a comment on a community post per authenticated user (P2-4) |
   | `community-reaction-user` | 120/h | setting/switching/removing a reaction on a community post or comment per authenticated user (P2-5) |
+  | `place-comment-user` | 20/h | creating a comment on a place card per authenticated user (P2-6) |
   | `phone-code-user` / `phone-code-phone` | 5/h / 5/h | requesting a phone verification code per authenticated user / per normalized phone number (P2-3) |
   | `upload-user` | 30/h | dog photo and health attachment uploads per authenticated user (before file validation/scan) |
   | `household-invite-user` | 10/h | family invitations sent by the household owner per user (P1-2) |
@@ -1614,8 +1629,10 @@ until the product auth decision is made.
 - **Limits / not in this slice:** blocks do not hide admin/moderation views,
   do not create a block journal or reason, and do not affect guest-visible
   content (no viewer identity); no author display names so labels are neutral;
-  comments/reactions/photos/author profiles and place photos/comments remain P2.
-  User-level blocking is per-author globally across the four supported content
+  at the time of P2-1/P2-2, comments/reactions/photos/author profiles and place
+  photos/comments remained P2 (community comments, reactions and place comments
+  were added later in P2-4, P2-5 and P2-6).
+  User-level blocking is per-author globally across the supported content
   types, not per-content-type scoped.
 
 ### Trusted publishers and phone verification (P2-3)
@@ -1883,6 +1900,85 @@ until the product auth decision is made.
   комментарии» are not rendered as controls; reaction set/emoji design and
   abuse/brigading detection remain open product/ops questions.
 
+### Place comments (P2-6)
+
+- **Scope:** top-level comments on **published non-demo place cards** only (no
+  replies/threading, editing, photos, reactions or effect on the place rating/
+  reviews). Public comments are readable without login (newest first; block-
+  hidden authors excluded mutually for authenticated viewers). Creating a
+  comment requires login; demo places return `400 comment_not_allowed` and
+  hidden/missing places `404 place_not_found`.
+- **Schema:** `V25__place_comments.sql` adds `place_comments` (place FK with
+  `ON DELETE CASCADE`, author FK, body 1..1000 trimmed chars,
+  `moderation_status` `NEEDS_REVIEW`/`PUBLISHED`/`REJECTED` with
+  moderation/auto-publish checks, `published_at`, `moderated_by/at`, rejection
+  reason/comment, `auto_published`, place/queue/author indexes) and extends
+  moderation action/target checks plus `moderation_appeals`, `content_reports`
+  and `user_blocks` target checks with `PLACE_COMMENT`
+  (`PLACE_COMMENT_PUBLISHED`/`REJECTED`/`APPEAL_UPHELD`/`_OVERTURNED`).
+- **API:** `GET /api/v1/places/{placeId}/comments?limit=&offset=` (public,
+  newest first, default limit 20, max 50, offset 0..10000, invalid `400
+  invalid_filter`; hidden/missing place `404 place_not_found`),
+  `GET /api/v1/places/{placeId}/comments/mine` (authenticated; own comments in
+  any status), `POST /api/v1/places/{placeId}/comments {body}` (authenticated,
+  `place-comment-user` 20/h; regular users `NEEDS_REVIEW`, trusted publishers
+  immediately `PUBLISHED` with `autoPublished=true`, no moderator, no queue
+  entry; validation `400 validation_error`), and
+  `DELETE /api/v1/places/comments/{commentId}` (author-only `204`, foreign/
+  missing `404 comment_not_found`). Responses never include author id/email/
+  display name.
+- **Moderation/appeals/admin:** pending comments join the shared queue as
+  `PLACE_COMMENT` with `placeComment {commentId, placeId, placeName, body}`;
+  `POST /api/v1/moderation/place-comments/{id}/approve|reject` publish or reject
+  with the shared rejection vocabulary, audit actions and moderation-topic
+  notifications to the comment author; repeat decision `409 moderation_conflict`.
+  Rejected comments use the 14-day single appeal flow (`targetType=PLACE_COMMENT`,
+  admin uphold/overturn publishes the comment). Admin overview, publications
+  filter (`type=PLACE_COMMENT`), reports and appeals include place comments with
+  «Комментарий к месту» titles/previews.
+- **Reports/blocks:** `POST /api/v1/reports` and `POST /api/v1/blocks` accept
+  `PLACE_COMMENT` for published comments on publicly visible places (own content
+  rejected, pending/hidden/missing `404`); blocks stay mutual and hide comment
+  authors in place comment lists as well as the other surfaces. Admin reports
+  show title «Комментарий к месту», body preview and author email.
+- **Export/erasure:** JSON export adds `placeComments` (place name, body,
+  moderation status/timestamps/rejection fields/`autoPublished`); blocks list
+  includes `PLACE_COMMENT`. Erasure deletes own place comments; a place removed
+  on author erasure (no reviews) cascades its comments.
+- **Frontend:** non-demo `/places/{id}` renders `PlaceComments` with a lazy
+  newest-first list (loading/empty/error/retry, pagination «Показать ещё
+  комментарии», neutral author labels, report/block actions), a moderation-aware
+  form (trusted hint/instant notice or moderation notice, validation, disabled/
+  pending states, inline errors, guest login hint), and «Мои комментарии к
+  месту» (statuses, pending/published hints, rejection reason + appeal form,
+  delete). `/moderation` adds «Комментарии к местам» with comment-to-place
+  cards/approve/reject; `/admin` publications filter and report/appeal/audit
+  labels cover place comments; `/blocks` shows «Автор комментария к месту».
+- **Tests/live (P2-6):** `PlaceCommentsIntegrationTest` (2 Testcontainers tests:
+  trusted/untrusted moderation, queue, approve/reject/appeal overturn/audit,
+  notifications, newest-first pagination, admin publications, delete, export/
+  erasure; blocks, reports, mutual hiding and place cascade on erasure) and
+  `RateLimitIntegrationTest.placeCommentsAreRateLimitedPerUser`. Full backend
+  `./mvnw -B verify` passed **107 tests**. Playwright
+  `tests/place-comments.spec.ts` (4 scenarios ×2: regular moderation/error/
+  delete, trusted instant publication + blocking a commenter, guest read-only
+  view, moderator approve/reject from queue) and full suite **138 tests**
+  (mobile + desktop); lint/typecheck/build 0. Live check against real backend +
+  PostgreSQL V25 + Mailpit/MinIO passed **169 assertions**: V25 schema/
+  constraints/indexes, pending/missing-place guards, validation/auth guards,
+  regular pending vs trusted immediate publication, queue view + exclusion,
+  approve/reject/appeal overturn with notifications/audit, newest-first order,
+  admin publications/reports, blocks mutual hiding, own delete, export, erasure
+  and place-cascade cleanup, hashed-only `place-comment-user` buckets, clean
+  logs with no emails/tokens/markers/peppers, synthetic rows cleaned; backend
+  stopped, port 8080 free.
+- **Limits / not in this slice:** place comments do not affect ratings/reviews;
+  no replies/threading, editing, photos or reactions on place comments; no
+  notifications to a place author/suggestor or subscribers (only moderation
+  notifications to the comment author); no comment counts on map/search cards or
+  direct comment permalinks; demo places stay non-commentable; rate-limit
+  tuning and media moderation for future place photos remain open.
+
 ## Checks
 
 ```bash
@@ -2017,13 +2113,14 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   blocking across community posts, lost pets, place reviews and public dog
   cards, P2-3 trusted publishers with phone verification and instant
   publication, P2-4 community comments with moderation/trusted bypass,
-  reports, blocking and notifications, and P2-5 reactions on published posts and
-  comments with block-aware counts are implemented. Still not implemented:
+  reports, blocking and notifications, P2-5 reactions on published posts and
+  comments with block-aware counts, and P2-6 place comments with
+  moderation/trusted bypass, reports/blocking and own lists are implemented.
+  Still not implemented:
   radius-based lost-pet alerts (current nearby notifications are city-local;
   open question #17); **P2** community photos/author
-  profiles, reactions on other content types, place photos/comments (place
-  comments remain separate from
-  community comments). A real SMS provider for phone verification
+  profiles, reactions on other content types, place photos, place comment
+  replies/editing/photos and reactions on place comments. A real SMS provider for phone verification
   is not connected yet (test mode uses email outbox). Also not
   implemented: automatic SLA escalation notifications to moderators, content
   takedown after a report (publications decisions cover pending items),

@@ -32,12 +32,16 @@ posts with pre-moderation, trusted-author instant publication,
 rejections/appeals, reports, blocking and post-author notifications) and
 **P2-5 community reactions** (set/switch/remove `SUPPORT`/`PAW` reactions on
 published posts and comments with block-aware aggregated counts, rate limit
-and export/erasure cleanup; no pre-moderation or notifications) are
+and export/erasure cleanup; no pre-moderation or notifications) and **P2-6
+place comments** (newest-first comments on published non-demo places with
+pre-moderation/trusted bypass, rejections/appeals, reports/blocking,
+export/erasure and no effect on ratings) are
 implemented (2026-12-24/25). All five P0 slices and all five
-planned P1 slices are complete; P2-1, P2-2, P2-3, P2-4 and P2-5 are implemented. The product
+planned P1 slices are complete; P2-1, P2-2, P2-3, P2-4, P2-5 and P2-6 are implemented. The product
 owner changed decision #4 for trusted authors: regular users stay pre-moderated,
 while the trusted flag bypasses moderation for those content types, and since
-P2-4 the same rule applies to comments on community posts; reactions (P2-5)
+P2-4 the same rule applies to comments on community posts and since P2-6 to
+comments on place cards; reactions (P2-5)
 are lightweight and not pre-moderated. Production
 SMTP provider/sender domain/DNS, a real SMS provider for phone verification
 (currently test email-outbox delivery), production VAPID key/contact operations,
@@ -122,12 +126,15 @@ operational/product items.
   post-author notification). Reactions on published posts and comments —
   **done (P2-5)** with documented defaults below (`SUPPORT`/`PAW`, atomic
   set/switch, idempotent remove, block-aware counts, rate limit, export/erasure;
-  no moderation or notifications). Separate groups and private messages are not
-  needed now.
-- Place photos and comments (moderated) — not implemented (place comments are
-  separate from P2-4 community-post comments); community photos/author profiles,
-  comment threading/editing/reactions on other content types and comment photos
-  remain open P2 growth.
+  no moderation or notifications). Place comments on published non-demo place
+  cards — **done (P2-6)** with documented defaults below (newest-first public
+  lists, pre-moderation with trusted bypass, queue/appeals, reports/blocks,
+  own lists/deletion, export/erasure; comments never affect ratings). Separate
+  groups and private messages are not needed now.
+- Place photos (moderated) — not implemented; place comment replies/editing/
+  photos and reactions on place comments remain open growth. Community
+  photos/author profiles, comment threading/editing and reactions on other
+  content types remain open P2 growth.
 - Expanded community and additional cities (launch in Novosibirsk first; the
   other test cities stay test; open all of Russia later).
 
@@ -138,7 +145,7 @@ operational/product items.
 | 1 | Launch starts with **Новосибирск**. Москва, Санкт-Петербург and Красноярск stay test cities. Later open all of Russia. | Directory has all 1116 cities of Russia; the four featured test cities are Москва, Санкт-Петербург, Новосибирск, Красноярск. No launch-city flag, launch-only feed filtering or curated real-place base yet. |
 | 2 | Use **OpenStreetMap + a compatible geocoder**. Before launch check coverage, cost, licences and attribution. | **P1-1 implemented with technical defaults:** Leaflet 1.9.4 (BSD-2-Clause) renders OSM raster tiles from configurable `NEXT_PUBLIC_MAP_TILE_URL` (default public `tile.openstreetmap.org`, visible attribution + fixthemap link, no bulk/offline/prefetch, empty URL disables tiles for tests/offline); `GET /api/v1/geo/search` proxies a configurable Nominatim-compatible provider (`DOG_GEOCODING_BASE_URL`, identifying User-Agent, 1 req/s-style throttle, 24h bounded in-memory cache, `ru` locale/`ru` country codes, explicit submit only, no autocomplete, no query logging) and feeds an address-search card + markers on `/map`; place search remains local PostGIS. Public OSM services are best-effort without SLA; pre-launch Novosibirsk coverage/POI completeness check and production self-hosted/commercial provider choice remain open. Optional route template untouched. |
 | 3 | Keep the **city feed** of publications; do not add walks/meetups for now. | Slice 8 city-local text feed is implemented (pre-moderation, own statuses, delete). Walks/meetups are intentionally not in scope. |
-| 4 | Moderate **all new publications**; review within **up to 24 hours**; rejection **with a reason**; **appeal** possible. | **P0-2 implemented:** unified queue/decisions for places, reviews, lost pets and community posts with 24 h SLA fields (`slaDueAt`/`overdue`, admin overview counts; automatic escalation still not implemented), mandatory rejection reason from a controlled vocabulary + optional comment visible to the author, single appeal within 14 days decided by `ADMIN` (uphold/overturn; overturn publishes the material). **Changed by product owner in P2-3 (2026-12-24):** users with the trusted-publisher flag (`Доверенный автор`) bypass pre-moderation for community posts, lost-pet reports, place reviews and place suggestions and are published immediately with `auto_published=true`; regular users remain pre-moderated. Trust is granted by ADMIN manually or automatically after confirming email + phone (phone verification currently in test email-delivery mode); ADMIN can revoke it even with verified phone/email. **P2-4 (2026-12-25):** comments on community posts follow the same rule: regular users' comments are `NEEDS_REVIEW` until a moderator approves/rejects them (with rejection reason and appeal), trusted authors' comments publish immediately with `auto_published=true`. Rejection reason vocabulary, window and admin decider are technical defaults pending product review; author moderation-decision/appeal notifications are implemented in P1-3, while automatic SLA escalation notifications remain open. |
+| 4 | Moderate **all new publications**; review within **up to 24 hours**; rejection **with a reason**; **appeal** possible. | **P0-2 implemented:** unified queue/decisions for places, reviews, lost pets and community posts with 24 h SLA fields (`slaDueAt`/`overdue`, admin overview counts; automatic escalation still not implemented), mandatory rejection reason from a controlled vocabulary + optional comment visible to the author, single appeal within 14 days decided by `ADMIN` (uphold/overturn; overturn publishes the material). **Changed by product owner in P2-3 (2026-12-24):** users with the trusted-publisher flag (`Доверенный автор`) bypass pre-moderation for community posts, lost-pet reports, place reviews and place suggestions and are published immediately with `auto_published=true`; regular users remain pre-moderated. Trust is granted by ADMIN manually or automatically after confirming email + phone (phone verification currently in test email-delivery mode); ADMIN can revoke it even with verified phone/email. **P2-4 (2026-12-25):** comments on community posts follow the same rule: regular users' comments are `NEEDS_REVIEW` until a moderator approves/rejects them (with rejection reason and appeal), trusted authors' comments publish immediately with `auto_published=true`. **P2-6:** comments on published non-demo place cards follow the same pre-moderation/trusted-bypass rule (moderation-topic author notifications, 14-day appeal; comments never change the place rating). Rejection reason vocabulary, window and admin decider are technical defaults pending product review; author moderation-decision/appeal notifications are implemented in P1-3, while automatic SLA escalation notifications remain open. |
 | 5 | Registration: **email + password, email confirmation**. Phone and social login later. | **Implemented in P0-1:** email + password (BCrypt) with opaque 12-hour bearer sessions; registration creates an unverified account, queues a verification email in `email_outbox` (SMTP; Mailpit locally), and returns no session. Links are single-use, stored hashed and expire after 24 h; login before confirmation returns `403 email_not_verified`; the verification endpoint returns a normal session; resend is generic `202` with a 60 s cooldown. **P2-3** adds optional phone verification (6-digit HMAC-hashed code, max 5 attempts, verified E.164 phone unique across accounts) in **test mode** delivered to the account email via Mailpit; email+phone verification auto-grants trusted status. Production SMTP provider/sender domain/DNS and a real SMS provider remain open; phone/social login later. |
 | 6 | Russian language at launch. | API supports `ru` only; other locales are rejected. |
 | 7 | **No fabricated places in production**; only real objects. | Demo fixtures are gated by `DOG_PLACES_DEMO_FIXTURES`. The backend application default is now `false` (production-safe); local development opts in with `DOG_PLACES_DEMO_FIXTURES=true`; integration tests that need fixtures set the property explicitly. A verified real-place dataset (Novosibirsk) is still content/ops work. |
@@ -340,7 +347,8 @@ replaces them. They do not override the product decisions above.
   always creates `USER`; moderation endpoints require `MODERATOR` or `ADMIN`.
   Role management is operational only until the P0 admin panel is built.
 - Generic reports (`POST /api/v1/reports`) were added later in P0-2; public reading
-  and rate limits were added later in P0-5; place photos/comments remain P2.
+  and rate limits were added later in P0-5; place photos remain P2 (place
+  comments were added later in P2-6).
 
 ### Slice 7 defaults
 
@@ -1260,8 +1268,9 @@ replaces them. They do not override the product decisions above.
   markers/PEPPER, synthetic rows cleaned; backend stopped, port 8080 free).
 - **Open:** admin/moderation visibility and block journal/reasons; guest-visible
   blocking (no viewer identity); per-content-type scoping vs global per-author
-  block; author display names for block lists; comments/reactions/photos and
-  place photos/comments remain P2.
+  block; author display names for block lists; at the time of P2-1/P2-2,
+  comments/reactions/photos and place photos/comments remained P2 (community
+  comments, reactions and place comments were added later in P2-4/P2-5/P2-6).
 
 ### P2-3 trusted publishers defaults
 
@@ -1435,6 +1444,62 @@ replaces them. They do not override the product decisions above.
   cards); reaction notifications/digests; ranking/popularity sorting;
   spam/brigading detection and rate-limit tuning for viral posts; realtime
   counts; reaction controls in own lists/admin visibility.
+
+### P2-6 place comment defaults
+
+- **Schema:** `V25__place_comments.sql` creates `place_comments` with `place_id`
+  FK `places` (`ON DELETE CASCADE`), `author_id` FK `app_users`, body 1..1000
+  trimmed chars, `moderation_status` `NEEDS_REVIEW`/`PUBLISHED`/`REJECTED`,
+  `published_at`, `moderated_by/at`, rejection reason/comment,
+  `auto_published`, state checks and place/queue/author indexes; extends
+  `PLACE_COMMENT` target/action checks for moderation actions, appeals, content
+  reports and user blocks (`PLACE_COMMENT_PUBLISHED`/`REJECTED`/`APPEAL_UPHELD`/
+  `_OVERTURNED`).
+- **API/moderation:** `GET /api/v1/places/{placeId}/comments?limit=&offset=`
+  (public, default limit 20, max 50, offset 0..10000, `400 invalid_filter`;
+  published comments newest first; missing/hidden place `404 place_not_found`;
+  block-hidden authors excluded mutually for authenticated viewers);
+  `GET /api/v1/places/{placeId}/comments/mine` (authenticated, own comments in
+  any status); `POST /api/v1/places/{placeId}/comments {body}` (authenticated,
+  `place-comment-user` 20/h, publicly visible non-demo place required: hidden/
+  missing `404 place_not_found`, demo `400 comment_not_allowed`, validation
+  `400 validation_error`; regular `NEEDS_REVIEW`, trusted `PUBLISHED` with
+  `auto_published=true`, `moderated_by/at=NULL` and no queue entry);
+  `DELETE /api/v1/places/comments/{commentId}` (author-only, `204`, foreign/
+  missing `404 comment_not_found`). Authors are never exposed. Queue
+  `type=PLACE_COMMENT` with `placeComment {commentId, placeId, placeName, body}`;
+  `POST /api/v1/moderation/place-comments/{id}/approve|reject` with shared
+  rejection vocabulary, audit actions and moderation-topic author
+  notifications; rejected comments use the 14-day single appeal flow
+  (`targetType=PLACE_COMMENT`, admin uphold/overturn); admin overview/
+  publications/reports/appeals include comments; comments never change the
+  place rating/reviews.
+- **Blocks/reports/export/erasure:** `PLACE_COMMENT` report/block targets are
+  valid only for published comments on publicly visible places (demo rule at
+  block/report time follows place visibility); blocks hide comment authors in
+  place comment lists; export adds `placeComments` (place name, body, status,
+  timestamps, rejection fields, `autoPublished`); erasure deletes own place
+  comments and places removed without reviews cascade their comments.
+- **Frontend/tests/live:** `PlaceComments` on non-demo `/places/{id}` with
+  lazy list (loading/empty/error/retry, «Показать ещё комментарии», report/
+  block actions), moderation-aware form (trusted hint/notice or pending
+  notice, disabled/error states, guest login hint) and «Мои комментарии к
+  месту» (statuses/appeals/delete); `/moderation` «Комментарии к местам»
+  filter/cards; `/admin` filter and labels; `/blocks` label. Playwright
+  `tests/place-comments.spec.ts` (4 scenarios ×2) → full suite **138 tests**
+  (updated `places.spec.ts`/`moderation.spec.ts` locators to scope the existing
+  reviews section); `PlaceCommentsIntegrationTest` (2 tests) +
+  `RateLimitIntegrationTest.placeCommentsAreRateLimitedPerUser` → backend
+  **107 tests**; live check on real backend + PostgreSQL V25 + Mailpit/MinIO
+  passed **169 assertions** (V25 schema/guards/trusted+regular flows/queue/
+  decisions/appeal/audit/notifications/blocks/reports/delete/export/erasure/
+  place cascade/hashed-only buckets/clean logs/cleanup; backend stopped, port
+  8080 free).
+- **Open:** place comment replies/editing/photos; reactions on place comments;
+  notifications to place author/suggestor or subscribers (none now);
+  comment counts on place cards/search; direct comment permalinks; rate-limit
+  tuning; revisiting the demo-place no-comments rule if demo content changes;
+  human media moderation for place photos (still not implemented).
 
 Per `Doghood_OpenCode_Master_Prompt_2026.md`: if requirements conflict, stop and
 ask; unresolved product details are recorded here as `OPEN QUESTION`.

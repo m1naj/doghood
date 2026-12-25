@@ -81,7 +81,8 @@ public class SecurityConfig {
                                 "/api/v1/community/posts/mine",
                                 "/api/v1/community/comments/mine",
                                 "/api/v1/lost-pet-reports/mine",
-                                "/api/v1/places/suggestions"
+                                "/api/v1/places/suggestions",
+                                "/api/v1/places/*/comments/mine"
                         ).authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/cities",
@@ -90,6 +91,7 @@ public class SecurityConfig {
                                 "/api/v1/places/nearby",
                                 "/api/v1/places/*",
                                 "/api/v1/places/*/reviews",
+                                "/api/v1/places/*/comments",
                                 "/api/v1/public/dogs",
                                 "/api/v1/public/dogs/*",
                                 "/api/v1/lost-pet-reports",

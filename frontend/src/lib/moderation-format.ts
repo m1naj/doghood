@@ -83,6 +83,7 @@ export const APPEAL_STATUS_BADGE: Record<AppealStatus, string> = {
 export const MODERATION_TYPE_LABELS: Record<ModerationItemType, string> = {
   PLACE_SUGGESTION: "Предложение места",
   PLACE_REVIEW: "Отзыв",
+  PLACE_COMMENT: "Комментарий к месту",
   LOST_PET_REPORT: "Объявление о потеряшке",
   COMMUNITY_POST: "Публикация сообщества",
   COMMUNITY_COMMENT: "Комментарий сообщества",
@@ -95,6 +96,7 @@ export function moderationTypeLabel(type: string): string {
 export const AUDIT_TARGET_LABELS: Record<string, string> = {
   PLACE_SUGGESTION: "предложение места",
   PLACE_REVIEW: "отзыв",
+  PLACE_COMMENT: "комментарий к месту",
   LOST_PET_REPORT: "объявление о потеряшке",
   COMMUNITY_POST: "публикация сообщества",
   COMMUNITY_COMMENT: "комментарий сообщества",
@@ -129,6 +131,7 @@ export const ADMIN_PUBLICATION_STATE_BADGE: Record<AdminPublicationState, string
 export const APPEAL_TARGET_LABELS: Record<AppealTargetType, string> = {
   PLACE_SUGGESTION: "Предложение места",
   PLACE_REVIEW: "Отзыв",
+  PLACE_COMMENT: "Комментарий к месту",
   LOST_PET_REPORT: "Объявление о потеряшке",
   COMMUNITY_POST: "Публикация сообщества",
   COMMUNITY_COMMENT: "Комментарий сообщества",
@@ -136,6 +139,7 @@ export const APPEAL_TARGET_LABELS: Record<AppealTargetType, string> = {
 
 export const REPORT_TARGET_LABELS: Record<string, string> = {
   PLACE_REVIEW: "Отзыв",
+  PLACE_COMMENT: "Комментарий к месту",
   LOST_PET_REPORT: "Объявление о потеряшке",
   COMMUNITY_POST: "Публикация сообщества",
   COMMUNITY_COMMENT: "Комментарий сообщества",
@@ -147,6 +151,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   PLACE_REJECTED: "Предложение места отклонено",
   REVIEW_PUBLISHED: "Отзыв опубликован",
   REVIEW_REJECTED: "Отзыв отклонён",
+  PLACE_COMMENT_PUBLISHED: "Комментарий к месту опубликован",
+  PLACE_COMMENT_REJECTED: "Комментарий к месту отклонён",
   LOST_PET_APPROVED: "Объявление о потеряшке опубликовано",
   LOST_PET_REJECTED: "Объявление о потеряшке отклонено",
   COMMUNITY_POST_PUBLISHED: "Публикация сообщества опубликована",
@@ -157,6 +163,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   PLACE_APPEAL_OVERTURNED: "Апелляция по предложению места: публикация опубликована",
   REVIEW_APPEAL_UPHELD: "Апелляция по отзыву: отклонение оставлено в силе",
   REVIEW_APPEAL_OVERTURNED: "Апелляция по отзыву: отзыв опубликован",
+  PLACE_COMMENT_APPEAL_UPHELD: "Апелляция по комментарию к месту: отклонение оставлено в силе",
+  PLACE_COMMENT_APPEAL_OVERTURNED: "Апелляция по комментарию к месту: комментарий опубликован",
   LOST_PET_APPEAL_UPHELD: "Апелляция по объявлению о потеряшке: отклонение оставлено в силе",
   LOST_PET_APPEAL_OVERTURNED: "Апелляция по объявлению о потеряшке: объявление опубликовано",
   COMMUNITY_POST_APPEAL_UPHELD: "Апелляция по публикации сообщества: отклонение оставлено в силе",

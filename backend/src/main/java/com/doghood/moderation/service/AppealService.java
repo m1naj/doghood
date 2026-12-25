@@ -19,6 +19,7 @@ import com.doghood.moderation.domain.ModerationAppeal;
 import com.doghood.moderation.domain.ModerationTargetType;
 import com.doghood.moderation.repo.ModerationAppealRepository;
 import com.doghood.notifications.service.NotificationService;
+import com.doghood.placecomments.service.PlaceCommentService;
 import com.doghood.places.service.PlaceSuggestionService;
 import com.doghood.platform.ratelimit.RateLimitRule;
 import com.doghood.platform.ratelimit.RateLimitService;
@@ -40,6 +41,7 @@ public class AppealService {
     private final ModerationAppealRepository appeals;
     private final PlaceSuggestionService placeSuggestions;
     private final ReviewService reviews;
+    private final PlaceCommentService placeComments;
     private final LostPetReportService lostPetReports;
     private final CommunityPostService communityPosts;
     private final CommunityCommentService communityComments;
@@ -52,6 +54,7 @@ public class AppealService {
             ModerationAppealRepository appeals,
             PlaceSuggestionService placeSuggestions,
             ReviewService reviews,
+            PlaceCommentService placeComments,
             LostPetReportService lostPetReports,
             CommunityPostService communityPosts,
             CommunityCommentService communityComments,
@@ -66,6 +69,7 @@ public class AppealService {
         this.appeals = appeals;
         this.placeSuggestions = placeSuggestions;
         this.reviews = reviews;
+        this.placeComments = placeComments;
         this.lostPetReports = lostPetReports;
         this.communityPosts = communityPosts;
         this.communityComments = communityComments;
@@ -174,6 +178,9 @@ public class AppealService {
             case PLACE_REVIEW -> reviews.findPlaceId(targetId)
                     .map(placeId -> "/places/" + placeId)
                     .orElse("/map");
+            case PLACE_COMMENT -> placeComments.findPlaceId(targetId)
+                    .map(placeId -> "/places/" + placeId)
+                    .orElse("/map");
             case LOST_PET_REPORT -> "/lost-pets";
             case COMMUNITY_POST, COMMUNITY_COMMENT -> "/community";
             case USER, CONTENT_REPORT, QUARANTINE_FILE -> "/notifications";
@@ -189,6 +196,7 @@ public class AppealService {
         switch (targetType) {
             case PLACE_SUGGESTION -> placeSuggestions.overturnRejection(targetId, adminId, at);
             case PLACE_REVIEW -> reviews.overturnRejection(targetId, adminId, at);
+            case PLACE_COMMENT -> placeComments.overturnRejection(targetId, adminId, at);
             case LOST_PET_REPORT -> lostPetReports.overturnRejection(targetId, adminId, at);
             case COMMUNITY_POST -> communityPosts.overturnRejection(targetId, adminId, at);
             case COMMUNITY_COMMENT -> communityComments.overturnRejection(targetId, adminId, at);
@@ -200,6 +208,7 @@ public class AppealService {
         return switch (targetType) {
             case PLACE_SUGGESTION -> placeSuggestions.getAppealTarget(targetId);
             case PLACE_REVIEW -> reviews.getAppealTarget(targetId);
+            case PLACE_COMMENT -> placeComments.getAppealTarget(targetId);
             case LOST_PET_REPORT -> lostPetReports.getAppealTarget(targetId);
             case COMMUNITY_POST -> communityPosts.getAppealTarget(targetId);
             case COMMUNITY_COMMENT -> communityComments.getAppealTarget(targetId);
@@ -239,6 +248,9 @@ public class AppealService {
             case PLACE_REVIEW -> overturn
                     ? ModerationActionType.REVIEW_APPEAL_OVERTURNED
                     : ModerationActionType.REVIEW_APPEAL_UPHELD;
+            case PLACE_COMMENT -> overturn
+                    ? ModerationActionType.PLACE_COMMENT_APPEAL_OVERTURNED
+                    : ModerationActionType.PLACE_COMMENT_APPEAL_UPHELD;
             case LOST_PET_REPORT -> overturn
                     ? ModerationActionType.LOST_PET_APPEAL_OVERTURNED
                     : ModerationActionType.LOST_PET_APPEAL_UPHELD;

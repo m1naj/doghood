@@ -5,6 +5,7 @@ import com.doghood.community.service.CommunityCommentService;
 import com.doghood.community.service.CommunityPostService;
 import com.doghood.lostpets.service.LostPetReportService;
 import com.doghood.pets.service.DogService;
+import com.doghood.placecomments.service.PlaceCommentService;
 import com.doghood.moderation.domain.ModerationActionType;
 import com.doghood.moderation.domain.ModerationTargetType;
 import com.doghood.moderation.service.AuditLogService;
@@ -42,6 +43,7 @@ public class ReportService {
     private final LostPetReportService lostPetReports;
     private final CommunityPostService communityPosts;
     private final CommunityCommentService communityComments;
+    private final PlaceCommentService placeComments;
     private final DogService dogs;
     private final AuditLogService audit;
     private final RateLimitService rateLimits;
@@ -52,6 +54,7 @@ public class ReportService {
             LostPetReportService lostPetReports,
             CommunityPostService communityPosts,
             CommunityCommentService communityComments,
+            PlaceCommentService placeComments,
             DogService dogs,
             AuditLogService audit,
             RateLimitService rateLimits
@@ -61,6 +64,7 @@ public class ReportService {
         this.lostPetReports = lostPetReports;
         this.communityPosts = communityPosts;
         this.communityComments = communityComments;
+        this.placeComments = placeComments;
         this.dogs = dogs;
         this.audit = audit;
         this.rateLimits = rateLimits;
@@ -144,6 +148,7 @@ public class ReportService {
     private Optional<ReportTargetInfo> findTarget(ReportTargetType type, UUID targetId) {
         return switch (type) {
             case PLACE_REVIEW -> reviews.getReportTarget(targetId);
+            case PLACE_COMMENT -> placeComments.getReportTarget(targetId);
             case LOST_PET_REPORT -> lostPetReports.getReportTarget(targetId);
             case COMMUNITY_POST -> communityPosts.getReportTarget(targetId);
             case COMMUNITY_COMMENT -> communityComments.getReportTarget(targetId);

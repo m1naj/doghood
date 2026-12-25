@@ -393,9 +393,31 @@ export type PlaceReviewInput = {
   text: string;
 };
 
+export type PlaceComment = {
+  id: string;
+  placeId: string;
+  body: string;
+  moderationStatus: ReviewModerationStatus;
+  createdAt: string;
+  updatedAt: string;
+  publishedAt: string | null;
+  moderatedAt: string | null;
+  rejectionReason: string | null;
+  rejectionComment: string | null;
+  autoPublished: boolean;
+};
+
+export type PlaceCommentPage = {
+  items: PlaceComment[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type ModerationItemType =
   | "PLACE_SUGGESTION"
   | "PLACE_REVIEW"
+  | "PLACE_COMMENT"
   | "LOST_PET_REPORT"
   | "COMMUNITY_POST"
   | "COMMUNITY_COMMENT";
@@ -469,6 +491,7 @@ export type BlockTargetType =
   | "COMMUNITY_COMMENT"
   | "LOST_PET_REPORT"
   | "PLACE_REVIEW"
+  | "PLACE_COMMENT"
   | "PUBLIC_DOG_CARD";
 
 export type BlockedAuthor = {
@@ -588,6 +611,13 @@ export type ModerationReview = {
   createdAt: string;
 };
 
+export type ModerationPlaceComment = {
+  commentId: string;
+  placeId: string;
+  placeName: string;
+  body: string;
+};
+
 export type ModerationItem = {
   type: ModerationItemType;
   id: string;
@@ -597,6 +627,7 @@ export type ModerationItem = {
   lostPet: ModerationLostPet | null;
   communityPost: ModerationCommunityPost | null;
   communityComment: ModerationComment | null;
+  placeComment: ModerationPlaceComment | null;
   slaDueAt: string | null;
   overdue: boolean;
 };
@@ -617,6 +648,7 @@ export type ModerationRejectInput = {
 
 export type ReportTargetType =
   | "PLACE_REVIEW"
+  | "PLACE_COMMENT"
   | "LOST_PET_REPORT"
   | "COMMUNITY_POST"
   | "COMMUNITY_COMMENT"
@@ -900,6 +932,7 @@ const PUBLIC_MESSAGES: Record<string, string> = {
     "В объявлении с профилем собаки используется фото из её профиля.",
   post_not_found: "Публикация не найдена",
   comment_not_found: "Комментарий не найден или уже удалён.",
+  comment_not_allowed: "Демо-места нельзя комментировать.",
   invalid_phone: "Укажите корректный номер телефона, например +7 999 123-45-67.",
   phone_code_invalid: "Неверный или истёкший код подтверждения. Запросите новый код.",
   phone_already_used: "Этот номер уже подтверждён другим аккаунтом.",
@@ -1421,6 +1454,45 @@ export const api = {
     );
   },
 
+  getPlaceComments(
+    token: string | null | undefined,
+    placeId: string,
+    limit = 10,
+    offset = 0,
+  ) {
+    const query = new URLSearchParams();
+    query.set("limit", String(limit));
+    query.set("offset", String(offset));
+    return request<PlaceCommentPage>(
+      `/api/v1/places/${placeId}/comments?${query.toString()}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  getMyPlaceComments(token: string, placeId: string) {
+    return request<PlaceComment[]>(
+      `/api/v1/places/${placeId}/comments/mine`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  createPlaceComment(token: string, placeId: string, body: string) {
+    return request<PlaceComment>(
+      `/api/v1/places/${placeId}/comments`,
+      {
+        method: "POST",
+        body: JSON.stringify({ body }),
+      },
+      token,
+    );
+  },
+
+  deletePlaceComment(token: string, commentId: string) {
+    return request<void>(`/api/v1/places/comments/${commentId}`, { method: "DELETE" }, token);
+  },
+
   getModerationQueue(
     token: string,
     params?: { type?: ModerationItemType; limit?: number; offset?: number },
@@ -1460,6 +1532,21 @@ export const api = {
   ) {
     return request<ModerationDecision>(
       `/api/v1/moderation/reviews/${reviewId}/${decision}`,
+      rejectInput
+        ? { method: "POST", body: JSON.stringify(rejectInput) }
+        : { method: "POST" },
+      token,
+    );
+  },
+
+  decidePlaceComment(
+    token: string,
+    commentId: string,
+    decision: "approve" | "reject",
+    rejectInput?: ModerationRejectInput,
+  ) {
+    return request<ModerationDecision>(
+      `/api/v1/moderation/place-comments/${commentId}/${decision}`,
       rejectInput
         ? { method: "POST", body: JSON.stringify(rejectInput) }
         : { method: "POST" },

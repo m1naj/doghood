@@ -14,6 +14,7 @@ import com.doghood.community.service.CommunityCommentService;
 import com.doghood.community.service.CommunityPostService;
 import com.doghood.lostpets.service.LostPetReportService;
 import com.doghood.pets.service.DogService;
+import com.doghood.placecomments.service.PlaceCommentService;
 import com.doghood.platform.ratelimit.RateLimitRule;
 import com.doghood.platform.ratelimit.RateLimitService;
 import com.doghood.reviews.service.ReviewService;
@@ -34,6 +35,7 @@ public class UserBlockService {
     private final CommunityCommentService communityComments;
     private final LostPetReportService lostPetReports;
     private final ReviewService reviews;
+    private final PlaceCommentService placeComments;
     private final DogService dogs;
     private final RateLimitService rateLimits;
 
@@ -43,6 +45,7 @@ public class UserBlockService {
             CommunityCommentService communityComments,
             LostPetReportService lostPetReports,
             ReviewService reviews,
+            PlaceCommentService placeComments,
             DogService dogs,
             RateLimitService rateLimits
     ) {
@@ -51,6 +54,7 @@ public class UserBlockService {
         this.communityComments = communityComments;
         this.lostPetReports = lostPetReports;
         this.reviews = reviews;
+        this.placeComments = placeComments;
         this.dogs = dogs;
         this.rateLimits = rateLimits;
     }
@@ -106,6 +110,7 @@ public class UserBlockService {
             case COMMUNITY_POST -> communityPosts.getBlockTarget(targetId);
             case LOST_PET_REPORT -> lostPetReports.getBlockTarget(targetId);
             case PLACE_REVIEW -> reviews.getBlockTarget(targetId);
+            case PLACE_COMMENT -> placeComments.getBlockTarget(targetId);
             case PUBLIC_DOG_CARD -> dogs.getBlockTarget(targetId);
             case COMMUNITY_COMMENT -> communityComments.getBlockTarget(targetId);
         };

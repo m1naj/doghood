@@ -14,6 +14,7 @@ public record ModerationItemResponse(
         ModerationLostPetView lostPet,
         ModerationCommunityPostView communityPost,
         ModerationCommentView communityComment,
+        ModerationPlaceCommentView placeComment,
         Instant slaDueAt,
         boolean overdue
 ) {

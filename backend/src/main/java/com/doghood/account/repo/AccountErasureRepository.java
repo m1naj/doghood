@@ -37,6 +37,7 @@ public class AccountErasureRepository {
                 userId
         );
 
+        jdbc.update("DELETE FROM place_comments WHERE author_id = ?", userId);
         jdbc.update("DELETE FROM place_reviews WHERE user_id = ?", userId);
         jdbc.update("DELETE FROM place_suggestions WHERE suggested_by = ?", userId);
         for (UUID placeId : suggestedPlaceIds) {

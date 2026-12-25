@@ -79,6 +79,22 @@ public class AdminReadRepository {
                 JOIN places p ON p.id = r.place_id
                 JOIN app_users u ON u.id = r.user_id
                 UNION ALL
+                SELECT 'PLACE_COMMENT'::varchar, pc.id,
+                       CASE pc.moderation_status
+                           WHEN 'NEEDS_REVIEW' THEN 'PENDING'
+                           WHEN 'PUBLISHED' THEN 'PUBLISHED'
+                           ELSE 'REJECTED'
+                       END,
+                       pc.moderation_status,
+                       u.email,
+                       coalesce(p.name, 'Место') || ' · комментарий к месту',
+                       pc.body,
+                       pc.created_at, pc.moderated_at, pc.published_at,
+                       pc.rejection_reason, pc.rejection_comment
+                FROM place_comments pc
+                JOIN places p ON p.id = pc.place_id
+                JOIN app_users u ON u.id = pc.author_id
+                UNION ALL
                 SELECT 'LOST_PET_REPORT'::varchar, l.id,
                        CASE l.status
                            WHEN 'NEEDS_REVIEW' THEN 'PENDING'
@@ -141,6 +157,8 @@ public class AdminReadRepository {
                        WHEN 'PLACE_REVIEW' THEN (
                            SELECT p.name FROM place_reviews pr JOIN places p ON p.id = pr.place_id
                            WHERE pr.id = r.target_id)
+                       WHEN 'PLACE_COMMENT' THEN (
+                           SELECT 'Комментарий к месту' FROM place_comments pc WHERE pc.id = r.target_id)
                        WHEN 'LOST_PET_REPORT' THEN (
                            SELECT 'Объявление о потеряшке' FROM lost_pet_reports lr WHERE lr.id = r.target_id)
                        WHEN 'COMMUNITY_POST' THEN (
@@ -153,6 +171,8 @@ public class AdminReadRepository {
                    CASE r.target_type
                        WHEN 'PLACE_REVIEW' THEN (
                            SELECT pr.rating || ' из 5 · ' || pr.text FROM place_reviews pr WHERE pr.id = r.target_id)
+                       WHEN 'PLACE_COMMENT' THEN (
+                           SELECT pc.body FROM place_comments pc WHERE pc.id = r.target_id)
                        WHEN 'LOST_PET_REPORT' THEN (
                            SELECT coalesce(lr.pet_name, 'Кличка не указана') || ' · ' || lr.description
                            FROM lost_pet_reports lr WHERE lr.id = r.target_id)
@@ -169,6 +189,10 @@ public class AdminReadRepository {
                            SELECT CASE WHEN au.deleted_at IS NULL THEN au.email ELSE NULL END
                            FROM place_reviews pr JOIN app_users au ON au.id = pr.user_id
                            WHERE pr.id = r.target_id)
+                       WHEN 'PLACE_COMMENT' THEN (
+                           SELECT CASE WHEN au.deleted_at IS NULL THEN au.email ELSE NULL END
+                           FROM place_comments pc JOIN app_users au ON au.id = pc.author_id
+                           WHERE pc.id = r.target_id)
                        WHEN 'LOST_PET_REPORT' THEN (
                            SELECT CASE WHEN au.deleted_at IS NULL THEN au.email ELSE NULL END
                            FROM lost_pet_reports lr JOIN app_users au ON au.id = lr.author_id
@@ -203,6 +227,8 @@ public class AdminReadRepository {
                        WHEN 'PLACE_REVIEW' THEN (
                            SELECT p.name FROM place_reviews pr JOIN places p ON p.id = pr.place_id
                            WHERE pr.id = a.target_id)
+                       WHEN 'PLACE_COMMENT' THEN (
+                           SELECT 'Комментарий к месту' FROM place_comments pc WHERE pc.id = a.target_id)
                        WHEN 'LOST_PET_REPORT' THEN (
                            SELECT 'Объявление о потеряшке' FROM lost_pet_reports lr WHERE lr.id = a.target_id)
                        WHEN 'COMMUNITY_POST' THEN (
@@ -217,6 +243,8 @@ public class AdminReadRepository {
                        WHEN 'PLACE_REVIEW' THEN (
                            SELECT pr.rating || ' из 5 · ' || pr.text FROM place_reviews pr
                            WHERE pr.id = a.target_id)
+                       WHEN 'PLACE_COMMENT' THEN (
+                           SELECT pc.body FROM place_comments pc WHERE pc.id = a.target_id)
                        WHEN 'LOST_PET_REPORT' THEN (
                            SELECT coalesce(lr.pet_name, 'Кличка не указана') || ' · ' || lr.description
                            FROM lost_pet_reports lr WHERE lr.id = a.target_id)
@@ -250,6 +278,7 @@ public class AdminReadRepository {
         long pending = count("""
                 SELECT (SELECT count(*) FROM place_suggestions WHERE status = 'PENDING')
                      + (SELECT count(*) FROM place_reviews WHERE moderation_status = 'NEEDS_REVIEW')
+                     + (SELECT count(*) FROM place_comments WHERE moderation_status = 'NEEDS_REVIEW')
                      + (SELECT count(*) FROM lost_pet_reports WHERE status = 'NEEDS_REVIEW')
                      + (SELECT count(*) FROM community_posts WHERE status = 'NEEDS_REVIEW')
                      + (SELECT count(*) FROM community_comments WHERE status = 'NEEDS_REVIEW')
@@ -257,12 +286,13 @@ public class AdminReadRepository {
         long overdue = count("""
                 SELECT (SELECT count(*) FROM place_suggestions WHERE status = 'PENDING' AND created_at < ?)
                      + (SELECT count(*) FROM place_reviews WHERE moderation_status = 'NEEDS_REVIEW' AND created_at < ?)
+                     + (SELECT count(*) FROM place_comments WHERE moderation_status = 'NEEDS_REVIEW' AND created_at < ?)
                      + (SELECT count(*) FROM lost_pet_reports WHERE status = 'NEEDS_REVIEW' AND created_at < ?)
                      + (SELECT count(*) FROM community_posts WHERE status = 'NEEDS_REVIEW' AND created_at < ?)
                      + (SELECT count(*) FROM community_comments WHERE status = 'NEEDS_REVIEW' AND created_at < ?)
                 """, Timestamp.from(overdueThreshold), Timestamp.from(overdueThreshold),
                 Timestamp.from(overdueThreshold), Timestamp.from(overdueThreshold),
-                Timestamp.from(overdueThreshold));
+                Timestamp.from(overdueThreshold), Timestamp.from(overdueThreshold));
         long openReports = count("SELECT count(*) FROM content_reports WHERE status = 'OPEN'");
         long submittedAppeals = count("SELECT count(*) FROM moderation_appeals WHERE status = 'SUBMITTED'");
         long blockedUsers = count("SELECT count(*) FROM app_users WHERE enabled = false AND deleted_at IS NULL");

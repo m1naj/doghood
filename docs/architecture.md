@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P2-5 reactions)
+# Architecture (ADR-0001, accepted for slice 0; updated for P2-6 place comments)
 
 ## Shape
 
@@ -93,8 +93,11 @@ pre-moderation, trusted bypass, queue/appeals, reports, blocking, post-author
 notifications and export/erasure) and P2-5 reactions (`V24__community_reactions.sql`,
 `SUPPORT`/`PAW` reactions on published posts/comments with atomic idempotent
 set/switch/remove, block-aware aggregated counts, `community-reaction-user` rate
-limit, export/erasure cleanup and no moderation/notifications). All five
-planned P1 slices are complete and P2-1/P2-2/P2-3/P2-4/P2-5 are implemented; remaining
+limit, export/erasure cleanup and no moderation/notifications) and P2-6 place
+comments (`V25__place_comments.sql`, top-level comments on published non-demo places with pre-moderation/trusted
+bypass, queue/appeals, reports/blocking, export/erasure and newest-first public
+lists). All five
+planned P1 slices are complete and P2-1/P2-2/P2-3/P2-4/P2-5/P2-6 are implemented; remaining
 items are radius-based lost-pet alerts and the rest of the P2 growth items.
 
 ## Boundaries
@@ -243,9 +246,10 @@ Implemented:
   It checks place visibility through `PlaceService.getReviewTarget` instead of
   reading place repositories. Demo places cannot be reviewed.
 - `moderation` — unified oldest-first queue over pending suggestions, reviews,
-  lost-pet reports, community posts and community comments (native SQL union with
+  place comments, lost-pet reports, community posts and community comments (native SQL union with
   stable paging; P2-4 adds `COMMUNITY_COMMENT` with a comment view carrying
-  `postId`/`postPreview`/`body`),
+  `postId`/`postPreview`/`body`; P2-6 adds `PLACE_COMMENT` with a view carrying
+  `placeId`/`placeName`/`body`),
   approve/reject decisions that call the owning services in one transaction, and
   an append-only `moderation_actions` audit table (actor id, action code,
   target type/id, structured details, timestamp). P0-2 adds 24 h SLA fields
@@ -259,13 +263,15 @@ Implemented:
   endpoints are restricted to `MODERATOR`/`ADMIN`; appeal decisions are ADMIN-only
   via `/api/v1/admin/appeals/**`.
 - `reports` — `ContentReport` (`V12__moderation_admin.sql`, V19 adds
-  `PUBLIC_DOG_CARD`, V23 adds `COMMUNITY_COMMENT`): reports on published reviews,
-  publicly readable lost-pet reports, published community posts, published
-  comments on published community posts and currently public opt-in dog cards
-  from `POST /api/v1/reports` (one per reporter/target, no own content,
+  `PUBLIC_DOG_CARD`, V23 adds `COMMUNITY_COMMENT`, V25 adds `PLACE_COMMENT`): reports on published reviews,
+  published place comments, publicly readable lost-pet reports, published
+  community posts, published comments on published community posts and
+  currently public opt-in dog cards from
+  `POST /api/v1/reports` (one per reporter/target, no own content,
   `OPEN`/`RESOLVED`/`DISMISSED`). `ReportService` validates targets through
-  `ReviewService`/`LostPetReportService`/`CommunityPostService`/
-  `CommunityCommentService`/`DogService` (`ReportTargetInfo`) and writes
+  `ReviewService`/`PlaceCommentService`/`LostPetReportService`/
+  `CommunityPostService`/`CommunityCommentService`/`DogService`
+  (`ReportTargetInfo`) and writes
   `REPORT_RESOLVED`/`REPORT_DISMISSED` audit entries on admin resolution.
   Closing a report does not alter the publication.
 - `admin` — ADMIN-only panel API (`/api/v1/admin/**`) and read projections in
@@ -326,7 +332,8 @@ Implemented:
   `UserBlockService` enforces `block-user` (30/h default) per blocker;
   `PhoneVerificationService` enforces `phone-code-user` and `phone-code-phone`
   (5/h each). `CommunityCommentService` enforces `community-comment-user`
-  (30/h); `CommunityReactionService` enforces `community-reaction-user` (120/h).
+  (30/h); `CommunityReactionService` enforces `community-reaction-user` (120/h);
+  `PlaceCommentService` enforces `place-comment-user` (20/h).
   `SecurityConfig` explicitly permits only those public
   GET routes (with private matchers first for `/mine`, `/suggestions`), leaving
   all writes/private routes authenticated. `ClientIpResolver` uses the socket
@@ -359,7 +366,12 @@ Implemented:
   counts on `/community` post cards and comment items: guests get read-only
   chips with count-aware labels, authenticated users toggle set/switch/remove
   with disabled pending state, `aria-pressed` active state and inline errors.
-  `/map` also renders `DogMap`
+  P2-6 adds `PlaceComments` on non-demo `/places/{id}` (newest-first list with
+  loading/empty/error/retry and load-more, report/block actions, moderation-
+  aware form with trusted hint/notice or moderation notice and guest login
+  hint, «Мои комментарии к месту» with statuses/appeals/delete),
+  «Комментарии к местам» cards/filter in `/moderation` and `PLACE_COMMENT`
+  labels/filter in `/admin` and `/blocks`. `/map` also renders `DogMap`
   (Leaflet, `NEXT_PUBLIC_MAP_TILE_URL`, OSM/ODbL attribution) and explicit
   address-search UI over the geocoder proxy. `/profile` links to `/family`
   (owner invites/roles/removal/revoke + shared-with-me + accept/decline link);
@@ -412,10 +424,10 @@ Implemented:
 - `blocks` — P2-1/P2-2 user-level blocking (`UserBlock`, `V20__user_blocks.sql`,
   target types extended by `V21__cross_section_blocking.sql`):
   `POST /api/v1/blocks` accepts `{targetType, targetId}` for
-  `COMMUNITY_POST`, `COMMUNITY_COMMENT`, `LOST_PET_REPORT`, `PLACE_REVIEW` or
-  `PUBLIC_DOG_CARD` (comments added in V23), resolves the author via
+  `COMMUNITY_POST`, `COMMUNITY_COMMENT`, `LOST_PET_REPORT`, `PLACE_REVIEW`,
+  `PLACE_COMMENT` or `PUBLIC_DOG_CARD` (comments added in V23, place comments in V25), resolves the author via
   content-module `BlockTargetInfo` ports (`CommunityPostService`,
-  `CommunityCommentService`, `LostPetReportService`, `ReviewService`,
+  `CommunityCommentService`, `PlaceCommentService`, `LostPetReportService`, `ReviewService`,
   `DogService`) and stores a unique `(blocker_id, blocked_id)` pair with
   `block-user` rate limiting; `GET /api/v1/blocks` and
   `DELETE /api/v1/blocks/{id}` are owner-only. Responses expose only
@@ -517,8 +529,8 @@ Implemented:
 Planned, not yet implemented (in agreed priority order): radius-based lost-pet
 alerts (current nearby notifications are city-local because no user coordinates
 are stored); **P2** community
-photos/author profiles, comment replies/editing, place
-photos/comments, additional cities; a real SMS provider for phone verification
+photos/author profiles, comment replies/editing, place photos, place comment
+replies/editing/reactions, additional cities; a real SMS provider for phone verification
 (P2-3 currently delivers codes in test mode via the email outbox). `billing` is
 later only; a production SMTP
 provider/sender domain/DNS, operational ADMIN assignment, automatic SLA
@@ -561,6 +573,7 @@ extend these checks instead of adding client-side visibility rules.
 | Trusted publishers (P2-3) | `app_users` phone/trust columns + `phone_verification_codes` + `auto_published` flags on four publication tables (`V22`) + `PublisherTrustService` checks + admin trust endpoint/audit + test email-outbox phone codes | Explicit trust boolean separate from roles; manual ADMIN grant/revoke overrides verification events; auto-publication skips only moderation (validation/rate limits/blocks still active); places stay `USER_SUBMITTED` (never fake moderator verification); phone codes stored only as HMAC hashes, delivery isolated in test mode; export/erasure covers phone/trust data |
 | Community comments (P2-4) | `community_comments` (`V23`, cascade on post delete) + `CommunityCommentService` + unified queue/appeal/report/block target `COMMUNITY_COMMENT` + `community-comment-user` rate limit + `NotificationService` post-author comment notification + export/erasure | Top-level comments on published posts only; regular comments pre-moderated, trusted comments auto-published without a moderator; same rejection vocabulary/appeal flow; authors stay anonymous; block-hidden authors filtered before totals/paging; self/blocked notifications skipped; hard delete by author; place comments remain a separate future flow |
 | Community reactions (P2-5) | `community_reactions` (`V24`, polymorphic target type/id, one row per user/target, native upsert + idempotent delete) + `CommunityReactionService` summaries embedded in post/comment DTOs + `community-reaction-user` rate limit + explicit cleanup on post/comment delete and erasure + export list | Two fixed reaction types (`SUPPORT`/`PAW`) without pre-moderation, notifications or extra admin UI; reactions only on published posts/comments; atomic idempotent writes prevent duplicate rows; block-hidden authors excluded from viewer counts and hidden content cannot be reacted to; guests see aggregated counts only; aggregate-only public DTOs preserve author anonymity |
+| Place comments (P2-6) | `place_comments` (`V25`, place FK cascade, status/auto-publish checks, place/queue/author indexes) + `PlaceCommentService` (newest-first list, own list/delete, trusted auto-publish, moderation approve/reject/appeal, report/block target ports) + queue `PLACE_COMMENT` view/admin labels + `place-comment-user` rate limit + export/erasure | Comments only on published non-demo places and separate from ratings/reviews; same rejection vocabulary/appeal flow as other publications; authors stay anonymous; block-hidden authors filtered before totals/paging; moderation-topic notifications only to comment author; no replies/editing/photos or reactions; hard delete by author; place cascade on erasure/delete removes comments |
 | CI | GitHub Actions | Lint/test/build on every PR |
 | City reference data | `hflabs/city` (Wikipedia city list), CC BY-SA 4.0 | Full Russian city directory with coordinates; attribution recorded in README/migration |
 
@@ -621,6 +634,19 @@ extend these checks instead of adding client-side visibility rules.
   comments); export lists the caller's own reactions; account erasure removes
   the user's reactions and all reactions targeting the user's posts/comments
   (including comments on the user's posts).
+- Place comments (P2-6): bodies are trimmed 1..1000 chars; public responses
+  never include author ids/emails; only published comments of a publicly visible
+  place are publicly readable (newest first; hidden/missing place `404
+  place_not_found`), demo places reject creation (`400 comment_not_allowed`),
+  and only the author can hard-delete (`404 comment_not_found` for foreign/
+  missing). Rate limits (`place-comment-user` 20/h), block visibility and
+  reports stay active for trusted authors; trusted comments are `PUBLISHED`
+  with `auto_published=true`/`moderated_by/at=NULL`; regular comments join the
+  queue (`PLACE_COMMENT`), rejection vocabulary, appeal flow and audit
+  actions, with moderation-topic notifications only to the comment author.
+  Comments never alter ratings/reviews. Export includes own `placeComments`;
+  erasure deletes own place comments, and deleting a place cascades its
+  comments.
 - Uploaded files are checked by magic bytes, not client MIME type or filename.
   Profile photos are images only; health attachments may also be PDF. Limits are
   10 MB per file. Before storage every file is scanned by antivirus (fail-closed;
@@ -787,7 +813,9 @@ extend these checks instead of adding client-side visibility rules.
   Comment authors are never exposed and there are no replies/threading yet.
   P2-5 reactions (`SUPPORT`/`PAW`) are available on published posts and comments
   for authenticated users (guests see read-only counts), with block-aware
-  aggregated counts and no moderation/notifications. Post responses and moderation queue items expose no
+  aggregated counts and no moderation/notifications. P2-6 place comments live
+  on published non-demo place cards (newest first, pre-moderated with trusted
+  bypass, separate from reviews/ratings; demo places are not commentable). Post responses and moderation queue items expose no
   author id, email or display name; the UI uses the neutral label “Пользователь
   Doghood”. Posts are plain text (no HTML, media, comments or reactions rendered),
   and only the author can delete a post (foreign and missing posts are

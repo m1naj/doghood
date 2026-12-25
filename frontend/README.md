@@ -197,14 +197,30 @@ shown inline without losing the previous state. Counts already exclude authors
 blocked by the viewer (computed server-side). Playwright `tests/reactions.spec.ts`
 covers set/switch/remove on a post and a comment with the error state, and the
 guest read-only view.
+Place comments (P2-6): the place card `/places/{id}` has a «Комментарии к месту»
+section for non-demo places with a lazy-loaded newest-first public list
+(loading/empty/error/retry, «Показать ещё комментарии», neutral author label,
+report and block-author actions), a form for authenticated users (validation,
+disabled/pending states, localized errors, trusted-author instant hint/notice
+or moderation-pending notice, server-error retention), guest hint with login
+link, and «Мои комментарии к месту» with statuses, pending/published hints,
+rejection reason + appeal form (`PLACE_COMMENT`) and delete. Comments do not
+affect the place rating. `/moderation` adds «Комментарии к местам» to the type
+filter with comment-to-place cards (place name, body, approve/reject);
+`/admin` publications filter and report/appeal/audit labels cover place
+comments, and `/blocks` labels the new «Автор комментария к месту» source.
+Playwright `tests/place-comments.spec.ts` covers the regular moderation/error/
+delete flow, trusted instant publication + blocking a commenter, the guest
+read-only view, and moderator approve/reject from the queue.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community is a text-only city feed with
 pre-moderation (bypassed for trusted publishers), P2-1/P2-2 user-level blocking
 across community posts, lost pets, place reviews and public dog cards, P2-3
 trusted publishers, P2-4 top-level comments on published posts with
-moderation/trusted bypass, reports and blocking, and P2-5 reactions on posts and
-comments; comment replies/editing, comment photos, reactions on other content,
+moderation/trusted bypass, reports and blocking, P2-5 reactions on posts and
+comments, and P2-6 comments on published non-demo place cards; comment
+replies/editing, comment photos, reactions on other content,
 groups, media, author display names,
 change-verified-phone UI, admin block visibility and guest-visible blocking are
 not implemented, and phone verification currently uses test email-outbox
@@ -215,8 +231,8 @@ metadata rewriting, ranked/fuzzy public card search, CAPTCHA/WAF anti-scraping
 and automatic card takedown after reports (the city-scoped opt-in directory,
 `PUBLIC_DOG_CARD` reports and dedicated search/card rate limits are implemented
 in P1-5), radius-based lost-pet alerts (current alerts are city-local),
-post-publication report photo editing and place photos/comments are not
-implemented. Maps use
+post-publication report photo editing and place photos are not implemented
+(place comments were added in P2-6). Maps use
 configurable public OSM tiles and a Nominatim-compatible proxy; the production
 provider choice, SLA-dependent self-hosting/commercial option and Новосибирск
 coverage review remain open. Family access uses owner-managed invitations and

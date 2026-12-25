@@ -21,6 +21,7 @@ export const BLOCK_TARGET_LABELS: Record<BlockTargetType, string> = {
   COMMUNITY_COMMENT: "Автор комментария в сообществе",
   LOST_PET_REPORT: "Автор объявления о потеряшке",
   PLACE_REVIEW: "Автор отзыва о месте",
+  PLACE_COMMENT: "Автор комментария к месту",
   PUBLIC_DOG_CARD: "Владелец публичной карточки собаки",
 };
 

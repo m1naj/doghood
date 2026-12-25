@@ -90,6 +90,24 @@ public class ModerationController {
                 id, moderator.userId(), request.reason(), request.comment());
     }
 
+    @PostMapping("/place-comments/{id}/approve")
+    public ModerationDecisionResponse approvePlaceComment(
+            @AuthenticationPrincipal AuthenticatedUser moderator,
+            @PathVariable UUID id
+    ) {
+        return moderation.approvePlaceComment(id, moderator.userId());
+    }
+
+    @PostMapping("/place-comments/{id}/reject")
+    public ModerationDecisionResponse rejectPlaceComment(
+            @AuthenticationPrincipal AuthenticatedUser moderator,
+            @PathVariable UUID id,
+            @Valid @RequestBody ModerationRejectRequest request
+    ) {
+        return moderation.rejectPlaceComment(
+                id, moderator.userId(), request.reason(), request.comment());
+    }
+
     @PostMapping("/community-posts/{id}/approve")
     public ModerationDecisionResponse approveCommunityPost(
             @AuthenticationPrincipal AuthenticatedUser moderator,

@@ -473,7 +473,10 @@ test("place detail shows published reviews, submits a review for moderation and 
 
   // Reviews load failure is recoverable via retry.
   await expect(page.getByText("Не удалось загрузить отзывы")).toBeVisible();
-  await page.getByRole("button", { name: "Повторить" }).click();
+  await page
+    .getByRole("region", { name: "Отзывы" })
+    .getByRole("button", { name: "Повторить" })
+    .click();
   await expect(page.locator(".reviews-summary")).toHaveText(
     "Опубликовано отзывов: 2. Средняя оценка: 3,5 из 5 — только по опубликованным отзывам.",
   );

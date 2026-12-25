@@ -81,6 +81,10 @@ public class PublicReadRateLimitInterceptor implements HandlerInterceptor {
                     String first = rest.substring(0, rest.length() - "/reviews".length());
                     return !first.isEmpty() && !first.contains("/");
                 }
+                if (rest.endsWith("/comments")) {
+                    String first = rest.substring(0, rest.length() - "/comments".length());
+                    return !first.isEmpty() && !first.contains("/");
+                }
                 return false;
             }
             if (rest.equals("suggestions")) {

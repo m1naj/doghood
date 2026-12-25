@@ -139,6 +139,22 @@ public class AccountExportRepository {
     ) {
     }
 
+    public record PlaceCommentRow(
+            UUID id,
+            UUID placeId,
+            String placeName,
+            String body,
+            String moderationStatus,
+            Instant createdAt,
+            Instant updatedAt,
+            Instant publishedAt,
+            Instant moderatedAt,
+            String rejectionReason,
+            String rejectionComment,
+            boolean autoPublished
+    ) {
+    }
+
     public record LostPetRow(
             UUID id,
             UUID dogId,
@@ -267,6 +283,7 @@ public class AccountExportRepository {
             List<CompletionRow> completions,
             List<SuggestionRow> suggestions,
             List<ReviewRow> reviews,
+            List<PlaceCommentRow> placeComments,
             List<LostPetRow> lostPets,
             List<LostPetReportPhotoRow> lostPetReportPhotos,
             List<PostRow> posts,
@@ -452,6 +469,27 @@ public class AccountExportRepository {
                 row.getString("rejection_comment")
         ), userId);
 
+        List<PlaceCommentRow> placeComments = jdbc.query("""
+                SELECT pc.id, pc.place_id, p.name AS place_name, pc.body, pc.moderation_status,
+                       pc.created_at, pc.updated_at, pc.published_at, pc.moderated_at,
+                       pc.rejection_reason, pc.rejection_comment, pc.auto_published
+                FROM place_comments pc JOIN places p ON p.id = pc.place_id
+                WHERE pc.author_id = ? ORDER BY pc.created_at ASC, pc.id ASC
+                """, (row, rowNum) -> new PlaceCommentRow(
+                uuid(row, "id"),
+                uuid(row, "place_id"),
+                row.getString("place_name"),
+                row.getString("body"),
+                row.getString("moderation_status"),
+                instant(row, "created_at"),
+                instant(row, "updated_at"),
+                instant(row, "published_at"),
+                instant(row, "moderated_at"),
+                row.getString("rejection_reason"),
+                row.getString("rejection_comment"),
+                row.getBoolean("auto_published")
+        ), userId);
+
         List<LostPetRow> lostPets = jdbc.query("""
                 SELECT l.id, l.dog_id, l.report_type, l.status, l.pet_name, l.description,
                        l.approximate_area, l.approx_lat, l.approx_lon, l.city_id, c.name AS city_name,
@@ -611,6 +649,7 @@ public class AccountExportRepository {
                 completions,
                 suggestions,
                 reviews,
+                placeComments,
                 lostPets,
                 lostPetReportPhotos,
                 posts,

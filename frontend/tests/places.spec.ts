@@ -583,7 +583,9 @@ test("guest can browse the public map, choose a city and open a place card witho
   await expect(
     page.getByText("Публичные отзывы видны без входа. Чтобы оставить отзыв или пожаловаться"),
   ).toBeVisible();
-  await expect(page.getByRole("link", { name: "Войти" })).toHaveAttribute("href", "/login");
+  await expect(
+    page.getByRole("region", { name: "Отзывы" }).getByRole("link", { name: "Войти" }),
+  ).toHaveAttribute("href", "/login");
   await expect(page.getByRole("button", { name: "Отправить отзыв на модерацию" })).toHaveCount(0);
   await expect(page.getByText("Нужно войти в аккаунт")).toHaveCount(0);
   await expectNoHorizontalOverflow(page);

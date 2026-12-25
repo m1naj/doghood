@@ -74,6 +74,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "doghood.rate-limit.place-suggestion-user.window=PT1H",
         "doghood.rate-limit.review-user.limit=1",
         "doghood.rate-limit.review-user.window=PT1H",
+        "doghood.rate-limit.place-comment-user.limit=2",
+        "doghood.rate-limit.place-comment-user.window=PT1H",
         "doghood.rate-limit.report-user.limit=1",
         "doghood.rate-limit.report-user.window=PT1H",
         "doghood.rate-limit.block-user.limit=1",
@@ -476,6 +478,58 @@ class RateLimitIntegrationTest {
         assertThat(buckets).isNotEmpty();
         assertThat(buckets).allSatisfy(key -> assertThat(key)
                 .doesNotContain(reactor.id()).doesNotContain(reactor.email()));
+    }
+
+    @Test
+    void placeCommentsAreRateLimitedPerUser() throws Exception {
+        String cityId = jdbcTemplate.queryForObject(
+                "SELECT id::text FROM cities ORDER BY featured_order ASC NULLS LAST, name ASC, id ASC LIMIT 1",
+                String.class);
+        VerifiedUser author = registerVerified(uniqueEmail("place-comment-rate-author"));
+        VerifiedUser commenter = registerVerified(uniqueEmail("place-comment-rate-commenter"));
+        VerifiedUser moderator = registerVerified(uniqueEmail("place-comment-rate-moderator"));
+        jdbcTemplate.update("UPDATE app_users SET role = 'MODERATOR' WHERE id = ?",
+                UUID.fromString(moderator.id()));
+        onboard(author.token(), cityId);
+        onboard(commenter.token(), cityId);
+        MvcResult suggestion = postJson("/api/v1/places/suggestions", Map.of(
+                "name", "Парк для лимита комментариев",
+                "categorySlug", "park",
+                "address", "ул. Лимитная, 2",
+                "lat", 55.03,
+                "lon", 82.92,
+                "description", "Синтетическое место для проверки лимита комментариев."
+        ), author.token(), null);
+        assertThat(suggestion.getResponse().getStatus()).isEqualTo(201);
+        JsonNode suggestionJson = readJson(suggestion);
+        String suggestionId = suggestionJson.get("id").asText();
+        String placeId = suggestionJson.get("placeId").asText();
+        assertThat(postJson("/api/v1/moderation/place-suggestions/" + suggestionId + "/approve",
+                null, moderator.token(), null).getResponse().getStatus()).isEqualTo(200);
+
+        // place-comment-user: 2/hour per user.
+        assertThat(postJson("/api/v1/places/" + placeId + "/comments",
+                Map.of("body", "Первый комментарий к месту для проверки лимита."),
+                commenter.token(), null).getResponse().getStatus()).isEqualTo(201);
+        assertThat(postJson("/api/v1/places/" + placeId + "/comments",
+                Map.of("body", "Второй комментарий к месту для проверки лимита."),
+                commenter.token(), null).getResponse().getStatus()).isEqualTo(201);
+        expectRateLimited(postJson("/api/v1/places/" + placeId + "/comments",
+                Map.of("body", "Третий комментарий должен быть отклонён лимитом."),
+                commenter.token(), null), 2, 3600);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM place_comments WHERE author_id = ?",
+                Long.class, UUID.fromString(commenter.id()))).isEqualTo(2L);
+        // Another user has their own bucket.
+        assertThat(postJson("/api/v1/places/" + placeId + "/comments",
+                Map.of("body", "Комментарий автора места в своём лимите."),
+                author.token(), null).getResponse().getStatus()).isEqualTo(201);
+        List<String> buckets = jdbcTemplate.queryForList(
+                "SELECT bucket_key FROM rate_limit_buckets WHERE bucket_key LIKE 'place-comment-user:%'",
+                String.class);
+        assertThat(buckets).isNotEmpty();
+        assertThat(buckets).allSatisfy(key -> assertThat(key)
+                .doesNotContain(commenter.id()).doesNotContain(commenter.email()));
     }
 
     @Test

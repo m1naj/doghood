@@ -5,6 +5,7 @@ import { use, useEffect, useState, type FormEvent } from "react";
 import { AppealSection } from "@/components/AppealSection";
 import { ReportForm } from "@/components/ReportForm";
 import { BlockAuthorAction } from "@/components/BlockAuthorAction";
+import { PlaceComments } from "@/components/PlaceComments";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
 import {
@@ -713,6 +714,8 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
             </>
           )}
         </section>
+
+        {!place.demo ? <PlaceComments placeId={place.id} /> : null}
 
         <div className="section-actions">
           <Link className="button button--primary" href="/map">

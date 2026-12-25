@@ -22,6 +22,7 @@ public record AccountExportResponse(
         List<ReminderExport> reminders,
         List<PlaceSuggestionExport> placeSuggestions,
         List<PlaceReviewExport> placeReviews,
+        List<PlaceCommentExport> placeComments,
         List<LostPetReportExport> lostPetReports,
         List<LostPetReportPhotoExport> lostPetReportPhotos,
         List<CommunityPostExport> communityPosts,
@@ -163,6 +164,22 @@ public record AccountExportResponse(
             Instant updatedAt,
             String rejectionReason,
             String rejectionComment
+    ) {
+    }
+
+    public record PlaceCommentExport(
+            UUID id,
+            UUID placeId,
+            String placeName,
+            String body,
+            String moderationStatus,
+            Instant createdAt,
+            Instant updatedAt,
+            Instant publishedAt,
+            Instant moderatedAt,
+            String rejectionReason,
+            String rejectionComment,
+            boolean autoPublished
     ) {
     }
 

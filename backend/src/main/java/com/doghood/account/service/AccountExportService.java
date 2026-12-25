@@ -15,6 +15,7 @@ import com.doghood.account.api.dto.AccountExportResponse.HealthEventExport;
 import com.doghood.account.api.dto.AccountExportResponse.LostPetReportExport;
 import com.doghood.account.api.dto.AccountExportResponse.LostPetReportPhotoExport;
 import com.doghood.account.api.dto.AccountExportResponse.NotificationPreferencesExport;
+import com.doghood.account.api.dto.AccountExportResponse.PlaceCommentExport;
 import com.doghood.account.api.dto.AccountExportResponse.PlaceReviewExport;
 import com.doghood.account.api.dto.AccountExportResponse.PlaceSuggestionExport;
 import com.doghood.account.api.dto.AccountExportResponse.ReminderCompletionExport;
@@ -33,6 +34,7 @@ import com.doghood.account.repo.AccountExportRepository.HealthEventRow;
 import com.doghood.account.repo.AccountExportRepository.LostPetReportPhotoRow;
 import com.doghood.account.repo.AccountExportRepository.LostPetRow;
 import com.doghood.account.repo.AccountExportRepository.NotificationPreferenceRow;
+import com.doghood.account.repo.AccountExportRepository.PlaceCommentRow;
 import com.doghood.account.repo.AccountExportRepository.PostRow;
 import com.doghood.account.repo.AccountExportRepository.ReactionRow;
 import com.doghood.account.repo.AccountExportRepository.ReminderRow;
@@ -140,6 +142,7 @@ public class AccountExportService {
                         .toList(),
                 data.suggestions().stream().map(this::toSuggestion).toList(),
                 data.reviews().stream().map(this::toReview).toList(),
+                data.placeComments().stream().map(this::toPlaceComment).toList(),
                 data.lostPets().stream().map(this::toLostPet).toList(),
                 lostPetPhotos,
                 data.posts().stream().map(this::toPost).toList(),
@@ -279,6 +282,23 @@ public class AccountExportService {
                 row.updatedAt(),
                 row.rejectionReason(),
                 row.rejectionComment()
+        );
+    }
+
+    private PlaceCommentExport toPlaceComment(PlaceCommentRow row) {
+        return new PlaceCommentExport(
+                row.id(),
+                row.placeId(),
+                row.placeName(),
+                row.body(),
+                row.moderationStatus(),
+                row.createdAt(),
+                row.updatedAt(),
+                row.publishedAt(),
+                row.moderatedAt(),
+                row.rejectionReason(),
+                row.rejectionComment(),
+                row.autoPublished()
         );
     }
 

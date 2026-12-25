@@ -39,6 +39,10 @@ public class ModerationQueueRepository {
                         FROM place_reviews
                         WHERE moderation_status = 'NEEDS_REVIEW'
                         UNION ALL
+                        SELECT 'PLACE_COMMENT'::varchar AS item_type, id AS item_id, created_at
+                        FROM place_comments
+                        WHERE moderation_status = 'NEEDS_REVIEW'
+                        UNION ALL
                         SELECT 'LOST_PET_REPORT'::varchar AS item_type, id AS item_id, created_at
                         FROM lost_pet_reports
                         WHERE status = 'NEEDS_REVIEW'
@@ -60,6 +64,8 @@ public class ModerationQueueRepository {
                         + "FROM place_suggestions WHERE status = 'PENDING'";
                 case PLACE_REVIEW -> "SELECT 'PLACE_REVIEW'::varchar AS item_type, id AS item_id "
                         + "FROM place_reviews WHERE moderation_status = 'NEEDS_REVIEW'";
+                case PLACE_COMMENT -> "SELECT 'PLACE_COMMENT'::varchar AS item_type, id AS item_id "
+                        + "FROM place_comments WHERE moderation_status = 'NEEDS_REVIEW'";
                 case LOST_PET_REPORT -> "SELECT 'LOST_PET_REPORT'::varchar AS item_type, id AS item_id "
                         + "FROM lost_pet_reports WHERE status = 'NEEDS_REVIEW'";
                 case COMMUNITY_POST -> "SELECT 'COMMUNITY_POST'::varchar AS item_type, id AS item_id "
@@ -89,12 +95,14 @@ public class ModerationQueueRepository {
             case null -> """
                     SELECT (SELECT count(*) FROM place_suggestions WHERE status = 'PENDING')
                          + (SELECT count(*) FROM place_reviews WHERE moderation_status = 'NEEDS_REVIEW')
+                         + (SELECT count(*) FROM place_comments WHERE moderation_status = 'NEEDS_REVIEW')
                          + (SELECT count(*) FROM lost_pet_reports WHERE status = 'NEEDS_REVIEW')
                          + (SELECT count(*) FROM community_posts WHERE status = 'NEEDS_REVIEW')
                          + (SELECT count(*) FROM community_comments WHERE status = 'NEEDS_REVIEW')
                     """;
             case PLACE_SUGGESTION -> "SELECT count(*) FROM place_suggestions WHERE status = 'PENDING'";
             case PLACE_REVIEW -> "SELECT count(*) FROM place_reviews WHERE moderation_status = 'NEEDS_REVIEW'";
+            case PLACE_COMMENT -> "SELECT count(*) FROM place_comments WHERE moderation_status = 'NEEDS_REVIEW'";
             case LOST_PET_REPORT -> "SELECT count(*) FROM lost_pet_reports WHERE status = 'NEEDS_REVIEW'";
             case COMMUNITY_POST -> "SELECT count(*) FROM community_posts WHERE status = 'NEEDS_REVIEW'";
             case COMMUNITY_COMMENT -> "SELECT count(*) FROM community_comments WHERE status = 'NEEDS_REVIEW'";

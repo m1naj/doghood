@@ -400,7 +400,7 @@ public class NotificationService {
     private static String defaultPath(ModerationTargetType type) {
         return switch (type) {
             case PLACE_SUGGESTION -> "/places/suggest";
-            case PLACE_REVIEW -> "/map";
+            case PLACE_REVIEW, PLACE_COMMENT -> "/map";
             case LOST_PET_REPORT -> "/lost-pets";
             case COMMUNITY_POST, COMMUNITY_COMMENT -> "/community";
             case USER, CONTENT_REPORT, QUARANTINE_FILE -> "/notifications";
@@ -411,6 +411,7 @@ public class NotificationService {
         return switch (type) {
             case PLACE_SUGGESTION -> "предложенное место";
             case PLACE_REVIEW -> "отзыв о месте";
+            case PLACE_COMMENT -> "комментарий к месту";
             case LOST_PET_REPORT -> "объявление о потеряшке";
             case COMMUNITY_POST -> "публикация в сообществе";
             case COMMUNITY_COMMENT -> "комментарий к публикации";

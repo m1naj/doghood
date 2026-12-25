@@ -12,6 +12,7 @@ import com.doghood.moderation.api.dto.ModerationCommentView;
 import com.doghood.moderation.api.dto.ModerationDecisionResponse;
 import com.doghood.moderation.api.dto.ModerationItemResponse;
 import com.doghood.moderation.api.dto.ModerationLostPetView;
+import com.doghood.moderation.api.dto.ModerationPlaceCommentView;
 import com.doghood.moderation.api.dto.ModerationPlaceView;
 import com.doghood.moderation.api.dto.ModerationQueueResponse;
 import com.doghood.moderation.api.dto.ModerationReviewView;
@@ -21,6 +22,8 @@ import com.doghood.moderation.domain.ModerationActionType;
 import com.doghood.moderation.domain.ModerationTargetType;
 import com.doghood.moderation.repo.ModerationQueueRepository;
 import com.doghood.moderation.repo.ModerationQueueRepository.QueueRef;
+import com.doghood.placecomments.service.PlaceCommentModerationItem;
+import com.doghood.placecomments.service.PlaceCommentService;
 import com.doghood.places.service.PlaceService;
 import com.doghood.places.service.PlaceSuggestionModerationItem;
 import com.doghood.places.service.PlaceSuggestionService;
@@ -50,6 +53,7 @@ public class ModerationService {
     private final AuditLogService audit;
     private final PlaceSuggestionService placeSuggestions;
     private final ReviewService reviews;
+    private final PlaceCommentService placeComments;
     private final LostPetReportService lostPetReports;
     private final CommunityPostService communityPosts;
     private final CommunityCommentService communityComments;
@@ -61,6 +65,7 @@ public class ModerationService {
             AuditLogService audit,
             PlaceSuggestionService placeSuggestions,
             ReviewService reviews,
+            PlaceCommentService placeComments,
             LostPetReportService lostPetReports,
             CommunityPostService communityPosts,
             CommunityCommentService communityComments,
@@ -74,6 +79,7 @@ public class ModerationService {
         this.audit = audit;
         this.placeSuggestions = placeSuggestions;
         this.reviews = reviews;
+        this.placeComments = placeComments;
         this.lostPetReports = lostPetReports;
         this.communityPosts = communityPosts;
         this.communityComments = communityComments;
@@ -102,6 +108,10 @@ public class ModerationService {
                 .filter(ref -> ref.type() == ModerationTargetType.PLACE_REVIEW)
                 .map(QueueRef::id)
                 .toList();
+        List<UUID> placeCommentIds = refs.stream()
+                .filter(ref -> ref.type() == ModerationTargetType.PLACE_COMMENT)
+                .map(QueueRef::id)
+                .toList();
         List<UUID> lostPetIds = refs.stream()
                 .filter(ref -> ref.type() == ModerationTargetType.LOST_PET_REPORT)
                 .map(QueueRef::id)
@@ -118,8 +128,14 @@ public class ModerationService {
         Map<UUID, PlaceSuggestionModerationItem> suggestionDetails =
                 placeSuggestions.getModerationItems(suggestionIds);
         Map<UUID, ReviewModerationItem> reviewDetails = reviews.getModerationItems(reviewIds);
+        Map<UUID, PlaceCommentModerationItem> placeCommentDetails =
+                placeComments.getModerationItems(placeCommentIds);
         Map<UUID, String> placeNames = places.getPlaceNames(
-                reviewDetails.values().stream().map(ReviewModerationItem::placeId).distinct().toList());
+                java.util.stream.Stream.concat(
+                                reviewDetails.values().stream().map(ReviewModerationItem::placeId),
+                                placeCommentDetails.values().stream().map(PlaceCommentModerationItem::placeId))
+                        .distinct()
+                        .toList());
         Map<UUID, LostPetModerationItem> lostPetDetails =
                 lostPetReports.getModerationItems(lostPetIds);
         Map<UUID, CommunityPostModerationItem> communityPostDetails =
@@ -157,6 +173,7 @@ public class ModerationService {
                             null,
                             null,
                             null,
+                            null,
                             null
                     ));
                 }
@@ -182,7 +199,32 @@ public class ModerationService {
                             reviewView,
                             null,
                             null,
+                            null,
                             null
+                    ));
+                }
+                case PLACE_COMMENT -> {
+                    PlaceCommentModerationItem comment = placeCommentDetails.get(ref.id());
+                    if (comment == null) {
+                        continue;
+                    }
+                    ModerationPlaceCommentView commentView = new ModerationPlaceCommentView(
+                            comment.id(),
+                            comment.placeId(),
+                            placeNames.getOrDefault(comment.placeId(), "Место"),
+                            comment.body()
+                    );
+                    items.add(item(
+                            ModerationTargetType.PLACE_COMMENT,
+                            comment.id(),
+                            comment.createdAt(),
+                            now,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            commentView
                     ));
                 }
                 case LOST_PET_REPORT -> {
@@ -210,6 +252,7 @@ public class ModerationService {
                             null,
                             lostPetView,
                             null,
+                            null,
                             null
                     ));
                 }
@@ -232,6 +275,7 @@ public class ModerationService {
                             null,
                             null,
                             postView,
+                            null,
                             null
                     ));
                 }
@@ -255,7 +299,8 @@ public class ModerationService {
                             null,
                             null,
                             null,
-                            commentView
+                            commentView,
+                            null
                     ));
                 }
                 case USER, CONTENT_REPORT, QUARANTINE_FILE -> {
@@ -363,6 +408,30 @@ public class ModerationService {
     }
 
     @Transactional
+    public ModerationDecisionResponse approvePlaceComment(UUID commentId, UUID moderatorId) {
+        Instant at = placeComments.publish(commentId, moderatorId);
+        audit.record(moderatorId, ModerationActionType.PLACE_COMMENT_PUBLISHED,
+                ModerationTargetType.PLACE_COMMENT, commentId, null, at);
+        return new ModerationDecisionResponse(
+                ModerationTargetType.PLACE_COMMENT, commentId, "PUBLISHED", at);
+    }
+
+    @Transactional
+    public ModerationDecisionResponse rejectPlaceComment(
+            UUID commentId,
+            UUID moderatorId,
+            ModerationRejectionReason reason,
+            String comment
+    ) {
+        String normalizedComment = normalizeRejectRequest(reason, comment);
+        Instant at = placeComments.reject(commentId, moderatorId, reason, normalizedComment);
+        audit.record(moderatorId, ModerationActionType.PLACE_COMMENT_REJECTED,
+                ModerationTargetType.PLACE_COMMENT, commentId, "reason=" + reason.name(), at);
+        return new ModerationDecisionResponse(
+                ModerationTargetType.PLACE_COMMENT, commentId, "REJECTED", at);
+    }
+
+    @Transactional
     public ModerationDecisionResponse approveCommunityComment(UUID commentId, UUID moderatorId) {
         Instant at = communityComments.publish(commentId, moderatorId);
         audit.record(moderatorId, ModerationActionType.COMMUNITY_COMMENT_PUBLISHED,
@@ -416,7 +485,8 @@ public class ModerationService {
             ModerationReviewView review,
             ModerationLostPetView lostPet,
             ModerationCommunityPostView communityPost,
-            ModerationCommentView communityComment
+            ModerationCommentView communityComment,
+            ModerationPlaceCommentView placeComment
     ) {
         Instant slaDueAt = createdAt.plus(slaDuration).truncatedTo(ChronoUnit.MICROS);
         return new ModerationItemResponse(
@@ -428,6 +498,7 @@ public class ModerationService {
                 lostPet,
                 communityPost,
                 communityComment,
+                placeComment,
                 slaDueAt,
                 now.isAfter(slaDueAt)
         );
@@ -441,6 +512,7 @@ public class ModerationService {
             ModerationTargetType type = ModerationTargetType.valueOf(raw.trim().toUpperCase(Locale.ROOT));
             if (type != ModerationTargetType.PLACE_SUGGESTION
                     && type != ModerationTargetType.PLACE_REVIEW
+                    && type != ModerationTargetType.PLACE_COMMENT
                     && type != ModerationTargetType.LOST_PET_REPORT
                     && type != ModerationTargetType.COMMUNITY_POST
                     && type != ModerationTargetType.COMMUNITY_COMMENT) {
