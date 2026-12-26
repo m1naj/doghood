@@ -291,6 +291,11 @@ publications/appeals/audit/quarantine labels cover place photos. Playwright
 `tests/place-photos.spec.ts` covers guest gallery error/retry + login hint,
 signed-in upload validation/error retry/delete error retry, rejected photo
 appeal, and moderator queue preview/approve/filter.
+Pilot launch city (P3-1): `CityPicker` (onboarding and `PublicCityChooser`)
+shows the «Пилотный город» badge on Новосибирск from `city.isLaunchCity`,
+heading «Города» and a hint that Новосибирск is the pilot city while the other
+featured cities remain test cities. Playwright `tests/launch-city.spec.ts`
+covers the badge, heading, hint and selection.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community is a city feed with optional photos and
@@ -302,8 +307,8 @@ comments, P2-6 comments on published non-demo place cards, P2-7 free
 Telegram-bot phone verification, P2-8 community post photos, P2-9 author
 profiles/follows/composed personal feed, P2-10 comment photos, P2-11 public
 author links on reviews, place comments, lost pets and public dog cards and
-P2-12 follower/following list screens and P2-13 moderated place photos;
-comment replies/editing, reactions on other content,
+P2-12 follower/following list screens and P2-13 moderated place photos, plus
+the P3-1 pilot-city badge for Новосибирск; comment replies/editing, reactions on other content,
 groups,
 change-verified-phone UI, admin block visibility and guest-visible blocking are
 not implemented, and phone verification currently requires a Telegram account

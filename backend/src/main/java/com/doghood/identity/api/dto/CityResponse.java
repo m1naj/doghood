@@ -11,6 +11,7 @@ public record CityResponse(
         String countryCode,
         String timeZone,
         boolean demo,
+        boolean isLaunchCity,
         Double centerLat,
         Double centerLon
 ) {
@@ -22,6 +23,7 @@ public record CityResponse(
                 city.getCountryCode(),
                 city.getTimeZone(),
                 city.isDemo(),
+                city.isLaunchCity(),
                 city.getCenterLat(),
                 city.getCenterLon()
         );

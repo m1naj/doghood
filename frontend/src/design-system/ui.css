@@ -3451,3 +3451,17 @@ a {
     grid-template-columns: 1fr;
   }
 }
+
+/* P3-1: pilot launch city */
+
+.city-option__launch {
+  margin-left: auto;
+  align-self: center;
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .city-option__launch {
+    margin-left: 0;
+  }
+}

@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P2-13 moderated place photos)
+# Architecture (ADR-0001, accepted for slice 0; updated for P3-1 pilot launch city)
 
 ## Shape
 
@@ -11,7 +11,11 @@ The product owner resolved questions #1–#18 and set priorities; the binding
 decision log is in [open-questions.md](open-questions.md). Architecture impact:
 
 - **Launch:** Новосибирск first; Москва, Санкт-Петербург and Красноярск stay test
-  cities; open all of Russia later.
+  cities; open all of Russia later. **P3-1** adds `cities.is_launch_city`
+  (partial unique index, single launch city = Новосибирск), exposes
+  `isLaunchCity` in city responses and shows «Пилотный город» in the picker;
+  real place-base/import and production operations are tracked in
+  `docs/launch-readiness.md`.
 - **Maps (P1):** OpenStreetMap tiles + compatible geocoder behind adapters, with
   attribution and a pre-launch coverage/cost/licence check; no vendor tied to the
   place domain model.

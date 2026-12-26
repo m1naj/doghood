@@ -35,7 +35,10 @@ implementation gaps are in [docs/open-questions.md](docs/open-questions.md).
 Key decisions:
 
 - **Launch:** start with **Новосибирск**; Москва, Санкт-Петербург and Красноярск
-  stay test cities; open all of Russia later.
+  stay test cities; open all of Russia later. Since P3-1 the city directory
+  marks the single launch city (`cities.is_launch_city`, Novosibirsk) and the
+  city picker shows the «Пилотный город» badge; place coverage/import and
+  readiness work continue in `docs/launch-readiness.md`.
 - **Maps:** OpenStreetMap + a compatible geocoder (check coverage, cost, licence
   and attribution before launch).
 - **Community:** keep the city feed of publications; walks/meetups are not added
@@ -191,8 +194,12 @@ screens, visible-account filtering, viewer `following`/`self` flags and inline
 follow/unfollow) and **P2-13 moderated place photos** (`V30__place_photos.sql`,
 up to 6 active photos per published non-demo place, all pre-moderated, signed
 URLs, rejection/appeal/overturn, quarantine target `place_id`,
-export/erasure/cascade cleanup). All five P0 slices, all
-five P1 slices and the first thirteen P2 slices are implemented. Production email
+export/erasure/cascade cleanup) and the pilot launch foundation **P3-1**
+(`cities.is_launch_city`, Novosibirsk as the single launch city with
+`isLaunchCity` in the city API and «Пилотный город» in the picker;
+`docs/launch-readiness.md` records real-data and production-readiness work). All
+five P0 slices, all five P1 slices and the first thirteen P2 slices are
+implemented. Production email
 provider/sender domain/DNS configuration, production Telegram bot
 token/webhook HTTPS hosting and operational Telegram Bot API monitoring, a real
 SMS fallback for users without Telegram (P2-7 now covers phone verification
@@ -2705,6 +2712,28 @@ until the product auth decision is made.
   under simultaneous uploads); rejected photos remain visible only to their
   author until deletion/appeal; no direct place deletion API except account
   erasure cascade.
+
+### Pilot city Novosibirsk (P3-1)
+
+- **Schema/API:** `V31__launch_city.sql` adds `cities.is_launch_city` (NOT NULL
+  default false, partial unique index enforcing at most one launch city) and
+  sets the existing Новосибирск directory row to launch city. `CityResponse`
+  and `GET /api/v1/cities` expose `isLaunchCity`; featured order/IDs remain
+  unchanged.
+- **Frontend:** `CityPicker` (used by onboarding and `PublicCityChooser`)
+  shows a «Пилотный город» badge on the launch city, heading «Города» and an
+  honest hint that Новосибирск is the pilot city while other featured cities
+  remain test cities.
+- **Tests/verification:** `AuthAndOnboardingIntegrationTest` asserts
+  `isLaunchCity` true only for Новосибирск in featured/search responses
+  (full `./mvnw -B verify` passed **121 tests**); Playwright
+  `tests/launch-city.spec.ts` covers the badge, heading, hint and selection in
+  mobile+desktop (full suite **172 tests**; lint/typecheck/build 0). `docs/launch-readiness.md` records the remaining
+  main-task plan: real place-base import/review without fabricated data,
+  production SMTP/VAPID/Telegram/S3/backups, AV operations and security/legal
+  release checks.
+- **Limits:** no launch-only feed filtering or automatic city preselection was
+  added; real Novosibirsk place coverage and importer tooling are next.
 
 ## Checks
 

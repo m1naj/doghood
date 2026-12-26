@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+﻿import { expect, test, type Page, type Route } from "@playwright/test";
 
 // Explicit Playwright mocks for onboarding and city-change checks.
 // These city records exist only inside this test, not in the repository seed.
@@ -189,7 +189,7 @@ test("registration, city search, selected-city validation and onboarding reach a
   await expect(page).toHaveURL(/\/onboarding$/);
   expect(verifiedTokens).toEqual([{ token: "verify-token" }]);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Настройка профиля");
-  await expect(page.getByText("Тестовые города")).toBeVisible();
+  await expect(page.getByText("Города", { exact: true })).toBeVisible();
   for (const city of FEATURED) {
     await expect(page.getByRole("button", { name: new RegExp(city.name) })).toBeVisible();
   }
@@ -267,7 +267,7 @@ test("owner changes city later from profile with error, retry, empty and success
     page.getByText("Не удалось выполнить запрос. Попробуйте ещё раз."),
   ).toBeVisible();
   await page.getByRole("button", { name: "Повторить" }).click();
-  await expect(page.getByText("Тестовые города")).toBeVisible();
+  await expect(page.getByText("Города", { exact: true })).toBeVisible();
 
   // Unknown city -> helpful empty state, no invented cities.
   await page.getByLabel("Поиск города").fill("Атлантида");
@@ -290,7 +290,7 @@ test("owner changes city later from profile with error, retry, empty and success
   // Failed save keeps the previous city and reports the error.
   failNextChange = true;
   await page.getByRole("button", { name: "Сменить город" }).click();
-  await expect(page.getByText("Тестовые города")).toBeVisible();
+  await expect(page.getByText("Города", { exact: true })).toBeVisible();
   await page.getByLabel("Поиск города").fill("Новосиб");
   await page.getByRole("button", { name: /Новосибирск/ }).click();
   await page.getByRole("button", { name: "Сохранить город" }).click();

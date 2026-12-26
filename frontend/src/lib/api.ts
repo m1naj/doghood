@@ -85,6 +85,7 @@ export type City = {
   countryCode: string;
   timeZone: string;
   demo: boolean;
+  isLaunchCity?: boolean;
   centerLat: number | null;
   centerLon: number | null;
 };

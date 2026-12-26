@@ -112,7 +112,7 @@ export function CityPicker({ token, selectedCityId, onSelect }: CityPickerProps)
       {status === "ready" && cities.length > 0 ? (
         <>
           <p className="city-picker__heading">
-            {trimmedQuery ? "Результаты поиска" : "Тестовые города"}
+            {trimmedQuery ? "Результаты поиска" : "Города"}
           </p>
           <ul className="city-picker__list" aria-label="Города">
             {cities.map((city) => {
@@ -133,6 +133,11 @@ export function CityPicker({ token, selectedCityId, onSelect }: CityPickerProps)
                     {city.region && city.region !== city.name ? (
                       <span className="city-option__region">{city.region}</span>
                     ) : null}
+                    {city.isLaunchCity ? (
+                      <span className="badge badge--trusted city-option__launch">
+                        Пилотный город
+                      </span>
+                    ) : null}
                   </button>
                 </li>
               );
@@ -146,8 +151,8 @@ export function CityPicker({ token, selectedCityId, onSelect }: CityPickerProps)
           ) : null}
           {!trimmedQuery ? (
             <p className="form-hint">
-              Это четыре тестовых города. Чтобы найти любой другой город России, начните
-              вводить название.
+              Новосибирск — пилотный город Doghood; остальные города пока тестовые. Чтобы
+              найти любой другой город России, начните вводить название.
             </p>
           ) : null}
         </>

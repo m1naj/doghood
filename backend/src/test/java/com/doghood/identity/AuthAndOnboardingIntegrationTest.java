@@ -79,8 +79,10 @@ class AuthAndOnboardingIntegrationTest {
                 .andExpect(jsonPath("$[0].name").value("Москва"))
                 .andExpect(jsonPath("$[0].region").value("Москва"))
                 .andExpect(jsonPath("$[0].demo").value(false))
+                .andExpect(jsonPath("$[0].isLaunchCity").value(false))
                 .andExpect(jsonPath("$[1].name").value("Санкт-Петербург"))
                 .andExpect(jsonPath("$[2].name").value("Новосибирск"))
+                .andExpect(jsonPath("$[2].isLaunchCity").value(true))
                 .andExpect(jsonPath("$[2].timeZone").value("Asia/Novosibirsk"))
                 .andExpect(jsonPath("$[3].name").value("Красноярск"))
                 .andExpect(jsonPath("$[3].timeZone").value("Asia/Krasnoyarsk"))
@@ -110,6 +112,7 @@ class AuthAndOnboardingIntegrationTest {
         mockMvc.perform(get("/api/v1/cities").param("q", "Новосиб").header("Authorization", bearer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].name").value("Новосибирск"))
+                .andExpect(jsonPath("$[0].isLaunchCity").value(true))
                 .andExpect(jsonPath("$[0].region").value("Новосибирская обл."));
         mockMvc.perform(get("/api/v1/cities").param("q", "Санкт").header("Authorization", bearer))
                 .andExpect(status().isOk())

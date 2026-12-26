@@ -32,6 +32,9 @@ public class City {
     @Column(name = "featured_order")
     private Integer featuredOrder;
 
+    @Column(name = "is_launch_city", nullable = false)
+    private boolean launchCity;
+
     @Column(name = "center_lat")
     private Double centerLat;
 
@@ -67,6 +70,10 @@ public class City {
 
     public Integer getFeaturedOrder() {
         return featuredOrder;
+    }
+
+    public boolean isLaunchCity() {
+        return launchCity;
     }
 
     public Double getCenterLat() {
