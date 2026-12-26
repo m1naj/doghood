@@ -69,12 +69,15 @@ Key decisions:
   `author {username, displayName, avatarUrl, avatarUrlExpiresAt,
   trustedPublisher}` summary linking to `/u/{username}`; moderation/admin queues
   stay anonymous and hidden/disabled/deleted authors fall back to a neutral
-  label.
+  label. **Follower/following list screens are implemented (P2-12)**: public
+  paginated `/u/{username}/followers` and `/following` pages backed by profile
+  list endpoints with visible-only accounts, viewer `following`/`self` flags
+  and inline follow/unfollow controls.
   User-level blocking across community
   posts, lost pets, place reviews and public dog cards (P2-1/P2-2), reports
   (P0-2) and notifications (P1-3) are implemented; separate groups/DMs are not
-  needed now. Remaining P2 growth: follower/following list screens, follow
-  notifications, place photos, more reactions and more cities.
+  needed now. Remaining P2 growth: follow notifications, place photos, more
+  reactions and more cities.
 - **Moderation:** new publications pass pre-moderation within up to 24 hours;
   rejection includes a reason and can be appealed. Since P2-3, users with the
   trusted-publisher flag (`Доверенный автор`) bypass pre-moderation for community
@@ -127,7 +130,8 @@ community posts with moderation/trusted bypass as P2-4, reactions on posts
 and comments as P2-5, comments on published non-demo place cards as P2-6, free
 Telegram-bot phone verification as P2-7, photos in community posts as P2-8,
 author profiles/follows/personal feed as P2-9, photos in community comments
-as P2-10 and public author links outside community as P2-11); place photos;
+as P2-10, public author links outside community as P2-11 and
+follower/following list screens as P2-12); place photos;
 more cities.
 
 The repository currently implements the technical baseline through slice 8,
@@ -176,8 +180,11 @@ author deletion and quarantine/export/erasure cleanup) and **P2-11 public author
 links outside community** (public `author` summaries on published place
 reviews/comments, lost-pet reports and opt-in public dog cards, linking to
 `/u/{username}`, with neutral fallback for hidden/missing profiles and anonymous
-moderation queues). All five P0 slices, all
-five P1 slices and the first eleven P2 slices are implemented. Production email
+moderation queues) and **P2-12 follower/following lists** (public paginated
+`/api/v1/profiles/{username}/followers|following` and `/u/{username}/followers|following`
+screens, visible-account filtering, viewer `following`/`self` flags and inline
+follow/unfollow). All five P0 slices, all
+five P1 slices and the first twelve P2 slices are implemented. Production email
 provider/sender domain/DNS configuration, production Telegram bot
 token/webhook HTTPS hosting and operational Telegram Bot API monitoring, a real
 SMS fallback for users without Telegram (P2-7 now covers phone verification
@@ -400,6 +407,8 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | GET | `/api/v1/profiles/{username}/posts?limit=&offset=` | no | Published community posts of the profile author (newest first, `postsCount` = published only; pending/rejected never exposed); same public post shape/signed photos/author summary; unknown/hidden profile `404 profile_not_found`; rate-limited by `public-read` |
 | POST | `/api/v1/profiles/{username}/follow` | yes | Follow an author (idempotent); `200 {following:true,followersCount,followingCount}`; self `400 follow_self`; missing/hidden `404 profile_not_found`; `follow-user` 60/h per follower; blocks remove follows in both directions |
 | DELETE | `/api/v1/profiles/{username}/follow` | yes | Unfollow an author (idempotent); `200 {following:false,followersCount,followingCount}`; same self/missing/rate-limit rules |
+| GET | `/api/v1/profiles/{username}/followers?limit=&offset=` | no | Public followers list newest-follow first: `{items:[{author, following, self}], total, limit, offset}` where `author` is the public summary; deleted/disabled profiles and authors hidden by mutual blocks are excluded before total/paging; guests get `following:false`/`self:false`; `limit` 1..50 default 20, `offset` 0..10000, invalid `400 invalid_filter`; hidden/missing profile `404 profile_not_found`; `public-read` rate limit (P2-12) |
+| GET | `/api/v1/profiles/{username}/following?limit=&offset=` | no | Public following list newest-follow first with the same shape/filtering/paging/errors/rate limit (P2-12) |
 | PATCH | `/api/v1/me/profile` | yes | Update own public profile `{username, displayName?, bio?}`: username normalized lowercase (3–30 `[a-z0-9._]`, starts/ends alphanumeric, no `..`), display name 1–80, bio 1–300 (plain text, optional newlines); `400 validation_error`, duplicate `409 username_taken`; `profile-update-user` 20/h; returns own `OwnerProfileResponse` |
 | PUT | `/api/v1/me/profile/avatar` | yes | Upload/replace own avatar (`multipart file`, JPEG/PNG/WebP ≤10 MB, AV fail-closed, EXIF/GPS/comment stripping, private signed URL); returns own `OwnerProfileResponse`; `upload-user` limit; infected uploads quarantined under `avatarUserId` |
 | DELETE | `/api/v1/me/profile/avatar` | yes | Remove own avatar (idempotent `200`), deleting the private object after commit; returns own `OwnerProfileResponse` with `avatar:null` |
@@ -771,8 +780,11 @@ until the product auth decision is made.
   `/api/v1/public/dogs` (city-scoped opt-in directory; P1-5),
   `/api/v1/public/dogs/{id}` (opt-in; hidden, blocked-owner and missing look like
   the same `404 dog_not_found`), `/api/v1/community/posts` (published only),
-  `/api/v1/profiles/{username}` and `/api/v1/profiles/{username}/posts`
-  (public author profile/published posts only; blocked/deleted/disabled hidden),
+  `/api/v1/profiles/{username}`,
+  `/api/v1/profiles/{username}/posts`,
+  `/api/v1/profiles/{username}/followers` and
+  `/api/v1/profiles/{username}/following` (public profiles, published posts and
+  public follower/following lists; blocked/deleted/disabled profiles hidden),
   `/api/v1/lost-pet-reports` (active, non-expired only) and
   `/api/v1/lost-pet-reports/{id}` (active/closed/expired; pending/rejected 404).
   City feeds require `?cityId=<uuid>` for anonymous visitors (missing →
@@ -2388,10 +2400,11 @@ until the product auth decision is made.
   avatar delete, erasure cleanup (avatar/quarantine/follows/posts), hashed-only
   rate-limit buckets for new rules, clean logs with no PII/secrets/markers;
   synthetic rows/bucket cleaned, backend stopped, port 8080 free.
-- **Limits / not in this slice:** public profile lists followers/following only
-  as counts (no list screens); no follow notifications/digests; author links
-  remain community-only (place reviews/comments, lost pets and dog cards stay
-  neutral); no profile report/block-profile flow from profile header (block
+- **Limits / not in this slice (P2-9):** public profile lists followers/following
+  only as counts in P2-9 (list screens were added later in P2-12); no follow
+  notifications/digests; author links were community-only in P2-9 (added
+  elsewhere in P2-11); no profile report/block-profile flow from profile header
+  (block
   existing content authors), reserved/impersonation handle policy, username
   rename redirects or verified badge beyond `trustedPublisher`; no stories/
   highlights/media tabs; recommendation ranking is deterministic “followed
@@ -2539,12 +2552,63 @@ until the product auth decision is made.
   moderation queue anonymity, block hiding with guest visibility, admin-blocked
   author fallback, lost-pet author erasure, hashed-only buckets, clean logs with
   no PII/tokens; synthetic rows cleaned, backend stopped, port 8080 free.
-- **Limits / not in this slice:** no public follower/following list screens yet
-  (only counts); no follow notifications/digests; no author links on admin or
-  moderation views; no place photos, comment threading/editing or reactions on
-  other content types; admin-disabled authors' public content remains readable
-  with the neutral fallback until separately moderated; profile handles are
-  public identifiers, so authors should avoid reusing personal data in handles.
+- **Limits / not in this slice (P2-11):** no public follower/following list
+  screens in P2-11 (added later in P2-12); no follow notifications/digests; no
+  author links on admin or moderation views; no place photos, comment
+  threading/editing or reactions on other content types; admin-disabled
+  authors' public content remains readable with the neutral fallback until
+  separately moderated; profile handles are public identifiers, so authors
+  should avoid reusing personal data in handles.
+
+### Follower and following list screens (P2-12)
+
+- **Approach:** public Instagram-like list pages for an author's followers and
+  following, linked from the profile counters. The backend reuses the public
+  `AuthorSummaryResponse` and `AuthorDirectoryService`; list entries add
+  `following` (whether the current viewer follows the listed author) and `self`
+  (whether the listed author is the viewer). Account UUIDs/emails, storage keys
+  and moderation/admin data are never exposed.
+- **API:** `GET /api/v1/profiles/{username}/followers?limit=&offset=` and
+  `GET /api/v1/profiles/{username}/following?limit=&offset=` (public GET, optional
+  viewer token, `public-read` rate limit) return
+  `{items:[{author, following, self}], total, limit, offset}` ordered by follow
+  creation newest first. Only public accounts are listed: deleted/disabled
+  profiles and authors hidden from the authenticated viewer by mutual blocks
+  are excluded before `total`/paging (`summariesForAuthors` + block-visibility
+  filtering), while guests see all public accounts. Hidden/missing target
+  profiles return `404 profile_not_found`; invalid paging returns `400
+  invalid_filter` (`limit` 1..50 default 20, `offset` 0..10000). Profile
+  counters remain the raw follow totals in this slice (disabled accounts may be
+  counted but are omitted from lists).
+- **Frontend:** `/u/{username}` profile counters link to
+  `/u/{username}/followers` and `/following` (`Подписчики: N`,
+  `Подписки: N`). The shared `AuthorRelationsList` screen shows the header, link
+  back to the profile, loading/error/retry, empty state, summary, paginated
+  `Показать ещё`, `AuthorLink` rows with trusted badge and inline follow/unfollow
+  controls (`Подписаться`/`Отписаться`, pending, localized inline error and
+  success notice) for authenticated viewers; guests see a login hint and no
+  buttons; self rows show «Это вы». Mobile layout stacks rows/buttons, desktop
+  keeps row actions on the right.
+- **Tests/live (P2-12):** `AuthorLinksIntegrationTest` adds a second
+  Testcontainers test covering disabled/blocked filtering, guest/viewer/self
+  flags, paging/validation, unfollow, user-block hiding with guest visibility
+  and admin-disabled profile 404s. Full backend `./mvnw -B verify` passed
+  **119 tests**; new Playwright `tests/author-follow-lists.spec.ts` (2 scenarios
+  ×2: guest retry/pagination/empty next list + profile navigation; signed-in
+  flags/unfollow/follow error retry/self row) → full suite **162 tests**;
+  lint/typecheck/build 0. Live check against real backend + PostgreSQL V29 +
+  Mailpit/MinIO passed **156 assertions**: profile setup, follows,
+  disabled follower filtering, pagination/validation, guest/viewer/self flags,
+  unfollow, block hiding with guest visibility, admin-disabled profile 404,
+  hashed-only buckets, clean logs with no PII/tokens; synthetic rows cleaned,
+  backend stopped, port 8080 free.
+- **Limits / not in this slice:** no follow notifications/digests; follower list
+  is visible to guests (public profiles; no private-account mode); no mutual-
+  follower badges/search/sorting beyond newest-follow order; list reads load
+  ordered follow ids and filter visibility in memory (fine for MVP, future
+  optimization may move filtering/paging into SQL); profile counters may differ
+  from list total when disabled accounts are counted; no export of third-party
+  follower lists; no ads/promoted entries in lists.
 
 ## Checks
 
@@ -2721,14 +2785,16 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   block-aware visibility and export/erasure cleanup), P2-10 community
   comment photos (up to 2 per comment, fail-closed AV, EXIF/GPS stripping,
   private signed URLs, queue previews, pending/trusted append rules, author
-  deletion, quarantine/export/erasure cleanup) and P2-11 public author links on
+  deletion, quarantine/export/erasure cleanup), P2-11 public author links on
   place reviews/comments, lost-pet reports and public dog cards (public author
   summary linking to `/u/{username}`, neutral fallback, anonymous moderation
-  queues) are implemented. Still not implemented:
+  queues) and P2-12 follower/following list screens (public paginated lists,
+  visible-account filtering, viewer flags, inline follow/unfollow) are
+  implemented. Still not implemented:
   radius-based lost-pet alerts (current nearby notifications are city-local;
   open question #17); **P2** place photos, place comment
-  replies/editing/photos and reactions on place comments; follower/following
-  list screens, follow notifications and ads (`PROMOTED` reserved only). An SMS fallback for
+  replies/editing/photos and reactions on place comments, follow notifications
+  and ads (`PROMOTED` reserved only). An SMS fallback for
   users without Telegram is not connected yet (P2-7 verifies phones via the
   free Telegram bot; the legacy email test mode is disabled by default). Also not
   implemented: automatic SLA escalation notifications to moderators, content

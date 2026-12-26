@@ -4,6 +4,7 @@ import com.doghood.common.security.AuthenticatedUser;
 import com.doghood.community.api.dto.CommunityPostPageResponse;
 import com.doghood.community.service.CommunityPostService;
 import com.doghood.owner.api.dto.AuthorFollowResponse;
+import com.doghood.owner.api.dto.AuthorListPageResponse;
 import com.doghood.owner.api.dto.PublicAuthorProfileResponse;
 import com.doghood.owner.service.AuthorDirectoryService;
 import com.doghood.owner.service.AuthorDirectoryService.AuthorDirectoryEntry;
@@ -55,6 +56,28 @@ public class PublicProfileController {
         UUID viewerId = viewer == null ? null : viewer.userId();
         AuthorDirectoryEntry entry = authors.requireVisible(viewerId, username);
         return posts.listPublishedByAuthor(viewerId, entry.userId(), limit, offset);
+    }
+
+    @GetMapping("/{username}/followers")
+    public AuthorListPageResponse followers(
+            @AuthenticationPrincipal AuthenticatedUser viewer,
+            @PathVariable String username,
+            @RequestParam(required = false) String limit,
+            @RequestParam(required = false) String offset
+    ) {
+        return authors.listFollowers(
+                viewer == null ? null : viewer.userId(), username, limit, offset);
+    }
+
+    @GetMapping("/{username}/following")
+    public AuthorListPageResponse following(
+            @AuthenticationPrincipal AuthenticatedUser viewer,
+            @PathVariable String username,
+            @RequestParam(required = false) String limit,
+            @RequestParam(required = false) String offset
+    ) {
+        return authors.listFollowing(
+                viewer == null ? null : viewer.userId(), username, limit, offset);
     }
 
     @PostMapping("/{username}/follow")

@@ -100,7 +100,9 @@ public class SecurityConfig {
                                 "/api/v1/community/posts",
                                 "/api/v1/community/posts/*/comments",
                                 "/api/v1/profiles/*",
-                                "/api/v1/profiles/*/posts"
+                                "/api/v1/profiles/*/posts",
+                                "/api/v1/profiles/*/followers",
+                                "/api/v1/profiles/*/following"
                         ).permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/moderation/**").hasAnyRole("MODERATOR", "ADMIN")

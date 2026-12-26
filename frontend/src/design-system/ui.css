@@ -3329,3 +3329,86 @@ a {
 .review-card__author .author-chip {
   max-width: 100%;
 }
+
+/* P2-12: follower/following lists */
+
+.author-relations {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.author-relations__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.author-relations__summary {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.author-relations__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.author-relation-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+}
+
+.author-relation-row .author-chip {
+  flex: 1 1 180px;
+}
+
+.author-relation-row__action {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: end;
+  min-width: 0;
+}
+
+.author-relation-row__error {
+  margin: 0;
+  max-width: 260px;
+}
+
+.author-relations__more {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.author-relations__guest {
+  margin: 0;
+}
+
+@media (max-width: 520px) {
+  .author-relation-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .author-relation-row__action {
+    justify-items: stretch;
+  }
+
+  .author-relation-row__action .button,
+  .author-relations__header .button,
+  .author-relations__more .button {
+    width: 100%;
+  }
+}

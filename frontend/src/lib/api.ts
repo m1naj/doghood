@@ -159,6 +159,19 @@ export type PublicAuthorProfile = {
   self: boolean;
 };
 
+export type AuthorListEntry = {
+  author: AuthorSummary;
+  following: boolean;
+  self: boolean;
+};
+
+export type AuthorListPage = {
+  items: AuthorListEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type AuthorFollowState = {
   following: boolean;
   followersCount: number;
@@ -1949,6 +1962,38 @@ export const api = {
     const suffix = query.toString() ? `?${query.toString()}` : "";
     return request<CommunityPostPage>(
       `/api/v1/profiles/${encodeURIComponent(username)}/posts${suffix}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  getProfileFollowers(
+    token: string | null | undefined,
+    username: string,
+    params?: { limit?: number; offset?: number },
+  ) {
+    const query = new URLSearchParams();
+    if (params?.limit !== undefined) query.set("limit", String(params.limit));
+    if (params?.offset !== undefined) query.set("offset", String(params.offset));
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request<AuthorListPage>(
+      `/api/v1/profiles/${encodeURIComponent(username)}/followers${suffix}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  getProfileFollowing(
+    token: string | null | undefined,
+    username: string,
+    params?: { limit?: number; offset?: number },
+  ) {
+    const query = new URLSearchParams();
+    if (params?.limit !== undefined) query.set("limit", String(params.limit));
+    if (params?.offset !== undefined) query.set("offset", String(params.offset));
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request<AuthorListPage>(
+      `/api/v1/profiles/${encodeURIComponent(username)}/following${suffix}`,
       { method: "GET" },
       token,
     );

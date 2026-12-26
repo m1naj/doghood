@@ -273,6 +273,14 @@ Doghood» fallback. No guest write controls changed. Playwright
 `tests/author-links.spec.ts` covers guest author links + neutral fallback +
 profile navigation for place reviews/comments and author links + fallback for
 lost-pet cards and public dog directory/card.
+Follower/following lists (P2-12): profile counters on `/u/[username]` link to
+`/u/[username]/followers` and `/u/[username]/following`; `AuthorRelationsList`
+renders public paginated lists with `AuthorLink` rows, loading/error/retry,
+empty state, «Показать ещё», guest login hint, self badge «Это вы», and inline
+follow/unfollow controls for authenticated viewers with pending/localized error/
+success states. Playwright `tests/author-follow-lists.spec.ts` covers guest
+error/retry+pagination+empty next list and signed-in flags/unfollow/follow
+error retry/self row.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community is a city feed with optional photos and
@@ -282,8 +290,9 @@ trusted publishers, P2-4 top-level comments on published posts with
 moderation/trusted bypass, reports and blocking, P2-5 reactions on posts and
 comments, P2-6 comments on published non-demo place cards, P2-7 free
 Telegram-bot phone verification, P2-8 community post photos, P2-9 author
-profiles/follows/composed personal feed, P2-10 comment photos and P2-11 public
-author links on reviews, place comments, lost pets and public dog cards;
+profiles/follows/composed personal feed, P2-10 comment photos, P2-11 public
+author links on reviews, place comments, lost pets and public dog cards and
+P2-12 follower/following list screens;
 comment replies/editing, reactions on other content,
 groups,
 change-verified-phone UI, admin block visibility and guest-visible blocking are

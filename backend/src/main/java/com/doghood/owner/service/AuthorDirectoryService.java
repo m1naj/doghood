@@ -4,10 +4,13 @@ import com.doghood.blocks.service.BlockVisibilityService;
 import com.doghood.common.security.AuthenticatedUser;
 import com.doghood.identity.domain.AppUser;
 import com.doghood.owner.api.dto.AuthorFollowResponse;
+import com.doghood.owner.api.dto.AuthorListEntryResponse;
+import com.doghood.owner.api.dto.AuthorListPageResponse;
 import com.doghood.owner.api.dto.AuthorSummaryResponse;
 import com.doghood.owner.api.dto.ProfileAvatarResponse;
 import com.doghood.owner.api.dto.PublicAuthorProfileResponse;
 import com.doghood.owner.api.exception.FollowSelfException;
+import com.doghood.owner.api.exception.InvalidAuthorListFilterException;
 import com.doghood.owner.api.exception.ProfileNotFoundException;
 import com.doghood.owner.domain.OwnerProfile;
 import com.doghood.owner.repo.AuthorFollowRepository;
@@ -21,6 +24,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -34,6 +38,10 @@ import java.util.UUID;
  */
 @Service
 public class AuthorDirectoryService {
+
+    public static final int LIST_DEFAULT_LIMIT = 20;
+    public static final int LIST_MAX_LIMIT = 50;
+    private static final int LIST_MAX_OFFSET = 10_000;
 
     private final OwnerProfileRepository profiles;
     private final AuthorFollowRepository follows;
@@ -108,6 +116,44 @@ public class AuthorDirectoryService {
         return follows.findFolloweeIdsByFollowerId(viewerId);
     }
 
+    /**
+     * Public followers list newest-follow first. Deleted/disabled profiles and
+     * accounts hidden by a mutual block are omitted before total/paging; guests
+     * see all public accounts. Hidden/missing target profile stays 404.
+     */
+    @Transactional(readOnly = true)
+    public AuthorListPageResponse listFollowers(
+            UUID viewerId,
+            String rawUsername,
+            String limitRaw,
+            String offsetRaw
+    ) {
+        AuthorDirectoryEntry target = requireVisible(viewerId, rawUsername);
+        return listEntries(
+                viewerId,
+                follows.findFollowerIdsByFolloweeId(target.userId()),
+                limitRaw,
+                offsetRaw
+        );
+    }
+
+    /** Public following list newest-follow first with the same visibility rules. */
+    @Transactional(readOnly = true)
+    public AuthorListPageResponse listFollowing(
+            UUID viewerId,
+            String rawUsername,
+            String limitRaw,
+            String offsetRaw
+    ) {
+        AuthorDirectoryEntry target = requireVisible(viewerId, rawUsername);
+        return listEntries(
+                viewerId,
+                follows.findOrderedFolloweeIdsByFollowerId(target.userId()),
+                limitRaw,
+                offsetRaw
+        );
+    }
+
     @Transactional
     public AuthorFollowResponse follow(UUID followerId, String username) {
         rateLimits.enforce(RateLimitRule.FOLLOW_USER, "user", followerId.toString());
@@ -177,6 +223,67 @@ public class AuthorDirectoryService {
                 follows.countByFolloweeId(targetId),
                 follows.countByFollowerId(targetId)
         );
+    }
+
+    private AuthorListPageResponse listEntries(
+            UUID viewerId,
+            List<UUID> orderedIds,
+            String limitRaw,
+            String offsetRaw
+    ) {
+        int limit = parseListLimit(limitRaw);
+        int offset = parseListOffset(offsetRaw);
+        Set<UUID> hidden = viewerId == null ? Set.of() : blockVisibility.hiddenAuthorIds(viewerId);
+        List<UUID> candidates = orderedIds.stream()
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .filter(id -> !hidden.contains(id))
+                .toList();
+        Map<UUID, AuthorSummaryResponse> summaries = summariesForAuthors(candidates);
+        List<UUID> visible = candidates.stream().filter(summaries::containsKey).toList();
+        long total = visible.size();
+        List<UUID> page = visible.stream().skip(offset).limit(limit).toList();
+        Set<UUID> viewerFollowing = viewerId == null
+                ? Set.of()
+                : new HashSet<>(follows.findFolloweeIdsByFollowerId(viewerId));
+        List<AuthorListEntryResponse> items = page.stream()
+                .map(id -> new AuthorListEntryResponse(
+                        summaries.get(id),
+                        viewerFollowing.contains(id),
+                        viewerId != null && viewerId.equals(id)
+                ))
+                .toList();
+        return new AuthorListPageResponse(items, total, limit, offset);
+    }
+
+    private static int parseListLimit(String raw) {
+        if (raw == null) {
+            return LIST_DEFAULT_LIMIT;
+        }
+        try {
+            int value = Integer.parseInt(raw.trim());
+            if (value < 1 || value > LIST_MAX_LIMIT) {
+                throw new InvalidAuthorListFilterException();
+            }
+            return value;
+        } catch (NumberFormatException exception) {
+            throw new InvalidAuthorListFilterException();
+        }
+    }
+
+    private static int parseListOffset(String raw) {
+        if (raw == null) {
+            return 0;
+        }
+        try {
+            int value = Integer.parseInt(raw.trim());
+            if (value < 0 || value > LIST_MAX_OFFSET) {
+                throw new InvalidAuthorListFilterException();
+            }
+            return value;
+        } catch (NumberFormatException exception) {
+            throw new InvalidAuthorListFilterException();
+        }
     }
 
     private static boolean isPublicAccount(AppUser user) {

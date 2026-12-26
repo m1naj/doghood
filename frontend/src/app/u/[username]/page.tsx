@@ -229,11 +229,25 @@ function PublicAuthorProfileView({
             </div>
             <div>
               <dt>Подписчиков</dt>
-              <dd>{profile.followersCount}</dd>
+              <dd>
+                <Link
+                  href={`/u/${encodeURIComponent(profile.username)}/followers`}
+                  aria-label={`Подписчики: ${profile.followersCount}`}
+                >
+                  {profile.followersCount}
+                </Link>
+              </dd>
             </div>
             <div>
               <dt>Подписок</dt>
-              <dd>{profile.followingCount}</dd>
+              <dd>
+                <Link
+                  href={`/u/${encodeURIComponent(profile.username)}/following`}
+                  aria-label={`Подписки: ${profile.followingCount}`}
+                >
+                  {profile.followingCount}
+                </Link>
+              </dd>
             </div>
           </dl>
 

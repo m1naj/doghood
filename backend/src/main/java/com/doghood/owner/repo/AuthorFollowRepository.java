@@ -20,6 +20,20 @@ public interface AuthorFollowRepository extends JpaRepository<AuthorFollow, UUID
     @Query("select follow.followeeId from AuthorFollow follow where follow.followerId = :followerId")
     List<UUID> findFolloweeIdsByFollowerId(@Param("followerId") UUID followerId);
 
+    @Query("""
+            select follow.followerId from AuthorFollow follow
+            where follow.followeeId = :followeeId
+            order by follow.createdAt desc, follow.id desc
+            """)
+    List<UUID> findFollowerIdsByFolloweeId(@Param("followeeId") UUID followeeId);
+
+    @Query("""
+            select follow.followeeId from AuthorFollow follow
+            where follow.followerId = :followerId
+            order by follow.createdAt desc, follow.id desc
+            """)
+    List<UUID> findOrderedFolloweeIdsByFollowerId(@Param("followerId") UUID followerId);
+
     @Modifying
     @Query(value = """
             INSERT INTO author_follows (id, follower_id, followee_id, created_at)
