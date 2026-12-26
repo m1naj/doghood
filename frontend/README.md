@@ -322,8 +322,10 @@ Telegram-bot phone verification, P2-8 community post photos, P2-9 author
 profiles/follows/composed personal feed, P2-10 comment photos, P2-11 public
 author links on reviews, place comments, lost pets and public dog cards and
 P2-12 follower/following list screens and P2-13 moderated place photos, plus
-the P3-1 pilot-city badge for Новосибирск and the P3-2 ADMIN-only real place
-import tab; comment replies/editing, reactions on other content,
+the P3-1 pilot-city badge for Новосибирск, the P3-2 ADMIN-only real place
+import tab and the P3-3 «Готовность» production-readiness tab (summary counts,
+PASS/WARN/FAIL badges, per-check details, refresh and error/retry, no secret
+values); comment replies/editing, reactions on other content,
 groups,
 change-verified-phone UI, admin block visibility and guest-visible blocking are
 not implemented, and phone verification currently requires a Telegram account
@@ -335,8 +337,8 @@ metadata rewriting, ranked/fuzzy public card search, CAPTCHA/WAF anti-scraping
 and automatic card takedown after reports (the city-scoped opt-in directory,
 `PUBLIC_DOG_CARD` reports and dedicated search/card rate limits are implemented
 in P1-5), radius-based lost-pet alerts (current alerts are city-local),
-post-publication report photo editing and place photos are not implemented
-(place comments were added in P2-6). Maps use
+post-publication report photo editing is not implemented
+(place photos were added in P2-13; place comments were added in P2-6). Maps use
 configurable public OSM tiles and a Nominatim-compatible proxy; the production
 provider choice, SLA-dependent self-hosting/commercial option and Новосибирск
 coverage review remain open. Family access uses owner-managed invitations and

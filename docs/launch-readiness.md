@@ -1,6 +1,7 @@
 # Launch readiness — Novosibirsk pilot
 
-Status: started after P2 branch closure (2026-12-26). This is the working plan
+Status: P3-1 pilot city, P3-2 place-import tooling and P3-3 production
+configuration guard implemented (2026-12-26). This is the working plan
 for the main task: make the modular monolith ready for a closed pilot in
 **Новосибирск** without fabricating places, reviews, activity or ratings.
 Application visual design remains a following phase.
@@ -49,19 +50,40 @@ Application visual design remains a following phase.
   rows kept unverified until field-checked) remains a product/content decision.
 - Place photos/contact details require the same moderation and source evidence.
 
-## 3. Production integrations & operations (audit and harden)
-- SMTP provider/sender domain/DNS, bounce handling; Mailpit is local only.
-- VAPID key/contact rotation and real browser push delivery checks.
-- Telegram bot production token, HTTPS webhook hosting, Bot API monitoring;
-  SMS fallback policy for users without Telegram still open.
-- S3-compatible production bucket, private ACL, lifecycle/backup and restore
-  drill; orphan-object reconciliation after failed post-commit deletions.
-- Secret management and env validation for all `DOG_*`/`SPRING_*` values;
-  no secrets in logs or repo; `.env` remains ignored.
-- Database migrations/backup/restore and point-in-time recovery checks.
-- Real ClamAV operations, signature update monitoring and quarantine retention
-  policy; moderation staffing and SLA escalation notifications.
-- Rate-limit thresholds/WAF/edge policy, public-read caching and monitoring.
+## 3. Production integrations & operations (P3-3 config guard implemented; live ops open)
+- **Implemented (P3-3):** `SPRING_PROFILES_ACTIVE=prod` enables
+  `ProductionReadinessGuard` (fails startup with failed check ids only, never
+  secret values) and disables Springdoc/Swagger by default; the same report is
+  available to ADMIN at `GET /api/v1/admin/launch-readiness` and `/admin`
+  «Готовность» tab. It validates 15 areas: launch city, non-default DB
+  password, HTTPS private S3 endpoint/keys/bucket, demo fixtures off,
+  ClamAV+quarantine on, rate-limit enabled/strong pepper, phone pepper/test
+  mode off, real SMTP host/auth/STARTTLS/credentials, real sender domain,
+  HTTPS frontend/verification/family URLs, HTTPS-only CORS without `*`,
+  API docs disabled, geocoder HTTPS/real User-Agent, Telegram credentials
+  (disabled = WARN, partial/placeholder = FAIL), Web Push VAPID pair/contact
+  (disabled = WARN). `DOG_CORS_ALLOWED_ORIGINS` now configures CORS.
+  `.env.production.example` documents required variables with placeholders
+  only; copied placeholders fail the guard. Full backend verify passed **130
+  tests**, full Playwright **182**, frontend build/typecheck/lint clean; a live
+  jar + PostgreSQL check (`52 assertions`) verified fail-fast startup on local
+  defaults, successful `prod` startup with complete synthetic config,
+  `ready=true` (13 PASS, 2 WARN), disabled API docs returning unified
+  `404 not_found`, configured CORS and no secrets in report/logs, with clean
+  synthetic cleanup. `LaunchReadinessServiceTest`,
+  `LaunchReadinessIntegrationTest` and Playwright
+  `tests/launch-readiness.spec.ts` cover the slice; README/docs document it.
+- **Still open (ops/live, not code):** real SMTP provider/sender domain/DNS
+  (SPF/DKIM/DMARC) and bounce handling; Mailpit remains local only; VAPID
+  key/contact rotation and real browser push delivery checks; Telegram bot
+  production token + HTTPS webhook registration/monitoring and SMS-fallback
+  policy; production S3 bucket/private ACL/lifecycle and orphan-object
+  reconciliation after failed post-commit deletions; database backup/restore
+  and point-in-time-recovery drill; monitoring/secret-manager integration;
+  ClamAV signature update/retention operations; moderation staffing and SLA
+  escalation notifications; edge/WAF/CDN caching and rate-limit tuning; live
+  checks with real providers. The guard validates configuration shape only, not
+  provider reachability or DNS/legal approvals.
 
 ## 4. Security, privacy and release checks
 - Re-run backend `./mvnw -B verify`, frontend lint/typecheck/build and full

@@ -23,6 +23,8 @@ import com.doghood.moderation.service.AppealService;
 import com.doghood.places.api.dto.PlaceImportRequest;
 import com.doghood.places.api.dto.PlaceImportResponse;
 import com.doghood.places.service.PlaceImportService;
+import com.doghood.platform.readiness.LaunchReadinessResponse;
+import com.doghood.platform.readiness.LaunchReadinessService;
 import com.doghood.reports.api.dto.ReportDecisionResponse;
 import com.doghood.reports.service.ReportService;
 import jakarta.validation.Valid;
@@ -49,6 +51,7 @@ public class AdminController {
     private final ReportService reports;
     private final QuarantineService quarantine;
     private final PlaceImportService placeImports;
+    private final LaunchReadinessService readiness;
 
     public AdminController(
             AdminQueryService queries,
@@ -56,7 +59,8 @@ public class AdminController {
             AppealService appeals,
             ReportService reports,
             QuarantineService quarantine,
-            PlaceImportService placeImports
+            PlaceImportService placeImports,
+            LaunchReadinessService readiness
     ) {
         this.queries = queries;
         this.users = users;
@@ -64,6 +68,7 @@ public class AdminController {
         this.reports = reports;
         this.quarantine = quarantine;
         this.placeImports = placeImports;
+        this.readiness = readiness;
     }
 
     @GetMapping("/overview")
@@ -208,6 +213,11 @@ public class AdminController {
             @RequestParam(required = false) String offset
     ) {
         return queries.audit(limit, offset);
+    }
+
+    @GetMapping("/launch-readiness")
+    public LaunchReadinessResponse launchReadiness() {
+        return readiness.report();
     }
 
     @PostMapping("/places/import")

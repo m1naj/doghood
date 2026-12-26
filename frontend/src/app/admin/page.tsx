@@ -15,6 +15,9 @@ import {
   type AdminReportItem,
   type AdminUserItem,
   type AppealStatus,
+  type LaunchReadiness,
+  type LaunchReadinessCheck,
+  type LaunchReadinessStatus,
   type ModerationItemType,
   type ModerationRejectionReason,
   type PlaceImportResult,
@@ -53,7 +56,8 @@ type AdminTab =
   | "import"
   | "users"
   | "quarantine"
-  | "audit";
+  | "audit"
+  | "readiness";
 type LoadState = "loading" | "ready" | "error";
 
 const PAGE_SIZE = 10;
@@ -66,6 +70,7 @@ const TABS: Array<{ value: AdminTab; label: string }> = [
   { value: "users", label: "Пользователи" },
   { value: "quarantine", label: "Карантин" },
   { value: "audit", label: "Журнал" },
+  { value: "readiness", label: "Готовность" },
 ];
 
 const PLACE_IMPORT_CATEGORY_SLUGS = [
@@ -273,6 +278,7 @@ export default function AdminPage() {
             <QuarantinePanel token={authToken} onChanged={refreshOverview} />
           ) : null}
           {tab === "audit" ? <AuditPanel token={authToken} /> : null}
+          {tab === "readiness" ? <LaunchReadinessPanel token={authToken} /> : null}
         </div>
       </div>
     </Screen>
@@ -2588,6 +2594,147 @@ function AuditPanel({ token }: { token: string }) {
               </button>
             </div>
           ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+const READINESS_STATUS_BADGE: Record<LaunchReadinessStatus, string> = {
+  PASS: "badge badge--found",
+  WARN: "badge badge--warn",
+  FAIL: "badge badge--danger",
+};
+
+const READINESS_STATUS_LABELS: Record<LaunchReadinessStatus, string> = {
+  PASS: "Пройдено",
+  WARN: "Предупреждение",
+  FAIL: "Ошибка",
+};
+
+function LaunchReadinessPanel({ token }: { token: string }) {
+  const [status, setStatus] = useState<LoadState>("loading");
+  const [report, setReport] = useState<LaunchReadiness | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getLaunchReadiness(token)
+      .then((value) => {
+        if (cancelled) return;
+        setReport(value);
+        setError(null);
+        setStatus("ready");
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        setError(errorMessage(cause));
+        setStatus("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, reloadKey]);
+
+  function reload(): void {
+    setStatus("loading");
+    setError(null);
+    setReloadKey((value) => value + 1);
+  }
+
+  return (
+    <div className="admin-panel admin-readiness">
+      <section className="card admin-readiness__intro" aria-labelledby="admin-readiness-title">
+        <h2 className="section-title" id="admin-readiness-title">
+          Готовность к production-запуску
+        </h2>
+        <p className="form-hint">
+          Проверка эффективной конфигурации backend без показа секретов: база данных,
+          приватное S3-хранилище, антивирус, лимиты, SMTP, публичные URL, CORS,
+          документация API, геокодер, Telegram и Web Push. В профиле prod ошибки
+          блокируют запуск приложения; предупреждения означают выключенную
+          необязательную интеграцию.
+        </p>
+      </section>
+
+      {status === "loading" ? (
+        <StatePanel
+          kind="loading"
+          title="Проверяем конфигурацию"
+          description="Запрашиваем отчёт о готовности к запуску."
+        />
+      ) : null}
+
+      {status === "error" ? (
+        <>
+          <StatePanel
+            kind="error"
+            title="Не удалось получить отчёт о готовности"
+            description={error ?? "Повторите попытку чуть позже."}
+          />
+          <div className="section-actions">
+            <button type="button" className="button button--secondary" onClick={reload}>
+              Повторить
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {status === "ready" && report ? (
+        <>
+          <section
+            className={
+              report.ready
+                ? "card admin-readiness__summary admin-readiness__summary--ready"
+                : "card admin-readiness__summary admin-readiness__summary--blocked"
+            }
+            role="status"
+          >
+            <p className="admin-readiness__summary-title">
+              {report.ready
+                ? report.warnings > 0
+                  ? "Конфигурация готова с предупреждениями"
+                  : "Конфигурация готова к запуску"
+                : "Конфигурация не готова к запуску"}
+            </p>
+            <p className="admin-readiness__counts">
+              Пройдено: {report.passed}. Предупреждений: {report.warnings}. Ошибок:{" "}
+              {report.failed}.
+            </p>
+            <p className="form-hint">
+              Активный профиль: {report.profile}. В production запускайте с
+              SPRING_PROFILES_ACTIVE=prod — при ошибках приложение не стартует.
+            </p>
+            <div className="section-actions">
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={reload}
+              >
+                Обновить проверку
+              </button>
+            </div>
+          </section>
+
+          <ol className="admin-readiness__list">
+            {report.checks.map((check: LaunchReadinessCheck) => (
+              <li
+                key={check.id}
+                className={`admin-readiness__check admin-readiness__check--${check.status.toLowerCase()}`}
+              >
+                <span className={READINESS_STATUS_BADGE[check.status]}>
+                  {READINESS_STATUS_LABELS[check.status]}
+                </span>
+                <div className="admin-readiness__check-body">
+                  <p className="admin-readiness__check-title">{check.title}</p>
+                  <p className="form-hint">{check.detail}</p>
+                  <code className="admin-readiness__check-id">{check.id}</code>
+                </div>
+              </li>
+            ))}
+          </ol>
         </>
       ) : null}
     </div>

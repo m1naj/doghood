@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P3-2 pilot launch place import)
+# Architecture (ADR-0001, accepted for slice 0; updated for P3-3 production readiness guard)
 
 ## Shape
 
@@ -20,8 +20,13 @@ decision log is in [open-questions.md](open-questions.md). Architecture impact:
   `source_name`/`source_reference` (on `places` and `place_suggestions`) and
   `place_suggestions.imported_at` (`V32__place_import.sql`); approval/rejection
   stays in the existing moderation queue and audit (`PLACE_APPROVED`/
-  `PLACE_REJECTED`). Real place-base content and production operations are
-  tracked in `docs/launch-readiness.md`.
+  `PLACE_REJECTED`). **P3-3** adds `application-prod.properties` (Springdoc
+  off), `LaunchReadinessService` (15 effective-config checks without returning
+  secrets), `ProductionReadinessGuard` (active only in `prod`; fails startup
+  with failed ids only), ADMIN-only `GET /api/v1/admin/launch-readiness` and
+  `/admin` «Готовность», `.env.production.example`, and
+  `DOG_CORS_ALLOWED_ORIGINS`. Real place-base content and live production
+  operations are tracked in `docs/launch-readiness.md`.
 - **Maps (P1):** OpenStreetMap tiles + compatible geocoder behind adapters, with
   attribution and a pre-launch coverage/cost/licence check; no vendor tied to the
   place domain model.
@@ -405,7 +410,17 @@ Implemented:
   ADMIN and enter the existing moderation queue/audit flow). P3-2's admin
   import audit uses only the existing `PLACE_APPROVED`/`PLACE_REJECTED`
   actions — no import action or verification claim was invented. `moderation` owns audit records; `admin` has no duplicate
-  audit repository. `GET /api/v1/admin/quarantine` projects metadata without
+  audit repository. **P3-3** adds `com.doghood.platform.readiness`
+  (`LaunchReadinessService`, `ProductionReadinessGuard` active only in `prod`,
+  ADMIN-only `GET /api/v1/admin/launch-readiness`) and `/admin` «Готовность»:
+  the guard validates effective resolved properties (launch city, DB password,
+  HTTPS S3 endpoint/keys, demo fixtures off, ClamAV+quarantine, rate-limit
+  pepper, phone pepper/test mode, real SMTP auth/STARTTLS, sender domain,
+  public HTTPS URLs, CORS origins, API docs off, geocoder URL/User-Agent,
+  Telegram and Web Push) before the app becomes ready, logging only check ids;
+  Telegram/Web Push disabled are warnings. The `prod` profile disables
+  Springdoc unless explicitly re-enabled (which the guard then rejects).
+  `DOG_CORS_ALLOWED_ORIGINS` configures the allowed origin list. `GET /api/v1/admin/quarantine` projects metadata without
   storage keys/download URLs; `POST /api/v1/admin/quarantine/{id}/purge` delegates
   to `QuarantineService`; `overview` includes `quarantinedFiles`. After P0-4,
   admin projections replace tombstoned user emails with `NULL`, hide deleted

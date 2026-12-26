@@ -25,7 +25,9 @@ shared-dog permissions for profile, photo, health journal, attachments and
 reminders)**, plus the pilot launch foundation: **P3-1** (Novosibirsk launch
 city) and **P3-2** (ADMIN-only import of real place candidates through the
 existing moderation queue, with source attribution and duplicate skipping; no
-fabricated data). See
+fabricated data) and **P3-3** (production configuration guard with fail-fast
+`prod` profile validation and an ADMIN-only launch-readiness report covering
+secrets, storage, email, URLs, CORS, docs, geocoder, Telegram and Web Push). See
 `Doghood_Full_TZ_Superapp_2026.docx`
 (source of truth) and `Doghood_OpenCode_Master_Prompt_2026.md` (working rules).
 Product decisions that are not made yet are listed in
@@ -42,8 +44,13 @@ Key decisions:
   marks the single launch city (`cities.is_launch_city`, Novosibirsk) and the
   city picker shows the «Пилотный город» badge; since P3-2 ADMIN can import
   real place candidates with source name/reference into Новосибирск as pending,
-  hidden suggestions that moderators review manually; place coverage/import and
-  readiness work continue in `docs/launch-readiness.md`.
+  hidden suggestions that moderators review manually. Since P3-3 production
+  runs with `SPRING_PROFILES_ACTIVE=prod`: the backend fails fast on unsafe/local
+  configuration (demo fixtures, disabled antivirus, default secrets, localhost
+  mail/URLs/CORS, enabled API docs, placeholder geocoder contact), and ADMIN can
+  view the same checks at «Готовность» in `/admin`; optional Telegram/Web Push
+  are warnings when disabled. See `.env.production.example` and
+  `docs/launch-readiness.md`.
 - **Maps:** OpenStreetMap + a compatible geocoder (check coverage, cost, licence
   and attribution before launch).
 - **Community:** keep the city feed of publications; walks/meetups are not added
@@ -267,6 +274,17 @@ production antivirus endpoint (`DOG_FILES_ANTIVIRUS_MODE=clamav`,
 `DOG_FILES_ANTIVIRUS_QUARANTINE_ENABLED=true` keeps infected uploads isolated in
 a private quarantine prefix for ADMIN metadata review/purge; `disabled` scanner
 mode exists only for tests/diagnostics and must never be used in production.
+`DOG_CORS_ALLOWED_ORIGINS` overrides the backend CORS origin list (defaults to
+`http://localhost:3000,http://127.0.0.1:3000`). For production set
+`SPRING_PROFILES_ACTIVE=prod` (see `.env.production.example`): the `prod`
+profile disables Springdoc/Swagger unless explicitly overridden and runs a
+fail-fast launch-readiness guard before the app becomes ready; it refuses to
+start on local/default secrets, demo fixtures, disabled antivirus/quarantine,
+localhost or placeholder SMTP/URLs/CORS, enabled API docs, a placeholder
+geocoder User-Agent, or partial Telegram/Web Push configuration. The same
+checks (without secret values) are available to ADMIN via
+`GET /api/v1/admin/launch-readiness` and the «Готовность» tab in `/admin`;
+disabled Telegram/Web Push are warnings, not failures.
 `DOG_PLACES_DEMO_FIXTURES` controls the explicitly labelled synthetic demo
 places described below. The backend default is now `false` (production-safe:
 no fabricated places); for local demo data set
@@ -473,6 +491,7 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | GET | `/api/v1/admin/quarantine?status=&limit=&offset=` | admin | Quarantine metadata list (`QUARANTINED` default / `PURGED` / `ALL`; no storage keys or download URLs); targets include `dogId`, `lostPetReportId` or `communityPostId` |
 | POST | `/api/v1/admin/quarantine/{id}/purge` | admin | Mark quarantined file purged, delete its private object, audit `QUARANTINE_PURGED` |
 | POST | `/api/v1/admin/places/import` | admin | Import 1..100 real place candidates for the pilot launch city into the existing moderation flow (`{sourceName, sourceReference, places:[{name, categorySlug, address, lat, lon, description?, visitingRules?, phone?, website?, openingHours?}]}`): creates PENDING suggestions + hidden NEEDS_REVIEW places attributed to the calling ADMIN, skips exact duplicates (same city/category/name/address), rejects malformed batches atomically with `400 validation_error`; returns `{created, skipped, suggestionIds}` (no importer identity) |
+| GET | `/api/v1/admin/launch-readiness` | admin | Production configuration report without secret values: `{ready, profile, passed, warnings, failed, checks:[{id, status: PASS|WARN|FAIL, title, detail}]}`; checks pilot city, DB password, S3 storage, demo fixtures, antivirus, rate limit, phone pepper, SMTP, sender domain, public HTTPS URLs, CORS, API docs disabled, geocoder, Telegram and Web Push (the last two are WARN when disabled; any FAIL blocks startup under `SPRING_PROFILES_ACTIVE=prod`) |
 | GET | `/api/v1/admin/audit?limit=&offset=` | admin | Append-only audit journal newest first (actor, action, target ids, structured details); tombstoned actors/targets have emails hidden |
 
 Example:
@@ -2802,6 +2821,62 @@ until the product auth decision is made.
   launch city) and has no batch history/undo endpoint; source licence/terms
   confirmation and the actual Novosibirsk dataset remain content/ops work
   tracked in `docs/launch-readiness.md`.
+
+### Production configuration guard and readiness report (P3-3)
+
+- **Profile/guard:** `application-prod.properties` disables `springdoc.api-docs`
+  and `springdoc.swagger-ui` by default (`SPRINGDOC_API_DOCS_ENABLED` /
+  `SPRINGDOC_SWAGGER_UI_ENABLED` can only turn them back on explicitly, and
+  the readiness guard then reports `api-docs` FAIL). `ProductionReadinessGuard`
+  is active only with `SPRING_PROFILES_ACTIVE=prod`: it runs
+  `LaunchReadinessService` before the application becomes ready and throws
+  `IllegalStateException` listing only failed check ids (never secret values,
+  property values or details).
+- **Checks (15):** `launch-city` (single `is_launch_city` row, Новосибирск),
+  `datasource` (strong non-default DB password), `storage` (HTTPS non-local S3
+  endpoint, non-default access/secret keys, bucket), `demo-fixtures` (must be
+  off), `antivirus` (`clamav` + quarantine on), `rate-limit` (enabled + strong
+  non-default pepper), `phone` (strong code pepper, test email mode off),
+  `smtp` (real non-local host, auth + STARTTLS, credentials present),
+  `mail-from` (real sender domain, not `.example`/`.invalid`/`.test`/local),
+  `public-urls` (HTTPS non-local frontend base, `.../verify-email`,
+  `.../family`), `cors` (HTTPS non-local origins only, no `*`), `api-docs`
+  (disabled), `geocoding` (HTTPS base + non-placeholder User-Agent when
+  enabled; disabled is WARN), `telegram` (username+token+strong webhook secret
+  when enabled, partial/placeholder config FAIL, fully disabled WARN) and
+  `web-push` (complete VAPID pair + non-placeholder subject + allowed hosts;
+  fully disabled WARN). Password/pepper/access-key checks reject known local
+  defaults, values containing `change-me`/`replace`, values starting with `<`,
+  and secrets shorter than 24 characters.
+- **API/UI:** ADMIN-only `GET /api/v1/admin/launch-readiness` returns
+  `{ready, profile, passed, warnings, failed, checks:[{id, status, title,
+  detail}]}` with `ready = failed == 0`; other roles receive the usual
+  `401`/`403` `{code,message}` errors. `/admin` adds the ADMIN-only
+  «Готовность» tab showing summary counts/profile, per-check status badges and
+  details, loading/error/retry and refresh without displaying secrets. The
+  guard and report run in every profile (so local defaults are honestly shown
+  as FAIL), but only `prod` blocks startup.
+- **Template/tests/verification:** `.env.production.example` lists the expected
+  production variables with placeholders only (no real secrets; copied
+  placeholders fail the guard). `LaunchReadinessServiceTest` (6 tests) covers
+  pass/fail/warning cases, secret non-disclosure and guard behavior;
+  `LaunchReadinessIntegrationTest` covers ADMIN-only auth, the real launch-city
+  row, honest failure reporting, absence of secret values in the HTTP response
+  and unified `404 not_found` for missing resources (so disabled API docs no
+  longer fall through to `500`); Playwright
+  `tests/launch-readiness.spec.ts` (6 projects-tests) covers the auth gate,
+  blocked/ready+warning summaries, error/retry and mobile+desktop layout. Full
+  backend `./mvnw -B verify` passed **130 tests**; full Playwright passed
+  **182 tests**; frontend typecheck/lint/build are clean. A live check against
+  the real jar + PostgreSQL (`52 assertions`) confirmed fail-fast startup with
+  local defaults, successful `prod` startup with a complete synthetic config,
+  `ready=true` with 13 PASS / 2 WARN, `404` for disabled API docs, configured
+  CORS enforcement and no secret values in the report or logs, with zero
+  synthetic rows left after cleanup.
+- **Limits:** this guard covers backend runtime configuration only, not
+  frontend build-time `NEXT_PUBLIC_*` variables, DNS/SPF/DKIM/DMARC, TLS/WAF,
+  backup/restore drills, live provider delivery or legal/licence approvals;
+  those remain operational launch-readiness items in `docs/launch-readiness.md`.
 
 ## Checks
 

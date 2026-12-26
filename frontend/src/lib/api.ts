@@ -852,6 +852,24 @@ export type AdminOverview = {
   quarantinedFiles: number;
 };
 
+export type LaunchReadinessStatus = "PASS" | "WARN" | "FAIL";
+
+export type LaunchReadinessCheck = {
+  id: string;
+  status: LaunchReadinessStatus;
+  title: string;
+  detail: string;
+};
+
+export type LaunchReadiness = {
+  ready: boolean;
+  profile: string;
+  passed: number;
+  warnings: number;
+  failed: number;
+  checks: LaunchReadinessCheck[];
+};
+
 export type QuarantineStatus = "QUARANTINED" | "PURGED";
 
 export type AdminQuarantineItem = {
@@ -2191,6 +2209,14 @@ export const api = {
 
   getAdminOverview(token: string) {
     return request<AdminOverview>("/api/v1/admin/overview", { method: "GET" }, token);
+  },
+
+  getLaunchReadiness(token: string) {
+    return request<LaunchReadiness>(
+      "/api/v1/admin/launch-readiness",
+      { method: "GET" },
+      token,
+    );
   },
 
   getAdminPublications(
