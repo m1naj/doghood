@@ -39,7 +39,8 @@ public record RateLimitProperties(
         Rule phoneCodeUser,
         Rule phoneCodePhone,
         Rule followUser,
-        Rule profileUpdateUser
+        Rule profileUpdateUser,
+        Rule changePasswordUser
 ) {
 
     public record Rule(int limit, Duration window) {
@@ -76,6 +77,7 @@ public record RateLimitProperties(
         phoneCodePhone = require(phoneCodePhone, "phone-code-phone");
         followUser = require(followUser, "follow-user");
         profileUpdateUser = require(profileUpdateUser, "profile-update-user");
+        changePasswordUser = require(changePasswordUser, "change-password-user");
     }
 
     public Rule ruleFor(RateLimitRule rule) {
@@ -106,6 +108,7 @@ public record RateLimitProperties(
             case PHONE_CODE_USER -> phoneCodeUser;
             case PHONE_CODE_PHONE -> phoneCodePhone;
             case FOLLOW_USER -> followUser;
+            case CHANGE_PASSWORD_USER -> changePasswordUser;
             case PROFILE_UPDATE_USER -> profileUpdateUser;
         };
     }

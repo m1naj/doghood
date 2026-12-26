@@ -1,14 +1,39 @@
+/* Doghood design tokens — calm, tactile mobile-first UI with light/dark themes. */
 :root {
-  --color-bg: #f7f7f5;
+  color-scheme: light;
+
+  --color-bg: #f4f6f3;
+  --color-bg-elevated: #eef2ef;
   --color-surface: #ffffff;
-  --color-text: #1b2422;
-  --color-text-muted: #5c6b66;
-  --color-border: #dfe5e1;
-  --color-primary: #166b5b;
-  --color-primary-hover: #12584b;
+  --color-surface-2: #eef2ef;
+  --color-surface-3: #e4eae6;
+  --color-text: #12201b;
+  --color-text-muted: #5f6f68;
+  --color-text-soft: #88968f;
+  --color-border: rgba(18, 32, 27, 0.09);
+  --color-border-strong: rgba(18, 32, 27, 0.16);
+  --color-primary: #1d7a63;
+  --color-primary-hover: #166552;
   --color-primary-contrast: #ffffff;
-  --color-danger: #a33232;
-  --color-focus: #166b5b;
+  --color-primary-soft: rgba(29, 122, 99, 0.1);
+  --color-primary-softer: rgba(29, 122, 99, 0.06);
+  --color-primary-border: rgba(29, 122, 99, 0.24);
+  --color-accent: #e99a4f;
+  --color-accent-soft: rgba(233, 154, 79, 0.16);
+  --color-danger: #c34a4a;
+  --color-danger-hover: #a83a3a;
+  --color-danger-soft: rgba(195, 74, 74, 0.1);
+  --color-danger-border: rgba(195, 74, 74, 0.3);
+  --color-on-danger: #ffffff;
+  --color-warning: #b7791f;
+  --color-warning-soft: #fbf4e4;
+  --color-warning-text: #6b4a05;
+  --color-warning-border: #ebd8b4;
+  --color-muted-soft: rgba(95, 111, 104, 0.12);
+  --color-focus: #1d7a63;
+  --color-glass: rgba(255, 255, 255, 0.82);
+  --color-overlay: rgba(10, 20, 16, 0.42);
+  --color-success: #1d7a63;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -17,16 +42,66 @@
   --space-5: 24px;
   --space-6: 32px;
 
-  --radius-sm: 8px;
-  --radius-md: 14px;
-  --radius-lg: 20px;
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 26px;
+  --radius-xl: 32px;
+  --radius-pill: 999px;
 
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-size-body: 16px;
   --font-size-small: 14px;
-  --font-size-caption: 13px;
+  --font-size-caption: 12.5px;
 
-  --shadow-card: 0 1px 2px rgba(27, 36, 34, 0.06), 0 8px 24px rgba(27, 36, 34, 0.04);
-  --nav-height: 64px;
-  --content-width: 720px;
+  --shadow-card: 0 1px 2px rgba(16, 32, 26, 0.04), 0 10px 30px rgba(16, 32, 26, 0.05);
+  --shadow-float: 0 10px 34px rgba(16, 32, 26, 0.14), 0 2px 6px rgba(16, 32, 26, 0.06);
+  --shadow-nav: 0 12px 40px rgba(16, 32, 26, 0.16);
+  --nav-height: 66px;
+  --content-width: 560px;
+  --ambient-a: rgba(94, 211, 176, 0.2);
+  --ambient-b: rgba(233, 154, 79, 0.13);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-bg: #0b100e;
+  --color-bg-elevated: #101713;
+  --color-surface: #131a17;
+  --color-surface-2: #1b2420;
+  --color-surface-3: #24302b;
+  --color-text: #f2f6f4;
+  --color-text-muted: #9aa9a2;
+  --color-text-soft: #71817a;
+  --color-border: rgba(255, 255, 255, 0.08);
+  --color-border-strong: rgba(255, 255, 255, 0.15);
+  --color-primary: #5ed3b0;
+  --color-primary-hover: #7adfc1;
+  --color-primary-contrast: #06231b;
+  --color-primary-soft: rgba(94, 211, 176, 0.14);
+  --color-primary-softer: rgba(94, 211, 176, 0.08);
+  --color-primary-border: rgba(94, 211, 176, 0.3);
+  --color-accent: #ffb877;
+  --color-accent-soft: rgba(255, 184, 119, 0.16);
+  --color-danger: #ff7a7a;
+  --color-danger-hover: #ff9797;
+  --color-danger-soft: rgba(255, 122, 122, 0.14);
+  --color-danger-border: rgba(255, 122, 122, 0.32);
+  --color-on-danger: #2b0909;
+  --color-warning: #f2b65a;
+  --color-warning-soft: rgba(242, 182, 90, 0.14);
+  --color-warning-text: #f8d49a;
+  --color-warning-border: rgba(242, 182, 90, 0.32);
+  --color-muted-soft: rgba(154, 169, 162, 0.14);
+  --color-focus: #5ed3b0;
+  --color-glass: rgba(19, 26, 23, 0.8);
+  --color-overlay: rgba(0, 0, 0, 0.6);
+  --color-success: #5ed3b0;
+
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03), 0 14px 34px rgba(0, 0, 0, 0.24);
+  --shadow-float: 0 16px 44px rgba(0, 0, 0, 0.45);
+  --shadow-nav: 0 16px 44px rgba(0, 0, 0, 0.5);
+  --ambient-a: rgba(94, 211, 176, 0.14);
+  --ambient-b: rgba(255, 184, 119, 0.08);
 }

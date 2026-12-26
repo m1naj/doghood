@@ -5,6 +5,7 @@ import { use, useEffect, useState } from "react";
 import { AuthorAvatar, authorDisplayName } from "@/components/AuthorLink";
 import { PostPhotoGrid } from "@/components/PostPhotoGrid";
 import { Screen } from "@/components/Screen";
+import { SettingsGearLink } from "@/components/SettingsGearLink";
 import { StatePanel } from "@/components/StatePanel";
 import {
   ApiError,
@@ -202,7 +203,11 @@ function PublicAuthorProfileView({
   const loginHref = `/login?next=${encodeURIComponent(`/u/${profile.username}`)}`;
 
   return (
-    <Screen title={displayName} subtitle="Публичный профиль автора">
+    <Screen
+      title={displayName}
+      subtitle="Публичный профиль автора"
+      action={profile.self ? <SettingsGearLink /> : undefined}
+    >
       <div className="author-profile-page">
         <section className="author-profile card" aria-label="Профиль автора">
           <div className="author-profile__top">

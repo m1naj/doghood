@@ -27,6 +27,7 @@ public enum RateLimitRule {
     PHONE_CODE_USER("phone-code-user"),
     PHONE_CODE_PHONE("phone-code-phone"),
     FOLLOW_USER("follow-user"),
+    CHANGE_PASSWORD_USER("change-password-user"),
     PROFILE_UPDATE_USER("profile-update-user");
 
     private final String key;

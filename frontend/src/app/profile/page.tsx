@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AuthorAvatar, authorDisplayName } from "@/components/AuthorLink";
 import { CityPicker } from "@/components/CityPicker";
 import { Screen } from "@/components/Screen";
+import { SettingsGearLink } from "@/components/SettingsGearLink";
 import { StatePanel } from "@/components/StatePanel";
 import {
   api,
@@ -262,7 +263,11 @@ export default function ProfilePage() {
   }
 
   return (
-    <Screen title="Профиль" subtitle="Аккаунт, семья и приватность">
+    <Screen
+      title="Профиль"
+      subtitle="Аккаунт, семья и приватность"
+      action={<SettingsGearLink />}
+    >
       <div className="profile-stack">
         <div className="profile-card card">
           <dl className="profile-list">

@@ -86,7 +86,13 @@ adds response security headers to backend + frontend (`SecurityConfig`,
 `next.config.ts`), `SecurityHeadersIntegrationTest`, Playwright
 `tests/security-headers.spec.ts` and `docs/security-release-audit.md`
 (engineering self-audit; `npm audit` clean; CSP/TLS-at-edge, backend SCA,
-legal/pen-test/admin 2FA remain open). The
+legal/pen-test/admin 2FA remain open). **D1** is the first full mobile-first
+design refresh: light/dark token system with system/light/dark preference
+(`localStorage` UI-only), `/settings` hub reached from the profile gear
+(appearance, password change `PATCH /api/v1/me/password` with
+`change-password-user` rate limit and other-session revocation, notifications
+and account links), floating glass bottom dock, redesigned home and seamless
+community feed; details in `docs/design-system.md`. The
 product
 owner changed decision #4 for trusted authors: regular users stay pre-moderated,
 while the trusted flag bypasses moderation for those content types, and since

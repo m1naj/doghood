@@ -17,14 +17,14 @@ export default function HomePage() {
   const [error, setError] = useState<string | null>(null);
 
   const needsOnboarding = Boolean(token && profile && !profile.onboardingCompleted);
-  const canLoad = Boolean(token && !needsOnboarding);
 
   useEffect(() => {
     if (!token || needsOnboarding) return;
 
     let cancelled = false;
 
-    api.getReminders(token)
+    api
+      .getReminders(token)
       .then((items) => {
         if (cancelled) return;
         setReminders(items);
@@ -46,126 +46,151 @@ export default function HomePage() {
     .slice(0, 3);
 
   return (
-    <Screen title="Добрый день" subtitle="Ваш день с собакой">
-      {!token ? (
-        <StatePanel
-          kind="empty"
-          title="Напоминаний пока нет"
-          description="Войдите или создайте аккаунт, добавьте профиль собаки — здесь появятся ближайшие напоминания."
-          action={{ href: "/login", label: "Войти" }}
-        />
-      ) : needsOnboarding ? (
-        <StatePanel
-          kind="disabled"
-          title="Настройте профиль"
-          description="Выберите город и язык — затем здесь появятся напоминания."
-          action={{ href: "/onboarding", label: "Настроить профиль" }}
-        />
-      ) : status === "loading" || status === "idle" ? (
-        <StatePanel kind="loading" title="Загружаем напоминания" description="Подождите немного." />
-      ) : status === "error" ? (
-        <>
+    <Screen title="Добрый день" subtitle="Ваш день с питомцем">
+      <div className="home-page">
+        {!token ? (
+          <>
+            <section className="home-hero card" aria-labelledby="home-hero-title">
+              <span className="home-hero__eyebrow">Doghood</span>
+              <h2 className="home-hero__title" id="home-hero-title">
+                Всё о собаке — в одном спокойном месте
+              </h2>
+              <p className="home-hero__text">
+                Здоровье, напоминания, прогулки и люди рядом. Войдите, чтобы открыть
+                профиль питомца и городскую ленту.
+              </p>
+              <div className="home-hero__actions">
+                <Link className="button button--primary" href="/login">
+                  Войти
+                </Link>
+                <Link className="button button--secondary" href="/register">
+                  Создать аккаунт
+                </Link>
+              </div>
+            </section>
+
+            <section className="home-reminders card" aria-labelledby="nearest-reminders-title">
+              <div className="section-header">
+                <h2 className="section-title" id="nearest-reminders-title">
+                  Ближайшие напоминания
+                </h2>
+              </div>
+              <StatePanel
+                kind="empty"
+                title="Напоминаний пока нет"
+                description="Войдите, чтобы создать профиль собаки и собрать уход в одном месте."
+                action={{ href: "/login", label: "Войти" }}
+              />
+            </section>
+          </>
+        ) : needsOnboarding ? (
+          <StatePanel
+            kind="disabled"
+            title="Профиль питомца"
+            description="Выберите город и язык — потом можно добавить первую собаку и напоминания."
+            action={{ href: "/onboarding", label: "Продолжить профиль" }}
+          />
+        ) : status === "loading" || status === "idle" ? (
+          <StatePanel kind="loading" title="Загружаем напоминания" description="Подождите немного." />
+        ) : status === "error" ? (
           <StatePanel
             kind="error"
             title="Не удалось загрузить напоминания"
-            description={error ?? "Попробуйте открыть страницу ещё раз."}
-            action={{ href: "/dog", label: "Открыть профили собак" }}
+            description={error ?? "Попробуйте открыть профиль ещё раз."}
+            action={{ href: "/dog", label: "Открыть собаку" }}
           />
-        </>
-      ) : activeReminders.length === 0 ? (
-        <StatePanel
-          kind="empty"
-          title="Напоминаний пока нет"
-          description="Добавьте профиль собаки и создайте первое напоминание — оно появится на этом экране."
-          action={{
-            href: "/dog",
-            label: "Открыть профиль собаки",
-          }}
-        />
-      ) : (
-        <section aria-labelledby="nearest-reminders-title">
-          <div className="section-header">
-            <h2 className="section-title" id="nearest-reminders-title">
-              Ближайшие напоминания
-            </h2>
-            <Link className="section-link" href="/dog">
-              Все собаки
-            </Link>
-          </div>
-          <div className="reminder-list">
-            {activeReminders.map((item) => (
-              <Link
-                key={item.id}
-                className="reminder-card card"
-                href={`/dog/${item.dogId}/reminders`}
-              >
-                <span className="reminder-card__title">{item.title}</span>
-                <span className="reminder-card__due">
-                  {formatReminderDue(item.dueAt, item.timeZone)}
-                </span>
-                <span className="reminder-card__meta">
-                  {item.dogName} · {recurrenceLabel(item.recurrence)}
-                </span>
+        ) : (
+          <section className="home-reminders card" aria-labelledby="nearest-reminders-title">
+            <div className="section-header">
+              <h2 className="section-title" id="nearest-reminders-title">
+                Ближайшие напоминания
+              </h2>
+              <Link className="section-link" href="/dog">
+                Моему питомцу
               </Link>
-            ))}
+            </div>
+            {activeReminders.length === 0 ? (
+              <StatePanel
+                kind="empty"
+                title="Напоминаний пока нет"
+                description="Добавьте профиль собаки и создайте первое напоминание — оно появится на этом экране."
+                action={{ href: "/dog", label: "Добавить первую собаку" }}
+              />
+            ) : (
+              <div className="reminder-list">
+                {activeReminders.map((item) => (
+                  <Link
+                    key={item.id}
+                    className="reminder-card"
+                    href={`/dog/${item.dogId}/reminders`}
+                  >
+                    <span className="reminder-card__icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z" />
+                        <path d="M10 21h4" />
+                      </svg>
+                    </span>
+                    <span className="reminder-card__content">
+                      <span className="reminder-card__title">{item.title}</span>
+                      <span className="reminder-card__meta">
+                        {item.dogName} · {recurrenceLabel(item.recurrence)}
+                      </span>
+                    </span>
+                    <span className="reminder-card__due">
+                      {formatReminderDue(item.dueAt, item.timeZone)}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        <section className="home-discover" aria-labelledby="home-discover-title">
+          <div className="section-header">
+            <h2 className="section-title" id="home-discover-title">
+              Рядом с вами
+            </h2>
+          </div>
+          <div className="home-quick-grid">
+            <Link className="home-quick-card" href="/map">
+              <span className="home-quick-card__icon home-quick-card__icon--green" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 21s7-5.2 7-11a7 7 0 1 0-14 0c0 5.8 7 11 7 11Z" />
+                  <circle cx="12" cy="10" r="2.5" />
+                </svg>
+              </span>
+              <span className="home-quick-card__title">Места рядом</span>
+              <span className="home-quick-card__hint">Парки, клиники, груминг и прогулки</span>
+            </Link>
+            <Link className="home-quick-card" href="/lost-pets">
+              <span className="home-quick-card__icon home-quick-card__icon--amber" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="11" cy="11" r="6.5" />
+                  <path d="m16 16 4.5 4.5" />
+                </svg>
+              </span>
+              <span className="home-quick-card__title">Потеряшки</span>
+              <span className="home-quick-card__hint">Помочь найти или сообщить о находке</span>
+            </Link>
+            <Link
+              className="home-quick-card"
+              href="/dogs"
+              aria-label="Открыть каталог публичных собак"
+            >
+              <span className="home-quick-card__icon home-quick-card__icon--blue" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="7.5" cy="9" r="2.2" />
+                  <circle cx="16.5" cy="9" r="2.2" />
+                  <path d="M12 11c-3.2 0-5.5 2.6-5.5 5.2 0 1.6 1.2 2.8 2.8 2.8h5.4c1.6 0 2.8-1.2 2.8-2.8C17.5 13.6 15.2 11 12 11Z" />
+                </svg>
+              </span>
+              <span className="home-quick-card__title">Публичные собаки</span>
+              <span className="home-quick-card__hint">Каталог питомцев, открытых хозяевами</span>
+            </Link>
           </div>
         </section>
-      )}
-
-      {canLoad ? (
-        <div className="section-actions">
-          {status === "ready" && activeReminders.length > 0 ? (
-            <Link className="button button--secondary" href="/dog">
-              Мои собаки
-            </Link>
-          ) : null}
-        </div>
-      ) : null}
-
-      <section className="home-places-entry card" aria-labelledby="home-places-title">
-        <div>
-          <h2 className="section-title" id="home-places-title">
-            Места рядом
-          </h2>
-          <p className="form-hint">
-            Найдите парки, площадки и кафе, куда можно с собакой. Демо-карточки
-            явно помечены и не считаются проверенными.
-          </p>
-        </div>
-        <Link className="button button--secondary" href="/map">
-          Открыть поиск мест
-        </Link>
-      </section>
-
-      <section className="home-lost-pets-entry card" aria-labelledby="home-lost-pets-title">
-        <div>
-          <h2 className="section-title" id="home-lost-pets-title">
-            Потеряшки
-          </h2>
-          <p className="form-hint">
-            Объявления о пропавших и найденных собаках вашего города. Приблизительная зона
-            вместо точного адреса, публикация после проверки модератором.
-          </p>
-        </div>
-        <Link className="button button--secondary" href="/lost-pets">
-          Открыть объявления
-        </Link>
-      </section>
-
-      <section className="home-public-dogs-entry card" aria-labelledby="home-public-dogs-title">
-        <div>
-          <h2 className="section-title" id="home-public-dogs-title">
-            Публичные карточки
-          </h2>
-          <p className="form-hint">
-            Каталог собак, чьи владельцы сами открыли карточку для других. Поиск по городу,
-            кличке и породе; заметки, документы и контакты остаются скрыты.
-          </p>
-        </div>
-        <Link className="button button--secondary" href="/dogs">
-          Открыть каталог
-        </Link>
-      </section>
+      </div>
     </Screen>
   );
 }

@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P3-5 security headers + release audit)
+# Architecture (ADR-0001, accepted for slice 0; updated for D1 mobile design refresh)
 
 ## Shape
 
@@ -35,8 +35,15 @@ decision log is in [open-questions.md](open-questions.md). Architecture impact:
   strict-origin-when-cross-origin, permissions policy, COOP), tests plus the
   engineering self-audit/open-items document `docs/security-release-audit.md`
   (no blocking CSP yet; TLS/CSP/edge, backend SCA, legal and pen-test remain
-  external). Real place-base content and live production operations
-  are tracked in `docs/launch-readiness.md`.
+  external). **D1 design refresh** adds `design-system/tokens.css` light/dark
+  token sets, `design-system/redesign.css`, `lib/theme-store.tsx` + pre-paint
+  theme script, `/settings` (gear icon on own public profile and `/profile`;
+  theme picker, password change via `PATCH /api/v1/me/password` with
+  `change-password-user` rate limit and other-session revocation, notifications
+  and account links), floating glass bottom nav, redesigned home, seamless
+  community feed, profile and shared component language across all pages
+  (`docs/design-system.md`). Real place-base content and live production
+  operations are tracked in `docs/launch-readiness.md`.
 - **Maps (P1):** OpenStreetMap tiles + compatible geocoder behind adapters, with
   attribution and a pre-launch coverage/cost/licence check; no vendor tied to the
   place domain model.

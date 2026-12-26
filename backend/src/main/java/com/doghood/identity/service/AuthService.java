@@ -1,6 +1,7 @@
 package com.doghood.identity.service;
 
 import com.doghood.identity.api.dto.AuthResponse;
+import com.doghood.identity.api.dto.ChangePasswordRequest;
 import com.doghood.identity.api.dto.LoginRequest;
 import com.doghood.identity.api.dto.RegisterRequest;
 import com.doghood.identity.api.dto.RegisterResponse;
@@ -8,7 +9,9 @@ import com.doghood.identity.api.exception.AccountBlockedException;
 import com.doghood.identity.api.exception.DuplicateEmailException;
 import com.doghood.identity.api.exception.EmailNotVerifiedException;
 import com.doghood.identity.api.exception.InvalidCredentialsException;
+import com.doghood.identity.api.exception.InvalidCurrentPasswordException;
 import com.doghood.identity.api.exception.InvalidVerificationTokenException;
+import com.doghood.identity.api.exception.PasswordUnchangedException;
 import com.doghood.identity.domain.AppUser;
 import com.doghood.identity.domain.AuthSession;
 import com.doghood.identity.domain.EmailVerificationToken;
@@ -18,6 +21,8 @@ import com.doghood.identity.repo.EmailVerificationTokenRepository;
 import com.doghood.notifications.email.EmailOutboxService;
 import com.doghood.owner.api.dto.OwnerProfileResponse;
 import com.doghood.owner.service.OwnerProfileService;
+import com.doghood.platform.ratelimit.RateLimitRule;
+import com.doghood.platform.ratelimit.RateLimitService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -38,6 +43,7 @@ public class AuthService {
     private final TokenService tokens;
     private final OwnerProfileService profiles;
     private final EmailOutboxService emailOutbox;
+    private final RateLimitService rateLimits;
     private final Duration sessionTtl;
     private final Duration verificationTtl;
     private final Duration resendCooldown;
@@ -51,6 +57,7 @@ public class AuthService {
             TokenService tokens,
             OwnerProfileService profiles,
             EmailOutboxService emailOutbox,
+            RateLimitService rateLimits,
             @Value("${doghood.auth.session-ttl:PT12H}") Duration sessionTtl,
             @Value("${doghood.auth.verification-ttl:PT24H}") Duration verificationTtl,
             @Value("${doghood.auth.resend-cooldown:PT60S}") Duration resendCooldown,
@@ -77,6 +84,7 @@ public class AuthService {
         this.tokens = tokens;
         this.profiles = profiles;
         this.emailOutbox = emailOutbox;
+        this.rateLimits = rateLimits;
         this.sessionTtl = sessionTtl;
         this.verificationTtl = verificationTtl;
         this.resendCooldown = resendCooldown;
@@ -170,6 +178,32 @@ public class AuthService {
     public void logout(String token) {
         sessions.findByTokenHashAndRevokedAtIsNull(tokens.hash(token))
                 .ifPresent(session -> session.revoke(Instant.now()));
+    }
+
+    /**
+     * Changes the password after verifying the current one. All other active
+     * sessions are revoked; the session that performed the change stays valid.
+     * Attempts are rate-limited per user and raw passwords are never logged.
+     */
+    @Transactional
+    public void changePassword(UUID userId, String currentToken, ChangePasswordRequest request) {
+        rateLimits.enforce(RateLimitRule.CHANGE_PASSWORD_USER, "user", userId.toString());
+        AppUser user = users.findById(userId)
+                .filter(candidate -> !candidate.isDeleted() && candidate.isEnabled())
+                .orElseThrow(InvalidCredentialsException::new);
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new InvalidCurrentPasswordException();
+        }
+        if (passwordEncoder.matches(request.newPassword(), user.getPasswordHash())) {
+            throw new PasswordUnchangedException();
+        }
+        user.changePassword(passwordEncoder.encode(request.newPassword()));
+        users.save(user);
+        sessions.revokeAllForUserExceptTokenHash(
+                user.getId(),
+                tokens.hash(currentToken),
+                Instant.now()
+        );
     }
 
     private void issueVerificationEmail(AppUser user, Instant now) {

@@ -93,6 +93,13 @@ public class AppUser {
         return passwordHash;
     }
 
+    public void changePassword(String newPasswordHash) {
+        if (newPasswordHash == null || newPasswordHash.isBlank()) {
+            throw new IllegalArgumentException("Password hash is required");
+        }
+        this.passwordHash = newPasswordHash;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }

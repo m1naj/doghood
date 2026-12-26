@@ -31,7 +31,10 @@ secrets, storage, email, URLs, CORS, docs, geocoder, Telegram and Web Push)
 and **P3-4** (PostgreSQL/MinIO backup and restore-drill scripts with checksum
 manifests, temporary restore verification and cleanup) and **P3-5** (baseline
 API/frontend security headers plus a security/release audit with open external
-items). See
+items) and the first full mobile-first design refresh **D1** (light/dark theme
+system, settings hub with the gear in the profile, password change and
+notifications entry, floating glass bottom dock, seamless feed and new visual
+language across every page; see `docs/design-system.md`). See
 `Doghood_Full_TZ_Superapp_2026.docx`
 (source of truth) and `Doghood_OpenCode_Master_Prompt_2026.md` (working rules).
 Product decisions that are not made yet are listed in
@@ -469,7 +472,8 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | DELETE | `/api/v1/profiles/{username}/follow` | yes | Unfollow an author (idempotent); `200 {following:false,followersCount,followingCount}`; same self/missing/rate-limit rules |
 | GET | `/api/v1/profiles/{username}/followers?limit=&offset=` | no | Public followers list newest-follow first: `{items:[{author, following, self}], total, limit, offset}` where `author` is the public summary; deleted/disabled profiles and authors hidden by mutual blocks are excluded before total/paging; guests get `following:false`/`self:false`; `limit` 1..50 default 20, `offset` 0..10000, invalid `400 invalid_filter`; hidden/missing profile `404 profile_not_found`; `public-read` rate limit (P2-12) |
 | GET | `/api/v1/profiles/{username}/following?limit=&offset=` | no | Public following list newest-follow first with the same shape/filtering/paging/errors/rate limit (P2-12) |
-| PATCH | `/api/v1/me/profile` | yes | Update own public profile `{username, displayName?, bio?}`: username normalized lowercase (3–30 `[a-z0-9._]`, starts/ends alphanumeric, no `..`), display name 1–80, bio 1–300 (plain text, optional newlines); `400 validation_error`, duplicate `409 username_taken`; `profile-update-user` 20/h; returns own `OwnerProfileResponse` |
+| PATCH | `/api/v1/me/profile` | yes | Update own public profile `{username, displayName?, bio?}`: username normalized lowercase (3-30 `[a-z0-9._]`, starts/ends alphanumeric, no `..`), display name 1-80, bio 1-300 (plain text, optional newlines); `400 validation_error`, duplicate `409 username_taken`; `profile-update-user` 20/h; returns own `OwnerProfileResponse` |
+| PATCH | `/api/v1/me/password` | yes | Change account password `{currentPassword, newPassword}` (new 8..128 chars): verifies current password (`403 invalid_password`), rejects same password (`400 password_unchanged`), updates BCrypt hash, keeps the current session and revokes all other sessions; `204`; `change-password-user` 5/h (hashed per-user identifier), raw passwords never logged |
 | PUT | `/api/v1/me/profile/avatar` | yes | Upload/replace own avatar (`multipart file`, JPEG/PNG/WebP ≤10 MB, AV fail-closed, EXIF/GPS/comment stripping, private signed URL); returns own `OwnerProfileResponse`; `upload-user` limit; infected uploads quarantined under `avatarUserId` |
 | DELETE | `/api/v1/me/profile/avatar` | yes | Remove own avatar (idempotent `200`), deleting the private object after commit; returns own `OwnerProfileResponse` with `avatar:null` |
 | POST | `/api/v1/blocks` | yes | Block the author of currently public content (`{targetType, targetId}` with `COMMUNITY_POST`, `COMMUNITY_COMMENT`, `LOST_PET_REPORT`, `PLACE_REVIEW`, `PLACE_COMMENT` or `PUBLIC_DOG_CARD`); `201 {id,targetType,createdAt}` with no author/post identity; own `400 block_own_content`, pending/private/hidden/unknown `404 block_target_not_found`, duplicate `409 block_already_exists`; rate-limited by `block-user`; blocks apply mutually across all six surfaces (P2-1/P2-2/P2-4/P2-6) |
@@ -831,6 +835,7 @@ until the product auth decision is made.
   | `community-comment-user` | 30/h | creating a comment on a community post per authenticated user (P2-4) |
   | `community-reaction-user` | 120/h | setting/switching/removing a reaction on a community post or comment per authenticated user (P2-5) |
   | `place-comment-user` | 20/h | creating a comment on a place card per authenticated user (P2-6) |
+  | `change-password-user` | 5/h | password-change attempts per authenticated user (hashed identifier; D1 settings) |
   | `phone-code-user` / `phone-code-phone` | 5/h / 5/h | requesting a Telegram verification link per authenticated user / processing a phone contact for a normalized phone number (also used by the legacy email-code test mode) (P2-3, P2-7) |
   | `upload-user` | 30/h | dog photo, health attachment, lost-pet report photo, community post photo, community comment photo and profile avatar uploads per authenticated user (before file validation/scan; P2-8/P2-9/P2-10 reuse it) |
   | `follow-user` | 60/h | following/unfollowing an author (`POST/DELETE /api/v1/profiles/{username}/follow`) per authenticated user (P2-9) |
@@ -2987,6 +2992,43 @@ until the product auth decision is made.
   typecheck/lint/build clean. App restarted afterwards with the new backend jar
   and frontend production build.
 
+### Design refresh D1: themes, settings and seamless feed
+
+- **Theme system:** `design-system/tokens.css` now defines complete light and
+  dark token sets; `ui.css` was migrated off hardcoded colors and
+  `design-system/redesign.css` (loaded last) provides the new mobile-first visual
+  language. `ThemeProvider` (`lib/theme-store.tsx`, `useSyncExternalStore`) and an
+  inline pre-paint boot script support «Системная / Светлая / Тёмная» themes
+  persisted in `localStorage["doghood-theme"]` (device UI preference only),
+  live `prefers-color-scheme` changes, cross-tab sync and dynamic
+  `theme-color`. Native controls/scrollbars follow `color-scheme`.
+- **Settings hub `/settings`:** gear icon (`SettingsGearLink`, aria-label
+  «Настройки») in the header of the owner's public profile and `/profile`.
+  Sections: appearance (3 accessible theme buttons with `aria-pressed`),
+  security (change-password form with client validation + server error/success
+  states), notifications (link to full `/notifications` preferences/Push),
+  account/profile and blocked authors. Backend adds
+  `PATCH /api/v1/me/password` (`ChangePasswordRequest`, BCrypt verification,
+  same-password rejection, other sessions revoked while the current one stays
+  valid, `change-password-user` 5/h rate limit, no password logging) and
+  `ChangePasswordIntegrationTest`.
+- **Shell/feed/profile:** floating translucent glass bottom dock with active
+  pill; max content width 560px; redesigned home (guest hero, nearest
+  reminders, discovery tiles), seamless community feed (no per-post cards,
+  hairline dividers, full-bleed 1:1/4:5 photo grid, subtle reaction pills,
+  rounded inline comments panel, compact report/block pills), modern
+  own/public profile with post grid and gear, and token-driven restyling of
+  every remaining page (map/places, lost pets, dogs, family, notifications,
+  blocks, moderation, admin, auth/onboarding).
+- **Docs/tests:** visual system, tokens, UX decisions and open design follow-ups
+  are in `docs/design-system.md`. Playwright adds
+  `tests/settings-theme.spec.ts` (gear → settings, theme computed color and
+  persistence after reload, password validation/error/success); full suite
+  passed **194 tests** (mobile + desktop), frontend typecheck/lint/build clean,
+  backend full verify passed **133 tests** (includes password change). No
+  server-side permissions changed beyond the new password endpoint and rate
+  limit rule.
+
 ## Checks
 
 ```bash
@@ -3006,7 +3048,7 @@ runners provide Docker for the Testcontainers tests.
 backend/    Spring Boot modular monolith (Java 21), Flyway, PostgreSQL/PostGIS
 frontend/   Next.js + TypeScript PWA, design system, app shell and app flows
 scripts/    ops/*.mjs local/staging backup + restore-drill tools (Node + Docker)
-docs/       Architecture decisions, open questions, launch readiness, operations, security audit
+docs/       Architecture decisions, open questions, launch readiness, operations, security audit, design system
 docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
 ```
 

@@ -1020,6 +1020,7 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   geocoding_unavailable:
     "Поиск по адресу временно недоступен. Попробуйте позже или выберите точку на карте.",
   invalid_password: "Неверный пароль. Введите текущий пароль аккаунта.",
+  password_unchanged: "Новый пароль должен отличаться от текущего.",
   confirmation_mismatch: "Для подтверждения введите слово УДАЛИТЬ заглавными буквами.",
   account_not_found: "Аккаунт не найден или уже удалён.",
   invalid_verification_token:
@@ -1245,6 +1246,17 @@ export const api = {
       {
         method: "POST",
         body: JSON.stringify({ password, confirmation }),
+      },
+      token,
+    );
+  },
+
+  changePassword(token: string, input: { currentPassword: string; newPassword: string }) {
+    return request<void>(
+      "/api/v1/me/password",
+      {
+        method: "PATCH",
+        body: JSON.stringify(input),
       },
       token,
     );

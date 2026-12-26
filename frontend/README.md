@@ -15,6 +15,30 @@ npm test           # Playwright E2E (mobile + desktop)
 
 Playwright browsers are required once: `npx playwright install chromium`.
 
+## Design refresh D1 (mobile-first, 2026-12-26)
+
+- **Theme:** complete light/dark tokens in `src/design-system/tokens.css`;
+  `redesign.css` loaded after `ui.css` defines the new component language;
+  `ThemeProvider` (`src/lib/theme-store.tsx`) + pre-paint inline script in
+  `app/layout.tsx` support «Системная / Светлая / Тёмная» (localStorage
+  `doghood-theme`, default system, live `prefers-color-scheme`, no theme flash).
+- **Settings `/settings`:** opened by the gear icon `SettingsGearLink` in the
+  header of own `/u/{username}` and `/profile`. Contains theme picker,
+  change-password form (`PATCH /api/v1/me/password`), notifications link
+  (`/notifications`), account/profile link and blocked authors link.
+- **Shell:** floating glass bottom dock (5 tabs, active pill, safe-area
+  aware); max content width 560px; centered dock on desktop.
+- **Pages:** home dashboard (guest hero, reminders, discovery tiles), seamless
+  community feed (hairline-separated posts, full-bleed photo grid, subtle
+  reaction pills, rounded comments panel, compact action pills), modern own/
+  public profile with post grid, and token-driven restyling of all existing
+  screens via shared card/button/form/state components. No functionality was
+  removed; helper copy is clamped/hidden where non-essential.
+- **Tests:** `tests/settings-theme.spec.ts` covers gear → settings, theme
+  switch/persistence/computed color and password validation/error/success.
+  Full Playwright suite: **194 passed** (mobile + desktop).
+- Design rationale and open visual follow-ups: `../docs/design-system.md`.
+
 ## Current scope
 
 Searchable auth/onboarding: registration creates an unverified account and
