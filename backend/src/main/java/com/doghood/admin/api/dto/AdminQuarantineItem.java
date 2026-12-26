@@ -18,6 +18,7 @@ public record AdminQuarantineItem(
         UUID communityPostId,
         UUID avatarUserId,
         UUID communityCommentId,
+        UUID placeId,
         String mimeType,
         long sizeBytes,
         String signature,

@@ -496,10 +496,36 @@ export type PlaceCommentPage = {
   offset: number;
 };
 
+export type PlacePhotoStatus = "NEEDS_REVIEW" | "PUBLISHED" | "REJECTED";
+
+export type PlacePhoto = {
+  id: string;
+  placeId: string;
+  mimeType: string;
+  sizeBytes: number;
+  downloadUrl: string;
+  downloadUrlExpiresAt: string;
+  moderationStatus: PlacePhotoStatus;
+  createdAt: string;
+  updatedAt: string;
+  publishedAt: string | null;
+  moderatedAt: string | null;
+  rejectionReason: ModerationRejectionReason | null;
+  rejectionComment: string | null;
+};
+
+export type PlacePhotoPage = {
+  items: PlacePhoto[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type ModerationItemType =
   | "PLACE_SUGGESTION"
   | "PLACE_REVIEW"
   | "PLACE_COMMENT"
+  | "PLACE_PHOTO"
   | "LOST_PET_REPORT"
   | "COMMUNITY_POST"
   | "COMMUNITY_COMMENT";
@@ -708,6 +734,13 @@ export type ModerationPlaceComment = {
   body: string;
 };
 
+export type ModerationPlacePhoto = {
+  photoId: string;
+  placeId: string;
+  placeName: string;
+  photo: PlacePhoto;
+};
+
 export type ModerationItem = {
   type: ModerationItemType;
   id: string;
@@ -718,6 +751,7 @@ export type ModerationItem = {
   communityPost: ModerationCommunityPost | null;
   communityComment: ModerationComment | null;
   placeComment: ModerationPlaceComment | null;
+  placePhoto: ModerationPlacePhoto | null;
   slaDueAt: string | null;
   overdue: boolean;
 };
@@ -1555,6 +1589,36 @@ export const api = {
     );
   },
 
+  getPlacePhotos(token: string | null | undefined, placeId: string, limit = 12, offset = 0) {
+    const query = new URLSearchParams();
+    query.set("limit", String(limit));
+    query.set("offset", String(offset));
+    return request<PlacePhotoPage>(
+      `/api/v1/places/${placeId}/photos?${query.toString()}`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  getMyPlacePhotos(token: string, placeId: string) {
+    return request<PlacePhoto[]>(`/api/v1/places/${placeId}/photos/mine`, { method: "GET" }, token);
+  },
+
+  uploadPlacePhoto(token: string, placeId: string, file: File) {
+    return request<PlacePhoto>(
+      `/api/v1/places/${placeId}/photos`,
+      {
+        method: "POST",
+        body: uploadForm(file),
+      },
+      token,
+    );
+  },
+
+  deletePlacePhoto(token: string, placeId: string, photoId: string) {
+    return request<void>(`/api/v1/places/${placeId}/photos/${photoId}`, { method: "DELETE" }, token);
+  },
+
   getPlaceComments(
     token: string | null | undefined,
     placeId: string,
@@ -1741,6 +1805,21 @@ export const api = {
     return request<void>(
       `/api/v1/lost-pet-reports/${reportId}/photo`,
       { method: "DELETE" },
+      token,
+    );
+  },
+
+  decidePlacePhoto(
+    token: string,
+    photoId: string,
+    decision: "approve" | "reject",
+    rejectInput?: ModerationRejectInput,
+  ) {
+    return request<ModerationDecision>(
+      `/api/v1/moderation/place-photos/${photoId}/${decision}`,
+      rejectInput
+        ? { method: "POST", body: JSON.stringify(rejectInput) }
+        : { method: "POST" },
       token,
     );
   },

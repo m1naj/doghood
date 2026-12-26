@@ -242,6 +242,18 @@ public class AccountExportRepository {
     ) {
     }
 
+    public record PlacePhotoRow(
+            UUID placeId,
+            String mimeType,
+            long sizeBytes,
+            String moderationStatus,
+            boolean metadataStripped,
+            Instant createdAt,
+            Instant antivirusCheckedAt,
+            String storageKey
+    ) {
+    }
+
     public record CommentRow(
             UUID id,
             UUID postId,
@@ -327,6 +339,7 @@ public class AccountExportRepository {
             List<CommunityPostPhotoRow> communityPostPhotos,
             List<CommentRow> comments,
             List<CommunityCommentPhotoRow> communityCommentPhotos,
+            List<PlacePhotoRow> placePhotos,
             List<ReactionRow> reactions,
             List<AppealRow> appeals,
             List<ReportRow> reports,
@@ -663,6 +676,21 @@ public class AccountExportRepository {
                 row.getString("storage_key")
         ), userId);
 
+        List<PlacePhotoRow> placePhotos = jdbc.query("""
+                SELECT place_id, mime_type, size_bytes, moderation_status, metadata_stripped,
+                       created_at, antivirus_checked_at, storage_key
+                FROM place_photos WHERE author_id = ? ORDER BY created_at ASC, id ASC
+                """, (row, rowNum) -> new PlacePhotoRow(
+                uuid(row, "place_id"),
+                row.getString("mime_type"),
+                row.getLong("size_bytes"),
+                row.getString("moderation_status"),
+                row.getBoolean("metadata_stripped"),
+                instant(row, "created_at"),
+                instant(row, "antivirus_checked_at"),
+                row.getString("storage_key")
+        ), userId);
+
         List<ReactionRow> reactions = jdbc.query("""
                 SELECT id, target_type, target_id, reaction, created_at, updated_at
                 FROM community_reactions WHERE user_id = ? ORDER BY created_at ASC, id ASC
@@ -756,6 +784,7 @@ public class AccountExportRepository {
                 communityPostPhotos,
                 comments,
                 communityCommentPhotos,
+                placePhotos,
                 reactions,
                 appeals,
                 reports,

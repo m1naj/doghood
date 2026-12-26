@@ -199,6 +199,17 @@ export default function ModerationPage() {
           decision === "approve"
             ? "Комментарий к месту опубликован и виден на карточке места."
             : "Комментарий к месту отклонён и не показывается другим пользователям.";
+      } else if (item.type === "PLACE_PHOTO") {
+        await api.decidePlacePhoto(
+          authToken,
+          item.id,
+          decision,
+          decision === "reject" ? rejectInput : undefined,
+        );
+        message =
+          decision === "approve"
+            ? "Фото места опубликовано на карточке места."
+            : "Фото места отклонено и не показывается другим пользователям.";
       } else if (item.type === "COMMUNITY_COMMENT") {
         await api.decideCommunityComment(
           authToken,
@@ -282,6 +293,7 @@ export default function ModerationPage() {
               <option value="PLACE_SUGGESTION">Предложения мест</option>
               <option value="PLACE_REVIEW">Отзывы</option>
               <option value="PLACE_COMMENT">Комментарии к местам</option>
+              <option value="PLACE_PHOTO">Фото мест</option>
               <option value="LOST_PET_REPORT">Объявления о потеряшках</option>
               <option value="COMMUNITY_POST">Публикации сообщества</option>
               <option value="COMMUNITY_COMMENT">Комментарии сообщества</option>
@@ -352,6 +364,7 @@ export default function ModerationPage() {
                 const isCommunityPost = item.type === "COMMUNITY_POST";
                 const isCommunityComment = item.type === "COMMUNITY_COMMENT";
                 const isPlaceComment = item.type === "PLACE_COMMENT";
+                const isPlacePhoto = item.type === "PLACE_PHOTO";
                 const lostPetCoords = isLostPet && item.lostPet
                   ? formatApproxCoordinates(item.lostPet.approxLat, item.lostPet.approxLon)
                   : null;
@@ -368,6 +381,8 @@ export default function ModerationPage() {
                           ? `Отзыв о месте: ${item.review?.placeName ?? ""}`
                           : isPlaceComment
                             ? `Комментарий к месту: ${item.placeComment?.placeName ?? ""}`
+                            : isPlacePhoto
+                              ? `Фото места: ${item.placePhoto?.placeName ?? ""}`
                             : isLostPet
                             ? `Объявление о потеряшке: ${item.lostPet?.petName ?? "без клички"}`
                             : isCommunityComment
@@ -383,6 +398,8 @@ export default function ModerationPage() {
                             ? "Отзыв"
                             : isPlaceComment
                               ? "Комментарий к месту"
+                              : isPlacePhoto
+                                ? "Фото места"
                               : isLostPet
                                 ? "Объявление о потеряшке"
                                 : isCommunityComment
@@ -468,6 +485,25 @@ export default function ModerationPage() {
                           Одобрение опубликует комментарий на карточке места. До решения
                           комментарий виден только автору. Комментарии не влияют на рейтинг
                           места.
+                        </p>
+                      </>
+                    ) : null}
+
+                    {isPlacePhoto && item.placePhoto ? (
+                      <>
+                        <h3 className="moderation-card__title">{item.placePhoto.placeName}</h3>
+                        <p className="moderation-card__meta">
+                          Фото к карточке места; автор не раскрывается.
+                        </p>
+                        <PostPhotoGrid
+                          photos={[item.placePhoto.photo]}
+                          ariaLabel="Фото места в очереди модерации"
+                          altPrefix="Фото места"
+                        />
+                        <p className="form-hint">
+                          Фото проверено антивирусом, EXIF/GPS и комментарии удалены. До решения
+                          оно видно только автору и модераторам. Одобрение опубликует фото на
+                          карточке места.
                         </p>
                       </>
                     ) : null}
@@ -589,6 +625,8 @@ export default function ModerationPage() {
                             ? "Одобрить и проверить"
                             : isLostPet
                               ? "Опубликовать объявление"
+                              : isPlacePhoto
+                                ? "Опубликовать фото"
                               : isCommunityPost
                                 ? "Опубликовать пост"
                                 : isCommunityComment || isPlaceComment

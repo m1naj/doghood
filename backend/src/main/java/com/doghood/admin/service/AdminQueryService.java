@@ -63,6 +63,7 @@ public class AdminQueryService {
             if (parsed != ModerationTargetType.PLACE_SUGGESTION
                     && parsed != ModerationTargetType.PLACE_REVIEW
                     && parsed != ModerationTargetType.PLACE_COMMENT
+                    && parsed != ModerationTargetType.PLACE_PHOTO
                     && parsed != ModerationTargetType.LOST_PET_REPORT
                     && parsed != ModerationTargetType.COMMUNITY_POST
                     && parsed != ModerationTargetType.COMMUNITY_COMMENT) {

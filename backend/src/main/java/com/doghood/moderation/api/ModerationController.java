@@ -108,6 +108,24 @@ public class ModerationController {
                 id, moderator.userId(), request.reason(), request.comment());
     }
 
+    @PostMapping("/place-photos/{id}/approve")
+    public ModerationDecisionResponse approvePlacePhoto(
+            @AuthenticationPrincipal AuthenticatedUser moderator,
+            @PathVariable UUID id
+    ) {
+        return moderation.approvePlacePhoto(id, moderator.userId());
+    }
+
+    @PostMapping("/place-photos/{id}/reject")
+    public ModerationDecisionResponse rejectPlacePhoto(
+            @AuthenticationPrincipal AuthenticatedUser moderator,
+            @PathVariable UUID id,
+            @Valid @RequestBody ModerationRejectRequest request
+    ) {
+        return moderation.rejectPlacePhoto(
+                id, moderator.userId(), request.reason(), request.comment());
+    }
+
     @PostMapping("/community-posts/{id}/approve")
     public ModerationDecisionResponse approveCommunityPost(
             @AuthenticationPrincipal AuthenticatedUser moderator,

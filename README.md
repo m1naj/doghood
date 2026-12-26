@@ -72,12 +72,17 @@ Key decisions:
   label. **Follower/following list screens are implemented (P2-12)**: public
   paginated `/u/{username}/followers` and `/following` pages backed by profile
   list endpoints with visible-only accounts, viewer `following`/`self` flags
-  and inline follow/unfollow controls.
+  and inline follow/unfollow controls. **Moderated place photos are implemented
+  (P2-13)**: authenticated users add JPEG/PNG/WebP photos (≤10 МБ, fail-closed
+  AV, EXIF/GPS stripping, private storage) to published non-demo place cards;
+  all photos are pre-moderated, shown publicly only after approval, support
+  rejection/appeal and author deletion, and clean up on place/account erasure.
   User-level blocking across community
   posts, lost pets, place reviews and public dog cards (P2-1/P2-2), reports
   (P0-2) and notifications (P1-3) are implemented; separate groups/DMs are not
-  needed now. Remaining P2 growth: follow notifications, place photos, more
-  reactions and more cities.
+  needed now. Remaining P2 growth: follow notifications and more cities;
+  optional threading/editing/reactions on other content and ads are not
+  product-approved.
 - **Moderation:** new publications pass pre-moderation within up to 24 hours;
   rejection includes a reason and can be appealed. Since P2-3, users with the
   trusted-publisher flag (`Доверенный автор`) bypass pre-moderation for community
@@ -131,8 +136,8 @@ and comments as P2-5, comments on published non-demo place cards as P2-6, free
 Telegram-bot phone verification as P2-7, photos in community posts as P2-8,
 author profiles/follows/personal feed as P2-9, photos in community comments
 as P2-10, public author links outside community as P2-11 and
-follower/following list screens as P2-12); place photos;
-more cities.
+follower/following list screens as P2-12 and moderated photos of place cards
+as P2-13); more cities.
 
 The repository currently implements the technical baseline through slice 8,
 **all five P0 slices** (P0-1 email confirmation, P0-2 moderation/admin panel,
@@ -180,11 +185,14 @@ author deletion and quarantine/export/erasure cleanup) and **P2-11 public author
 links outside community** (public `author` summaries on published place
 reviews/comments, lost-pet reports and opt-in public dog cards, linking to
 `/u/{username}`, with neutral fallback for hidden/missing profiles and anonymous
-moderation queues) and **P2-12 follower/following lists** (public paginated
+moderation queues), **P2-12 follower/following lists** (public paginated
 `/api/v1/profiles/{username}/followers|following` and `/u/{username}/followers|following`
 screens, visible-account filtering, viewer `following`/`self` flags and inline
-follow/unfollow). All five P0 slices, all
-five P1 slices and the first twelve P2 slices are implemented. Production email
+follow/unfollow) and **P2-13 moderated place photos** (`V30__place_photos.sql`,
+up to 6 active photos per published non-demo place, all pre-moderated, signed
+URLs, rejection/appeal/overturn, quarantine target `place_id`,
+export/erasure/cascade cleanup). All five P0 slices, all
+five P1 slices and the first thirteen P2 slices are implemented. Production email
 provider/sender domain/DNS configuration, production Telegram bot
 token/webhook HTTPS hosting and operational Telegram Bot API monitoring, a real
 SMS fallback for users without Telegram (P2-7 now covers phone verification
@@ -372,6 +380,10 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | GET | `/api/v1/places/{placeId}/comments/mine` | yes | Caller's own comments for the place (any moderation status) with rejection reason/comment and own public `author` summary |
 | POST | `/api/v1/places/{placeId}/comments` | yes | Comment on a publicly visible non-demo place (`{body}` 1..1000 chars); `NEEDS_REVIEW` for regular users, immediately `PUBLISHED` with `autoPublished=true` for trusted publishers; response includes public `author` summary; demo `400 comment_not_allowed`, hidden/missing `404 place_not_found`, rate-limited by `place-comment-user` |
 | DELETE | `/api/v1/places/comments/{commentId}` | yes | Author deletes own place comment (`204`); foreign/missing `404 comment_not_found` |
+| GET | `/api/v1/places/{placeId}/photos?limit=&offset=` | no | Public read: published place photos newest-first (`total`, `limit` 1..50 default 12, `offset` 0..10000, invalid `400 invalid_filter`), signed URL + metadata only (no storage keys/author ids/emails/filenames); hidden/missing place `404 place_not_found`; `public-read` rate limit (P2-13) |
+| GET | `/api/v1/places/{placeId}/photos/mine` | yes | Caller's own place photos for the place in any moderation status with rejection reason/comment (P2-13) |
+| POST | `/api/v1/places/{placeId}/photos` | yes | Upload one photo (`multipart file`, JPEG/PNG/WebP ≤10 MB, ClamAV fail-closed, EXIF/GPS/comment stripping, private storage; `201` photo in `NEEDS_REVIEW` with signed URL); not allowed for demo places (`409 place_photo_not_allowed`), max 6 active (pending+published) photos per place (`409 place_photo_limit_reached`), missing/hidden place `404 place_not_found`, invalid files `400`/`413`/`422`/`503`; `upload-user` 30/h; every upload is pre-moderated (P2-13) |
+| DELETE | `/api/v1/places/{placeId}/photos/{photoId}` | yes | Author deletes own place photo in any status (`204`, private object removed after commit); foreign/missing photo `404 place_photo_not_found` (P2-13) |
 | GET | `/api/v1/moderation/queue?type=&limit=&offset=` | moderator/admin | Pending publications (incl. `PLACE_COMMENT` with `placeComment {commentId, placeId, placeName, body}` and `COMMUNITY_COMMENT` with `communityComment {commentId, postId, postPreview, body, photos}`), oldest first, with `slaDueAt` and `overdue` |
 | POST | `/api/v1/moderation/place-suggestions/{id}/approve` | moderator/admin | Publish the suggested card as `MODERATOR_VERIFIED` with the current date |
 | POST | `/api/v1/moderation/place-suggestions/{id}/reject` | moderator/admin | Reject with body `{reason, comment?}`; reason is required and stored for the author |
@@ -417,6 +429,8 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | DELETE | `/api/v1/blocks/{id}` | yes | Remove caller's own block (`204`); foreign/missing `404 block_not_found` |
 | POST | `/api/v1/moderation/place-comments/{id}/approve` | moderator/admin | Publish a pending place comment and notify its author |
 | POST | `/api/v1/moderation/place-comments/{id}/reject` | moderator/admin | Reject a pending place comment with `{reason, comment?}`, notify the author |
+| POST | `/api/v1/moderation/place-photos/{id}/approve` | moderator/admin | Publish a pending place photo and notify its author (P2-13) |
+| POST | `/api/v1/moderation/place-photos/{id}/reject` | moderator/admin | Reject a pending place photo with `{reason, comment?}`, notify the author; author may appeal once within 14 days (P2-13) |
 | POST | `/api/v1/moderation/community-posts/{id}/approve` | moderator/admin | Publish a pending community post |
 | POST | `/api/v1/moderation/community-posts/{id}/reject` | moderator/admin | Reject a pending post with `{reason, comment?}` |
 | POST | `/api/v1/moderation/community-comments/{id}/approve` | moderator/admin | Publish a pending community comment and notify the commenter and post author |
@@ -777,6 +791,9 @@ until the product auth decision is made.
   `/api/v1/places/categories`, `/api/v1/places/nearby`, `/api/v1/places/{id}`,
   `/api/v1/places/{id}/reviews` (published only, with public `author` summary:
   username/display name/avatar/trusted badge, never account id/email),
+  `/api/v1/places/{id}/comments` and `/api/v1/places/{id}/photos` (published
+  comments/photos of a publicly visible non-demo place only; photos expose signed
+  URLs and metadata, never account ids/emails/keys),
   `/api/v1/public/dogs` (city-scoped opt-in directory; P1-5),
   `/api/v1/public/dogs/{id}` (opt-in; hidden, blocked-owner and missing look like
   the same `404 dog_not_found`), `/api/v1/community/posts` (published only),
@@ -1344,8 +1361,8 @@ until the product auth decision is made.
   average, review form, author's own review and status, demo-review disabled
   state), `/moderation` (moderator gate, type filter, queue cards, approve/reject
   actions with error feedback, empty/loading/error states) and `/profile`
-  (searchable city change, moderator entry point). Place photos and comments are
-  not implemented; they are recorded as future work in open questions.
+  (searchable city change, moderator entry point). Place comments were added in
+  P2-6 and moderated place photos in P2-13.
 
 ### Lost-pet reports
 
@@ -2507,7 +2524,8 @@ until the product auth decision is made.
   remain after trust revocation (only new appends are blocked); adding photos in
   «Мои комментарии» after creation is not offered (only at comment creation with
   retry on the success message); public author links outside community were
-  added in P2-11; place photos, comment reactions on place comments and more
+  added in P2-11; place photos were added in P2-13; comment reactions on place
+  comments and more
   cities remain future P2 work.
 
 ### Public author links outside community (P2-11)
@@ -2554,7 +2572,8 @@ until the product auth decision is made.
   no PII/tokens; synthetic rows cleaned, backend stopped, port 8080 free.
 - **Limits / not in this slice (P2-11):** no public follower/following list
   screens in P2-11 (added later in P2-12); no follow notifications/digests; no
-  author links on admin or moderation views; no place photos, comment
+  author links on admin or moderation views; no place photos in P2-11 (added
+  later in P2-13), no comment
   threading/editing or reactions on other content types; admin-disabled
   authors' public content remains readable with the neutral fallback until
   separately moderated; profile handles are public identifiers, so authors
@@ -2609,6 +2628,83 @@ until the product auth decision is made.
   optimization may move filtering/paging into SQL); profile counters may differ
   from list total when disabled accounts are counted; no export of third-party
   follower lists; no ads/promoted entries in lists.
+
+### Moderated place photos (P2-13)
+
+- **Approach:** an authenticated user can attach photos (JPEG/PNG/WebP ≤10 MB)
+  to a published non-demo place card. Every uploaded photo starts
+  `NEEDS_REVIEW` and becomes public only after moderator approval; rejection
+  supports the shared reason vocabulary, single appeal within 14 days and
+  admin overturn. Up to 6 active (pending + published) photos are allowed per
+  place; authors can delete their own photos in any status. Photos are
+  anonymous public media (no author summary/reports/blocks in this slice).
+- **Schema:** `V30__place_photos.sql` adds `place_photos` (place/author FKs,
+  unique random storage key, JPEG/PNG/WebP + size > 0 checks, AV/EXIF fields,
+  moderation state checks, place/queue/author indexes), extends
+  `quarantined_files` with nullable `place_id` (place cascade, target-present
+  check now accepting place photos too, index) and extends moderation action,
+  target and appeal checks with `PLACE_PHOTO`/`PLACE_PHOTO_*` codes.
+- **API:** `GET /api/v1/places/{placeId}/photos?limit=&offset=` (public,
+  published newest first, default limit 12/max 50, offset 0..10000, invalid
+  `400 invalid_filter`, hidden/missing `404 place_not_found`, `public-read`
+  limit), `GET /api/v1/places/{placeId}/photos/mine` (authenticated, any own
+  status), `POST /api/v1/places/{placeId}/photos` (multipart `file`,
+  `upload-user` 30/h before validation/scan, fail-closed ClamAV, EXIF/GPS/
+  comment stripping, private MinIO object, `201` `NEEDS_REVIEW` photo with
+  signed URL; demo `409 place_photo_not_allowed`, limit `409
+  place_photo_limit_reached`, invalid uploads use shared 400/413/422/503
+  errors) and `DELETE /api/v1/places/{placeId}/photos/{photoId}` (author-only
+  in any status, `204`, object removed after commit, foreign/missing `404
+  place_photo_not_found`). Moderation queue `type=PLACE_PHOTO` previews
+  `placePhoto {photoId, placeId, placeName, photo}`; `POST
+  /api/v1/moderation/place-photos/{id}/approve|reject` publish/reject with
+  audit actions, notifications and repeat-decision `409 moderation_conflict`.
+  Appeals use `POST /api/v1/appeals` with `targetType=PLACE_PHOTO`; admin
+  appeals list shows «Фото места» and overturn publishes the photo.
+- **Quarantine/export/erasure:** infected uploads store nothing in
+  `place_photos` and are quarantined against `quarantined_files.place_id`
+  (admin quarantine exposes `placeId`, no key/path/filename; purge removes the
+  object). `GET /api/v1/me/export` adds `placePhotos` (place id, MIME/size,
+  moderation status, metadataStripped, AV timestamp, temporary signed link).
+  Erasing an uploader removes own place photos and quarantine rows/objects;
+  erasing the suggested owner of a place with no reviews deletes the place and
+  cascades photos/quarantine and their private objects.
+- **Frontend:** `PlacePhotos` on non-demo `/places/{id}` shows the public
+  photo gallery (loading/error/retry/empty, guest login hint) and, for signed-in
+  users, an upload picker (client size validation, pending/AV-EXIF hints,
+  localized error), own photo cards with status badges, pending/published
+  hints, rejection reason + appeal form, and «Удалить фото» with inline error
+  recovery. `/moderation` adds «Фото мест» filter/cards with signed previews and
+  «Опубликовать фото»; `/admin` publications filter, appeal previews, audit
+  labels and quarantine metadata cover place photos.
+- **Tests/live:** `PlacePhotosIntegrationTest` (2 Testcontainers tests with
+  MinIO + stub AV: validation/clean JPEG strip/PNG/pending/hide/queue/approve/
+  reject/appeal/overturn/limit/slot reuse/delete/export/erasure/audit; outage
+  fail-closed/infected quarantine/admin list/purge/erasure cascade). Full
+  backend `./mvnw -B verify` passed **121 tests**; new Playwright
+  `tests/place-photos.spec.ts` (4 scenarios ×2: guest gallery error/retry +
+  login hint; signed-in upload validation/error retry/delete error retry;
+  rejected photo appeal; moderator queue preview/approve/filter) → full suite
+  **170 tests**; lint/typecheck/build 0. Live check against real backend +
+  PostgreSQL V30 + MinIO + real ClamAV (clean scans + zINSTREAM proxy injecting
+  `Eicar-Test-Signature FOUND` for the quarantine marker) passed
+  **158 assertions**: V30 schema/indexes/constraints, upload
+  validation, sanitized JPEG/PNG from MinIO, pending/public/own/queue
+  visibility, moderation approve/reject/appeal overturn, 6-photo limit + slot
+  reuse, delete object removal, export links, infected quarantine/admin
+  list/purge, uploader erasure, place-owner erasure cascade of photos/
+  quarantine/objects, hashed-only `upload-user`/`public-read` buckets, clean
+  logs with no PII/secrets/markers; synthetic rows/objects cleaned, backend
+  stopped, port 8080 free.
+- **Limits / not in this slice:** no trusted-publisher auto-publication for
+  place photos (all pre-moderated per decision #15); no reports/blocks/author
+  links on individual place photos; no photos attached directly in the place
+  suggestion flow (photos attach after approval); no photo editing/reordering,
+  primary-photo selection, thumbnails/compression/CDN or separate human media
+  queue; limit is checked without a place row lock (small race can exceed 6
+  under simultaneous uploads); rejected photos remain visible only to their
+  author until deletion/appeal; no direct place deletion API except account
+  erasure cascade.
 
 ## Checks
 
@@ -2788,11 +2884,13 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   deletion, quarantine/export/erasure cleanup), P2-11 public author links on
   place reviews/comments, lost-pet reports and public dog cards (public author
   summary linking to `/u/{username}`, neutral fallback, anonymous moderation
-  queues) and P2-12 follower/following list screens (public paginated lists,
-  visible-account filtering, viewer flags, inline follow/unfollow) are
+  queues), P2-12 follower/following list screens (public paginated lists,
+  visible-account filtering, viewer flags, inline follow/unfollow) and P2-13
+  moderated place photos (up to 6 active per place, pre-moderation,
+  rejection/appeal/overturn, quarantine/export/erasure cleanup) are
   implemented. Still not implemented:
   radius-based lost-pet alerts (current nearby notifications are city-local;
-  open question #17); **P2** place photos, place comment
+  open question #17); **P2** place comment
   replies/editing/photos and reactions on place comments, follow notifications
   and ads (`PROMOTED` reserved only). An SMS fallback for
   users without Telegram is not connected yet (P2-7 verifies phones via the

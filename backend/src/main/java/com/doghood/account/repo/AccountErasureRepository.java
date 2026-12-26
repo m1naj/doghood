@@ -48,7 +48,25 @@ public class AccountErasureRepository {
                            SELECT post.id FROM community_posts post WHERE post.author_id = ?
                        )
                 )
-                """, String.class, userId, userId, userId, userId, userId, userId, userId, userId, userId, userId);
+                UNION
+                SELECT storage_key FROM place_photos WHERE author_id = ?
+                UNION
+                SELECT photo.storage_key FROM place_photos photo
+                WHERE photo.place_id IN (
+                    SELECT ps.place_id FROM place_suggestions ps
+                    WHERE ps.suggested_by = ?
+                      AND NOT EXISTS (SELECT 1 FROM place_reviews pr WHERE pr.place_id = ps.place_id)
+                )
+                UNION
+                SELECT file.storage_key FROM quarantined_files file
+                WHERE file.place_id IN (
+                    SELECT ps.place_id FROM place_suggestions ps
+                    WHERE ps.suggested_by = ?
+                      AND NOT EXISTS (SELECT 1 FROM place_reviews pr WHERE pr.place_id = ps.place_id)
+                )
+                """, String.class,
+                userId, userId, userId, userId, userId, userId, userId, userId, userId, userId,
+                userId, userId, userId);
     }
 
     public void eraseOwnedContent(UUID userId, String email) {
@@ -58,6 +76,7 @@ public class AccountErasureRepository {
                 userId
         );
 
+        jdbc.update("DELETE FROM place_photos WHERE author_id = ?", userId);
         jdbc.update("DELETE FROM place_comments WHERE author_id = ?", userId);
         jdbc.update("DELETE FROM place_reviews WHERE user_id = ?", userId);
         jdbc.update("DELETE FROM place_suggestions WHERE suggested_by = ?", userId);

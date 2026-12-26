@@ -281,6 +281,16 @@ follow/unfollow controls for authenticated viewers with pending/localized error/
 success states. Playwright `tests/author-follow-lists.spec.ts` covers guest
 error/retry+pagination+empty next list and signed-in flags/unfollow/follow
 error retry/self row.
+Moderated place photos (P2-13): non-demo `/places/[id]` renders `PlacePhotos`
+with the public published gallery (loading/error/retry/empty, guest login hint),
+a signed-in upload picker (client ≤10 MB check, pending state, AV/EXIF hints,
+localized error), own photo cards with status badges, rejection reason + appeal
+form and «Удалить фото» with inline error recovery. `/moderation` adds «Фото
+мест» filter/cards with signed preview and «Опубликовать фото»; `/admin`
+publications/appeals/audit/quarantine labels cover place photos. Playwright
+`tests/place-photos.spec.ts` covers guest gallery error/retry + login hint,
+signed-in upload validation/error retry/delete error retry, rejected photo
+appeal, and moderator queue preview/approve/filter.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community is a city feed with optional photos and
@@ -292,7 +302,7 @@ comments, P2-6 comments on published non-demo place cards, P2-7 free
 Telegram-bot phone verification, P2-8 community post photos, P2-9 author
 profiles/follows/composed personal feed, P2-10 comment photos, P2-11 public
 author links on reviews, place comments, lost pets and public dog cards and
-P2-12 follower/following list screens;
+P2-12 follower/following list screens and P2-13 moderated place photos;
 comment replies/editing, reactions on other content,
 groups,
 change-verified-phone UI, admin block visibility and guest-visible blocking are

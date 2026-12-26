@@ -29,6 +29,7 @@ public record AccountExportResponse(
         List<CommunityPostPhotoExport> communityPostPhotos,
         List<CommunityCommentExport> communityComments,
         List<CommunityCommentPhotoExport> communityCommentPhotos,
+        List<PlacePhotoExport> placePhotos,
         List<CommunityReactionExport> communityReactions,
         List<AppealExport> appeals,
         List<SubmittedReportExport> reportsSubmitted,
@@ -289,6 +290,19 @@ public record AccountExportResponse(
             UUID commentId,
             String mimeType,
             long sizeBytes,
+            boolean metadataStripped,
+            Instant createdAt,
+            Instant antivirusCheckedAt,
+            String downloadUrl,
+            Instant downloadUrlExpiresAt
+    ) {
+    }
+
+    public record PlacePhotoExport(
+            UUID placeId,
+            String mimeType,
+            long sizeBytes,
+            String moderationStatus,
             boolean metadataStripped,
             Instant createdAt,
             Instant antivirusCheckedAt,

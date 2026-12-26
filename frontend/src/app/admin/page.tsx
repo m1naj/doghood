@@ -970,6 +970,13 @@ function PublicationsPanel({ token, onChanged }: { token: string; onChanged: () 
           decision,
           decision === "reject" ? rejectInput : undefined,
         );
+      } else if (item.type === "PLACE_PHOTO") {
+        await api.decidePlacePhoto(
+          token,
+          item.id,
+          decision,
+          decision === "reject" ? rejectInput : undefined,
+        );
       } else if (item.type === "COMMUNITY_COMMENT") {
         await api.decideCommunityComment(
           token,
@@ -1028,6 +1035,7 @@ function PublicationsPanel({ token, onChanged }: { token: string; onChanged: () 
             <option value="PLACE_SUGGESTION">Предложения мест</option>
             <option value="PLACE_REVIEW">Отзывы</option>
             <option value="PLACE_COMMENT">Комментарии к местам</option>
+            <option value="PLACE_PHOTO">Фото мест</option>
             <option value="LOST_PET_REPORT">Объявления о потеряшках</option>
             <option value="COMMUNITY_POST">Публикации сообщества</option>
             <option value="COMMUNITY_COMMENT">Комментарии сообщества</option>

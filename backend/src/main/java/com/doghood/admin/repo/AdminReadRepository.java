@@ -95,6 +95,22 @@ public class AdminReadRepository {
                 JOIN places p ON p.id = pc.place_id
                 JOIN app_users u ON u.id = pc.author_id
                 UNION ALL
+                SELECT 'PLACE_PHOTO'::varchar, pp.id,
+                       CASE pp.moderation_status
+                           WHEN 'NEEDS_REVIEW' THEN 'PENDING'
+                           WHEN 'PUBLISHED' THEN 'PUBLISHED'
+                           ELSE 'REJECTED'
+                       END,
+                       pp.moderation_status,
+                       u.email,
+                       p.name || ' · фото места',
+                       'Фото места · ' || pp.mime_type || ' · ' || pp.size_bytes || ' байт',
+                       pp.created_at, pp.moderated_at, pp.published_at,
+                       pp.rejection_reason, pp.rejection_comment
+                FROM place_photos pp
+                JOIN places p ON p.id = pp.place_id
+                JOIN app_users u ON u.id = pp.author_id
+                UNION ALL
                 SELECT 'LOST_PET_REPORT'::varchar, l.id,
                        CASE l.status
                            WHEN 'NEEDS_REVIEW' THEN 'PENDING'
@@ -229,6 +245,8 @@ public class AdminReadRepository {
                            WHERE pr.id = a.target_id)
                        WHEN 'PLACE_COMMENT' THEN (
                            SELECT 'Комментарий к месту' FROM place_comments pc WHERE pc.id = a.target_id)
+                       WHEN 'PLACE_PHOTO' THEN (
+                           SELECT 'Фото места' FROM place_photos pp WHERE pp.id = a.target_id)
                        WHEN 'LOST_PET_REPORT' THEN (
                            SELECT 'Объявление о потеряшке' FROM lost_pet_reports lr WHERE lr.id = a.target_id)
                        WHEN 'COMMUNITY_POST' THEN (
@@ -245,6 +263,10 @@ public class AdminReadRepository {
                            WHERE pr.id = a.target_id)
                        WHEN 'PLACE_COMMENT' THEN (
                            SELECT pc.body FROM place_comments pc WHERE pc.id = a.target_id)
+                       WHEN 'PLACE_PHOTO' THEN (
+                           SELECT coalesce(p.name, 'Место') || ' · ' || pp.mime_type
+                           FROM place_photos pp JOIN places p ON p.id = pp.place_id
+                           WHERE pp.id = a.target_id)
                        WHEN 'LOST_PET_REPORT' THEN (
                            SELECT coalesce(lr.pet_name, 'Кличка не указана') || ' · ' || lr.description
                            FROM lost_pet_reports lr WHERE lr.id = a.target_id)
@@ -279,6 +301,7 @@ public class AdminReadRepository {
                 SELECT (SELECT count(*) FROM place_suggestions WHERE status = 'PENDING')
                      + (SELECT count(*) FROM place_reviews WHERE moderation_status = 'NEEDS_REVIEW')
                      + (SELECT count(*) FROM place_comments WHERE moderation_status = 'NEEDS_REVIEW')
+                     + (SELECT count(*) FROM place_photos WHERE moderation_status = 'NEEDS_REVIEW')
                      + (SELECT count(*) FROM lost_pet_reports WHERE status = 'NEEDS_REVIEW')
                      + (SELECT count(*) FROM community_posts WHERE status = 'NEEDS_REVIEW')
                      + (SELECT count(*) FROM community_comments WHERE status = 'NEEDS_REVIEW')
@@ -287,12 +310,14 @@ public class AdminReadRepository {
                 SELECT (SELECT count(*) FROM place_suggestions WHERE status = 'PENDING' AND created_at < ?)
                      + (SELECT count(*) FROM place_reviews WHERE moderation_status = 'NEEDS_REVIEW' AND created_at < ?)
                      + (SELECT count(*) FROM place_comments WHERE moderation_status = 'NEEDS_REVIEW' AND created_at < ?)
+                     + (SELECT count(*) FROM place_photos WHERE moderation_status = 'NEEDS_REVIEW' AND created_at < ?)
                      + (SELECT count(*) FROM lost_pet_reports WHERE status = 'NEEDS_REVIEW' AND created_at < ?)
                      + (SELECT count(*) FROM community_posts WHERE status = 'NEEDS_REVIEW' AND created_at < ?)
                      + (SELECT count(*) FROM community_comments WHERE status = 'NEEDS_REVIEW' AND created_at < ?)
                 """, Timestamp.from(overdueThreshold), Timestamp.from(overdueThreshold),
                 Timestamp.from(overdueThreshold), Timestamp.from(overdueThreshold),
-                Timestamp.from(overdueThreshold), Timestamp.from(overdueThreshold));
+                Timestamp.from(overdueThreshold), Timestamp.from(overdueThreshold),
+                Timestamp.from(overdueThreshold));
         long openReports = count("SELECT count(*) FROM content_reports WHERE status = 'OPEN'");
         long submittedAppeals = count("SELECT count(*) FROM moderation_appeals WHERE status = 'SUBMITTED'");
         long blockedUsers = count("SELECT count(*) FROM app_users WHERE enabled = false AND deleted_at IS NULL");
@@ -518,6 +543,7 @@ public class AdminReadRepository {
                 uuid(row, "community_post_id"),
                 uuid(row, "avatar_user_id"),
                 uuid(row, "community_comment_id"),
+                uuid(row, "place_id"),
                 row.getString("mime_type"),
                 row.getLong("size_bytes"),
                 row.getString("signature"),
@@ -529,7 +555,7 @@ public class AdminReadRepository {
         List<AdminQuarantineItem> items = jdbc.query(
                 "SELECT q.id, q.owner_id, "
                         + "CASE WHEN owner.deleted_at IS NULL THEN owner.email ELSE NULL END AS owner_email, "
-                        + "q.dog_id, q.lost_pet_report_id, q.community_post_id, q.avatar_user_id, q.community_comment_id, q.mime_type, q.size_bytes, q.signature, q.status, q.created_at, q.purged_at, "
+                        + "q.dog_id, q.lost_pet_report_id, q.community_post_id, q.avatar_user_id, q.community_comment_id, q.place_id, q.mime_type, q.size_bytes, q.signature, q.status, q.created_at, q.purged_at, "
                         + "CASE WHEN purger.deleted_at IS NULL THEN purger.email ELSE NULL END AS purged_by_email "
                         + from + where + " ORDER BY q.created_at ASC, q.id ASC LIMIT ? OFFSET ?",
                 mapper,

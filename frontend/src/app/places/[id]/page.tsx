@@ -7,6 +7,7 @@ import { AuthorLink } from "@/components/AuthorLink";
 import { ReportForm } from "@/components/ReportForm";
 import { BlockAuthorAction } from "@/components/BlockAuthorAction";
 import { PlaceComments } from "@/components/PlaceComments";
+import { PlacePhotos } from "@/components/PlacePhotos";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
 import {
@@ -461,6 +462,8 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
             </dl>
           )}
         </section>
+
+        {!place.demo ? <PlacePhotos placeId={place.id} /> : null}
 
         <section className="place-detail__section card" aria-labelledby="place-reviews-title">
           <h2 className="section-title" id="place-reviews-title">

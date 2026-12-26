@@ -15,6 +15,7 @@ public record ModerationItemResponse(
         ModerationCommunityPostView communityPost,
         ModerationCommentView communityComment,
         ModerationPlaceCommentView placeComment,
+        ModerationPlacePhotoView placePhoto,
         Instant slaDueAt,
         boolean overdue
 ) {

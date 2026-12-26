@@ -3412,3 +3412,42 @@ a {
     width: 100%;
   }
 }
+
+/* P2-13: moderated photos of places */
+
+.place-photos {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.place-photos__mine {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  min-width: 0;
+}
+
+.place-photos__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.place-photo-mine {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.place-photos input[type="file"] {
+  max-width: 100%;
+}
+
+@media (max-width: 520px) {
+  .place-photos__list {
+    grid-template-columns: 1fr;
+  }
+}

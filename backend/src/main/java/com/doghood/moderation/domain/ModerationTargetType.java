@@ -4,6 +4,7 @@ public enum ModerationTargetType {
     PLACE_SUGGESTION,
     PLACE_REVIEW,
     PLACE_COMMENT,
+    PLACE_PHOTO,
     LOST_PET_REPORT,
     COMMUNITY_POST,
     COMMUNITY_COMMENT,

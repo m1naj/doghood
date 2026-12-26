@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P2-12 follower and following lists)
+# Architecture (ADR-0001, accepted for slice 0; updated for P2-13 moderated place photos)
 
 ## Shape
 
@@ -79,8 +79,11 @@ decision log is in [open-questions.md](open-questions.md). Architecture impact:
   follower/following lists** (`/api/v1/profiles/{username}/followers|following`
   and `/u/{username}/followers|following` public pages with visible-only
   filtering, viewer `following`/`self` flags, inline follow/unfollow and
-  paging). Still P2: reactions on other content types, follow notifications and
-  place photos; separate groups and private messages are not needed now.
+  paging), and **P2-13 moderated place photos** (pre-moderated JPEG/PNG/WebP
+  photos on published non-demo places, max 6 active, signed URLs, reject/appeal/
+  overturn, quarantine target `place_id`, export/erasure/cascade cleanup). Still
+  P2: reactions on other content types and follow notifications; separate
+  groups and private messages are not needed now.
 - **Storage:** S3-compatible cloud storage with private files and backups
   (provider/backup policy still to configure).
 
@@ -90,8 +93,9 @@ access, push+email notifications, improved lost-pet reports, public card
 discovery; **P2** community comments/reactions/photos/author profiles/blocking/
 reports (P2-8 adds post photos; P2-9 adds author profiles/follows/personal
 feed; P2-10 adds comment photos; P2-11 adds author links on reviews, place
-comments, lost pets and dog cards; P2-12 adds follower/following lists),
-place photos/comments, more cities. P0-1 (email confirmation + email
+comments, lost pets and dog cards; P2-12 adds follower/following lists; P2-13
+adds moderated place photos), place comment replies/editing, more cities.
+P0-1 (email confirmation + email
 outbox), P0-2 (moderation SLA/reasons/appeals, reports, account blocks and
 the admin panel with audit journal), P0-3 (pre-storage ClamAV scanning,
 EXIF/GPS metadata stripping and private quarantine), P0-4 (irreversible
@@ -144,11 +148,13 @@ queues stay anonymous) and P2-12 follower/following lists
 (`AuthorDirectoryService.listFollowers/listFollowing` + `AuthorListPageResponse`
 in `PublicProfileController`; visible public accounts only, viewer
 `following`/`self` flags, newest-follow order, paging, block/disabled filtering,
-guest reads and inline follow/unfollow UI). All five
-planned P1 slices are complete and P2-1/P2-2/P2-3/P2-4/P2-5/P2-6/P2-7/P2-8/P2-9/P2-10/P2-11/P2-12 are implemented;
+guest reads and inline follow/unfollow UI) and P2-13 moderated place photos
+(`V30__place_photos.sql`, `placephotos` module/controller/service, moderation
+queue `PLACE_PHOTO`, appeals/audit, quarantine target `place_id`, export/
+erasure/place cascade). All five
+planned P1 slices are complete and P2-1/P2-2/P2-3/P2-4/P2-5/P2-6/P2-7/P2-8/P2-9/P2-10/P2-11/P2-12/P2-13 are implemented;
 remaining items are radius-based lost-pet alerts, an SMS fallback, reactions on
-other content types, follow notifications, place photos and the rest of the P2
-growth items.
+other content types, follow notifications and the rest of the P2 growth items.
 
 ## Boundaries
 
@@ -675,11 +681,11 @@ Implemented:
 Planned, not yet implemented (in agreed priority order): radius-based lost-pet
 alerts (current nearby notifications are city-local because no user coordinates
 are stored); **P2** follow notifications, ads
-(`PROMOTED` reserved), comment replies/editing, place photos, place comment
+(`PROMOTED` reserved), comment replies/editing, place comment
 replies/editing/reactions, reactions on other content types, additional cities;
 profiles/follows/personal feed (P2-9), comment photos (P2-10), public author
-links on reviews/place comments/lost pets/dog cards (P2-11) and follower/following
-lists (P2-12) are implemented; an SMS fallback provider for phone verification
+links on reviews/place comments/lost pets/dog cards (P2-11), follower/following
+lists (P2-12) and moderated place photos (P2-13) are implemented; an SMS fallback provider for phone verification
 for users without Telegram (P2-7 verifies phones via the free Telegram bot;
 legacy email-code test mode is disabled by default) and production Telegram
 bot token/public HTTPS webhook operations. `billing` is
@@ -731,6 +737,7 @@ extend these checks instead of adding client-side visibility rules.
 | Community comment photos (P2-10) | `community_comment_photos` (`V29`, comment/owner FK cascade, unique storage key, AV/EXIF flags, ordered comment index) + `CommunityCommentPhotoService` (2-per-comment limit, fail-closed AV, lossless sanitization) + `CommunityCommentPhotoController` + signed URLs in comment public/own/queue DTOs + reuse of `upload-user`, `QuarantineService` target `community_comment_id` and `CommunityCommentDeletingEvent` cleanup + export/erasure `communityCommentPhotos` | Photos share the comment's moderation decision and are never public on pending/rejected comments; appends only while pending or by a currently trusted author of an auto-published comment so moderated/revoked comments cannot gain unreviewed media; originals/filenames/EXIF/GPS never stored or exposed; infected uploads quarantined against `community_comment_id`; failures/rollbacks leave no rows or objects; hard delete by author; post deletion cascades comments' photos/quarantine and their objects |
 | Public author links outside community (P2-11) | Reuse `AuthorDirectoryService.summariesForAuthors` in `ReviewService`, `PlaceCommentService`, `LostPetReportService` and `DogService`; add `author` summary to `PlaceReviewResponse`, `PlaceCommentResponse`, `LostPetReportResponse` and `PublicDogResponse`/directory | Same public identity (username/display name/signed avatar/trusted badge) links reviews, place comments, lost-pet reports and opt-in public dog cards to `/u/{username}` without exposing account UUID/email/phone/city/role/trust source; moderation/admin queues stay anonymous; hidden/disabled/deleted profiles yield `author:null` and neutral UI fallback; block filtering and existing privacy rules remain unchanged |
 | Follower/following lists (P2-12) | `AuthorFollowRepository` ordered follower/followee queries + `AuthorDirectoryService.listFollowers/listFollowing` + `AuthorListEntryResponse`/`AuthorListPageResponse` + `PublicProfileController` GET `/followers`/`following` (public-read) + `/u/{username}/followers|following` pages (`AuthorRelationsList`) | Public Instagram-like lists with only visible public accounts (deleted/disabled/blocked filtered before total/paging), newest-follow order, `following`/`self` viewer flags, paging 1..50/offset 0..10000, 404 hidden target profile, guest browse + inline follow/unfollow for authenticated users; no new schema/migration; counters remain raw follow totals |
+| Moderated place photos (P2-13) | `V30` adds `place_photos` (place/author FKs, private key, AV/EXIF/moderation state checks, indexes) + `quarantined_files.place_id` + moderation target/appeal/action checks; `placephotos` module (`PlacePhotoService`, controller, repo, DTOs) + moderation queue/decisions `PLACE_PHOTO` + appeal/overturn + export `placePhotos` + erasure/place cascade cleanup + `PlacePhotos` UI and moderation/admin labels | Photos attach only to published non-demo places, max 6 active (pending+published), all pre-moderated (decision #15) with fail-closed AV, lossless EXIF/GPS stripping, private signed URLs; reject reason + single appeal + admin overturn; infected uploads quarantined against `place_id`; delete/cascade removes objects; no reports/blocks/author links on photos, no suggestion-flow photos and no row lock on the 6-photo limit in this slice |
 | CI | GitHub Actions | Lint/test/build on every PR |
 | City reference data | `hflabs/city` (Wikipedia city list), CC BY-SA 4.0 | Full Russian city directory with coordinates; attribution recorded in README/migration |
 
@@ -859,6 +866,23 @@ extend these checks instead of adding client-side visibility rules.
   viewer follows the row author and `self` marks the viewer's own row. No new
   table/migration is required; follow rows are still removed on account erasure
   and block creation.
+- Moderated place photos (P2-13): only authenticated users can upload
+  JPEG/PNG/WebP ≤10 MB to published non-demo places; every photo starts
+  `NEEDS_REVIEW` (trusted authors do not bypass moderation for place photos),
+  max 6 active (pending+published) per place, `upload-user` rate-limited; files
+  use the same fail-closed ClamAV, lossless EXIF/GPS/comment stripping and
+  private random-key storage. Public list exposes only `PUBLISHED` photos of
+  publicly visible places with signed URLs/metadata, never storage keys,
+  original filenames or author account ids/emails; own list shows the author's
+  photos in any status with rejection reason/comment. Photos are anonymous
+  media attached to the place card (no author summary, reports, blocks or
+  reactions in this slice). Rejections allow one appeal within 14 days and an
+  ADMIN overturn publishes the photo. Infected uploads create no `place_photos`
+  row and are quarantined under `quarantined_files.place_id`; admin quarantine
+  exposes `placeId` without key/path/filename. Author deletion removes the row
+  and object after commit; account erasure removes own photos/quarantine and
+  cascades suggested places with no reviews (and all their photos/quarantine
+  rows/objects); export adds `placePhotos` with temporary signed links.
 - Community post photos (P2-8): only JPEG/PNG/WebP up to 10 MB are accepted
   (signature detection, not client MIME/filename); files are scanned before
   storage (AV outage `503 file_scan_unavailable`, infected `422 file_infected`
@@ -1103,13 +1127,14 @@ extend these checks instead of adding client-side visibility rules.
   reveal blocked user ids/emails or source ids, no notification is sent to the
   blocked user, and account erasure removes blocks on both sides. Guests,
   unrelated users, own lists and moderation/admin queues are unaffected. Admin
-  block visibility/reasons, follow notifications, place photos, reactions on
-  other content types and media moderation remain open (#4, #14, #18). P2-11
-  adds public author links on published place reviews/comments, lost-pet
-  reports and opt-in public dog cards (neutral fallback for hidden/disabled/
-  deleted profiles, anonymous moderation queues); P2-12 adds public
-  follower/following lists with visible-account filtering, viewer flags and
-  inline follow/unfollow.
+  block visibility/reasons, follow notifications, reactions on other content
+  types and media moderation remain open (#4, #14, #18). P2-11 adds public
+  author links on published place reviews/comments, lost-pet reports and opt-in
+  public dog cards (neutral fallback for hidden/disabled/deleted profiles,
+  anonymous moderation queues); P2-12 adds public follower/following lists with
+  visible-account filtering, viewer flags and inline follow/unfollow; P2-13 adds
+  moderated place photos with appeals, place-target quarantine and erasure
+  cascade cleanup.
 - No map tiles or geocoding provider is embedded. The external route action on
   place details stays disabled unless `NEXT_PUBLIC_ROUTE_URL_TEMPLATE` is set
   with `{lat}`/`{lon}` placeholders; the provider choice is an open question.

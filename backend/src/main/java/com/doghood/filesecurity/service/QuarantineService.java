@@ -61,7 +61,7 @@ public class QuarantineService {
             String extension,
             String signature
     ) {
-        store(ownerId, dogId, null, null, null, null, rawBytes, mimeType, extension, signature);
+        store(ownerId, dogId, null, null, null, null, null, rawBytes, mimeType, extension, signature);
     }
 
     /**
@@ -77,7 +77,7 @@ public class QuarantineService {
             String extension,
             String signature
     ) {
-        store(ownerId, null, lostPetReportId, null, null, null, rawBytes, mimeType, extension, signature);
+        store(ownerId, null, lostPetReportId, null, null, null, null, rawBytes, mimeType, extension, signature);
     }
 
     /**
@@ -94,7 +94,7 @@ public class QuarantineService {
             String extension,
             String signature
     ) {
-        store(ownerId, null, null, communityPostId, null, null, rawBytes, mimeType, extension, signature);
+        store(ownerId, null, null, communityPostId, null, null, null, rawBytes, mimeType, extension, signature);
     }
 
     /** Stores an infected profile-avatar upload against the account id. */
@@ -107,7 +107,7 @@ public class QuarantineService {
             String extension,
             String signature
     ) {
-        store(ownerId, null, null, null, avatarUserId, null, rawBytes, mimeType, extension, signature);
+        store(ownerId, null, null, null, avatarUserId, null, null, rawBytes, mimeType, extension, signature);
     }
 
     /** Stores an infected community-comment photo upload against the comment. */
@@ -120,7 +120,21 @@ public class QuarantineService {
             String extension,
             String signature
     ) {
-        store(ownerId, null, null, null, null, communityCommentId,
+        store(ownerId, null, null, null, null, communityCommentId, null,
+                rawBytes, mimeType, extension, signature);
+    }
+
+    /** Stores an infected place-photo upload against the place card. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void quarantineForPlacePhoto(
+            UUID ownerId,
+            UUID placeId,
+            byte[] rawBytes,
+            String mimeType,
+            String extension,
+            String signature
+    ) {
+        store(ownerId, null, null, null, null, null, placeId,
                 rawBytes, mimeType, extension, signature);
     }
 
@@ -131,6 +145,7 @@ public class QuarantineService {
             UUID communityPostId,
             UUID avatarUserId,
             UUID communityCommentId,
+            UUID placeId,
             byte[] rawBytes,
             String mimeType,
             String extension,
@@ -148,6 +163,7 @@ public class QuarantineService {
                     communityPostId,
                     avatarUserId,
                     communityCommentId,
+                    placeId,
                     storageKey,
                     mimeType,
                     rawBytes.length,
@@ -202,6 +218,8 @@ public class QuarantineService {
             deleteAfterCommit(file.getStorageKey());
         }
     }
+
+
 
     private void deleteAfterCommit(String storageKey) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
