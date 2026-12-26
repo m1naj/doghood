@@ -42,6 +42,8 @@ public interface CommunityCommentRepository extends JpaRepository<CommunityComme
 
     List<CommunityComment> findAllByAuthorIdOrderByCreatedAtDescIdDesc(UUID authorId);
 
+    List<CommunityComment> findAllByPostId(UUID postId);
+
     long countByStatus(CommunityCommentStatus status);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

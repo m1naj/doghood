@@ -31,7 +31,24 @@ public class AccountErasureRepository {
                 SELECT storage_key FROM community_post_photos WHERE owner_id = ?
                 UNION
                 SELECT storage_key FROM profile_avatars WHERE user_id = ?
-                """, String.class, userId, userId, userId, userId, userId);
+                UNION
+                SELECT photo.storage_key FROM community_comment_photos photo
+                JOIN community_comments comment ON comment.id = photo.comment_id
+                WHERE photo.owner_id = ?
+                   OR comment.author_id = ?
+                   OR comment.post_id IN (
+                       SELECT post.id FROM community_posts post WHERE post.author_id = ?
+                   )
+                UNION
+                SELECT file.storage_key FROM quarantined_files file
+                WHERE file.community_comment_id IN (
+                    SELECT comment.id FROM community_comments comment
+                    WHERE comment.author_id = ?
+                       OR comment.post_id IN (
+                           SELECT post.id FROM community_posts post WHERE post.author_id = ?
+                       )
+                )
+                """, String.class, userId, userId, userId, userId, userId, userId, userId, userId, userId, userId);
     }
 
     public void eraseOwnedContent(UUID userId, String email) {
@@ -75,6 +92,7 @@ public class AccountErasureRepository {
                 WHERE target_type = 'COMMUNITY_POST'
                   AND target_id IN (SELECT id FROM community_posts WHERE author_id = ?)
                 """, userId);
+        jdbc.update("DELETE FROM community_comment_photos WHERE owner_id = ?", userId);
         jdbc.update("DELETE FROM community_comments WHERE author_id = ?", userId);
         jdbc.update("DELETE FROM community_post_photos WHERE owner_id = ?", userId);
         jdbc.update("DELETE FROM community_posts WHERE author_id = ?", userId);

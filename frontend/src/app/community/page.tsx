@@ -74,7 +74,9 @@ export default function CommunityPage() {
   const [myCommentsError, setMyCommentsError] = useState<string | null>(null);
   const [myCommentsReloadKey, setMyCommentsReloadKey] = useState(0);
   const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
+  const [deletingCommentPhotoId, setDeletingCommentPhotoId] = useState<string | null>(null);
   const [commentActionErrors, setCommentActionErrors] = useState<Record<string, string>>({});
+  const [commentPhotoErrors, setCommentPhotoErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!token || !canLoad) return;
@@ -249,6 +251,34 @@ export default function CommunityPage() {
     }
   }
 
+  async function handleDeleteCommentPhoto(commentId: string, photoId: string): Promise<void> {
+    if (!authToken) return;
+    const key = `${commentId}:${photoId}`;
+    setDeletingCommentPhotoId(photoId);
+    setNotice(null);
+    setCommentPhotoErrors((previous) => {
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+    try {
+      await api.deleteCommunityCommentPhoto(authToken, commentId, photoId);
+      setMyComments((previous) =>
+        previous.map((item) =>
+          item.id === commentId
+            ? { ...item, photos: (item.photos ?? []).filter((photo) => photo.id !== photoId) }
+            : item,
+        ),
+      );
+      setCommentsRefreshKey((keyValue) => keyValue + 1);
+      setNotice("Фото комментария удалено.");
+    } catch (cause) {
+      setCommentPhotoErrors((previous) => ({ ...previous, [key]: errorMessage(cause) }));
+    } finally {
+      setDeletingCommentPhotoId(null);
+    }
+  }
+
   async function handleLoadMore(): Promise<void> {
     setLoadingMore(true);
     setLoadMoreError(null);
@@ -344,10 +374,10 @@ export default function CommunityPage() {
           <p className="form-hint">
             {token ? (
               <>
-                Текстовые публикации и комментарии жителей города <strong>{cityName}</strong> о
-                жизни с собакой. Публикации и комментарии появляются в ленте после проверки
-                модератором, доверенные авторы публикуют сразу. Личные сообщения, реакции и
-                вложения пока не входят в MVP.
+                Публикации и комментарии жителей города <strong>{cityName}</strong> о жизни с
+                собакой: к посту можно приложить до 4 фото, к комментарию — до 2. Публикации и
+                комментарии появляются в ленте после проверки модератором, доверенные авторы
+                публикуют сразу. Личные сообщения и реклама пока не входят в MVP.
               </>
             ) : (
               <>
@@ -692,7 +722,8 @@ export default function CommunityPage() {
             </div>
             <p className="form-hint community-mine-hint">
               До одобрения модератором комментарий виден только вам. Доверенные авторы
-              публикуют комментарии сразу. Удалить можно любой свой комментарий.
+              публикуют комментарии сразу. Удалить можно любой свой комментарий и любое
+              прикреплённое к нему фото.
             </p>
 
             {myCommentsStatus === "idle" || myCommentsStatus === "loading" ? (
@@ -747,6 +778,45 @@ export default function CommunityPage() {
                         </span>
                       </div>
                       <p className="post-card__body">{comment.body}</p>
+                      <PostPhotoGrid
+                        photos={comment.photos}
+                        className="comment-item__photos"
+                        ariaLabel="Фото вашего комментария"
+                        altPrefix="Фото вашего комментария"
+                      />
+                      {comment.photos && comment.photos.length > 0 ? (
+                        <div
+                          className="post-photo-actions"
+                          role="group"
+                          aria-label="Удаление фото комментария"
+                        >
+                          {comment.photos.map((photo, index) => {
+                            const photoKey = `${comment.id}:${photo.id}`;
+                            const photoError = commentPhotoErrors[photoKey];
+                            return (
+                              <div className="post-photo-actions__item" key={photo.id}>
+                                <button
+                                  type="button"
+                                  className="button button--secondary"
+                                  onClick={() =>
+                                    void handleDeleteCommentPhoto(comment.id, photo.id)
+                                  }
+                                  disabled={deletingCommentPhotoId !== null}
+                                >
+                                  {deletingCommentPhotoId === photo.id
+                                    ? "Удаляем фото…"
+                                    : `Удалить фото ${index + 1}`}
+                                </button>
+                                {photoError ? (
+                                  <p className="form-error" role="alert">
+                                    {photoError}
+                                  </p>
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : null}
 
                       {comment.status === "NEEDS_REVIEW" ? (
                         <p className="form-hint">

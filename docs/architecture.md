@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P2-9 author profiles, follows and personal feed)
+# Architecture (ADR-0001, accepted for slice 0; updated for P2-10 comment photos)
 
 ## Shape
 
@@ -65,10 +65,13 @@ decision log is in [open-questions.md](open-questions.md). Architecture impact:
   feed** (unique lowercase `@username`, display name, bio, private AV-scanned
   avatar, public profile + published post grid, follow/unfollow, author summaries
   on community posts/comments, `feed=for-you` with followed posts first and city
-  recommendations second, reserved `PROMOTED` source for future ads). Still P2:
-  photos on comments, author links outside community, reactions on other content
-  types and author-profile follow lists; separate groups and private messages
-  are not needed now.
+  recommendations second, reserved `PROMOTED` source for future ads), and
+  **P2-10 comment photos** (up to two private, AV-scanned, EXIF/GPS-stripped
+  images per community comment, shared comment moderation decision, queue
+  previews, author deletion and quarantine/export/erasure cleanup). Still P2:
+  author links outside community, reactions on other content types and
+  author-profile follow lists; separate groups and private messages are not
+  needed now.
 - **Storage:** S3-compatible cloud storage with private files and backups
   (provider/backup policy still to configure).
 
@@ -77,7 +80,7 @@ security, account deletion/export, rate limiting/anti-spam; **P1** maps, family
 access, push+email notifications, improved lost-pet reports, public card
 discovery; **P2** community comments/reactions/photos/author profiles/blocking/
 reports (P2-8 adds post photos; P2-9 adds author profiles/follows/personal
-feed; author links outside community and comment photos remain),
+feed; P2-10 adds comment photos; author links outside community remain),
 place photos/comments, more cities. P0-1 (email confirmation + email
 outbox), P0-2 (moderation SLA/reasons/appeals, reports, account blocks and
 the admin panel with audit journal), P0-3 (pre-storage ClamAV scanning,
@@ -119,10 +122,14 @@ EXIF/GPS stripping, moderation previews, author deletion, quarantine target
 `community_post_id`, export/erasure/cleanup) and P2-9 author profiles/follows/
 personal feed (`V28__author_profiles_and_follows.sql`, owner profile fields,
 private `profile_avatars`, `author_follows`, avatar quarantine target,
-`feed=for-you`, export/erasure cleanup). All five
-planned P1 slices are complete and P2-1/P2-2/P2-3/P2-4/P2-5/P2-6/P2-7/P2-8/P2-9 are implemented;
-remaining items are radius-based lost-pet alerts, an SMS fallback, photos on
-comments, author links outside community and the rest of the P2 growth items.
+`feed=for-you`, export/erasure cleanup) and P2-10 community comment photos
+(`V29__community_comment_photos.sql`, private `community_comment_photos`,
+2-per-comment limit, fail-closed AV + lossless sanitization, moderation
+previews, author deletion, quarantine target `community_comment_id`,
+export/erasure/cleanup). All five
+planned P1 slices are complete and P2-1/P2-2/P2-3/P2-4/P2-5/P2-6/P2-7/P2-8/P2-9/P2-10 are implemented;
+remaining items are radius-based lost-pet alerts, an SMS fallback, author links
+outside community and the rest of the P2 growth items.
 
 ## Boundaries
 
@@ -269,8 +276,9 @@ Implemented:
   check); `QuarantineService`/`QuarantinedFile` (`V13__file_security.sql`)
   isolate infected raw uploads under `quarantine/<uuid>.<ext>` in the same
   private bucket with metadata-only admin listing and audited purge; objects are
-  deleted after commit and on dog, lost-pet report or community post deletion
-  (`quarantined_files.community_post_id` added in V27), and isolated avatar
+  deleted after commit and on dog, lost-pet report, community post or community
+  comment deletion (`quarantined_files.community_post_id` added in V27,
+  `community_comment_id` added in V29), and isolated avatar
   quarantine rows (`avatar_user_id`, V28) are deleted with the account.
   `attachments` adds
   `antivirus_checked_at`/`metadata_stripped`; no download URL exists for
@@ -303,7 +311,7 @@ Implemented:
   stable paging; P2-4 adds `COMMUNITY_COMMENT` with a comment view carrying
   `postId`/`postPreview`/`body`; P2-6 adds `PLACE_COMMENT` with a view carrying
   `placeId`/`placeName`/`body`; P2-8 adds signed photo previews to the
-  `COMMUNITY_POST` view),
+  `COMMUNITY_POST` view and P2-10 adds them to the `COMMUNITY_COMMENT` view),
   approve/reject decisions that call the owning services in one transaction, and
   an append-only `moderation_actions` audit table (actor id, action code,
   target type/id, structured details, timestamp). P0-2 adds 24 h SLA fields
@@ -498,10 +506,21 @@ Implemented:
   callers) composes published posts of followed authors across cities first
   (`feedSource=FOLLOWING`), then city recommendations from unfollowed authors
   excluding the viewer and hidden authors (`CITY_RECOMMENDED`); `PROMOTED` is
-  reserved for future advertising slots (no promoted items are produced). The
-  legacy city feed and explicit `cityId` behavior stay unchanged. Separate
-  groups, replies/threading, photos on comments and reactions on other content
-  types are not implemented.
+  reserved for future advertising slots (no promoted items are produced).
+  P2-10 adds `CommunityCommentPhoto` (`V29__community_comment_photos.sql`): up
+  to two private JPEG/PNG/WebP photos per comment (`upload-user` rate limit,
+  fail-closed AV, lossless EXIF/GPS/comment stripping, sanitized bytes only).
+  Appends are allowed while the comment is `NEEDS_REVIEW` or on a `PUBLISHED`
+  `autoPublished` comment while its author is still trusted (`409
+  comment_photo_not_allowed` otherwise; `409 comment_photo_limit_reached` after
+  two), and the author can delete a photo in any status (`204`, private object
+  removed). Moderation queue (`communityComment.photos`), public comment lists
+  and own comment list expose ordered signed URLs only; infected uploads are
+  quarantined under `community_comment_id`; comment deletion publishes
+  `CommunityCommentDeletingEvent` (post deletion fans it out for each comment)
+  so photo and quarantine objects are deleted after commit. The legacy city feed
+  and explicit `cityId` behavior stay unchanged. Separate groups,
+  replies/threading and reactions on other content types are not implemented.
 - `blocks` — P2-1/P2-2 user-level blocking (`UserBlock`, `V20__user_blocks.sql`,
   target types extended by `V21__cross_section_blocking.sql`):
   `POST /api/v1/blocks` accepts `{targetType, targetId}` for
@@ -553,8 +572,9 @@ Implemented:
   `attachments` depends on `filesecurity` (scanner, sanitizer, quarantine,
   properties); `filesecurity` depends on `attachments.storage.S3StorageService`
   for private objects, on `AuditLogService` for quarantine purge and listens to
-  `pets.DogDeletingEvent` and `community.service.CommunityPostDeletingEvent`
-  for cleanup. `admin` delegates quarantine purge to
+  `pets.DogDeletingEvent`, `community.service.CommunityPostDeletingEvent` and
+  `community.service.CommunityCommentDeletingEvent` for cleanup. `admin`
+  delegates quarantine purge to
   `QuarantineService`. `account` depends on `identity` (`AppUser` tombstone,
   password encoder), `AccountErasureRepository` for owner-scoped SQL,
   `attachments.storage.S3StorageService` for post-commit object deletion and
@@ -575,14 +595,20 @@ Implemented:
   `QuarantineService`, `FileSecurityProperties` and `RateLimitService`
   (`upload-user`) for private post photos; `CommunityPostPhotoService` has its
   own `community_post_photos` repository and does not touch attachments/dogs.
+  P2-10 adds `CommunityCommentPhotoService` with the same storage/AV/EXIF/
+  quarantine dependencies and its own `community_comment_photos` repository;
+  `CommunityCommentService` embeds photos in public/mine/queue views and
+  publishes `CommunityCommentDeletingEvent`, while `CommunityPostService`
+  publishes it for each comment before deleting a post.
   Since P2-9 `CommunityPostService`/`CommunityCommentService` depend on owner
   `AuthorDirectoryService` for public author summaries, follow ids and composed
   feed composition; `PublicProfileController` combines it with
   `CommunityPostService` for profile posts/headers. `blocks.UserBlockService`
   publishes `UserBlockedEvent`, which `AuthorDirectoryService` listens to and
   deletes follows in both directions (no blocks↔owner bean cycle).
-  `ApplicationEventPublisher` emits `CommunityPostDeletingEvent` so photo and
-  quarantine storage objects are deleted after commit; it has no direct
+  `ApplicationEventPublisher` emits `CommunityPostDeletingEvent` and
+  `CommunityCommentDeletingEvent` so photo and quarantine storage objects are
+  deleted after commit; it has no direct
   dependency on places, pets or domain attachments. `CommunityCommentService` exposes
   `getBlockTarget`/`getReportTarget`/`getAppealTarget` ports used by `blocks`,
   `reports` and `moderation`. `blocks` depends on
@@ -622,11 +648,11 @@ Implemented:
 
 Planned, not yet implemented (in agreed priority order): radius-based lost-pet
 alerts (current nearby notifications are city-local because no user coordinates
-are stored); **P2** photos on comments and author links outside community
+are stored); **P2** author links outside community
 (place reviews/comments, lost pets, dog cards; profiles/follows/personal feed
-are implemented in P2-9), follower list screens, follow notifications, ads
-(`PROMOTED` reserved), comment replies/editing, place photos, place comment
-replies/editing/reactions, additional cities; an SMS fallback provider for phone verification
+are implemented in P2-9 and comment photos in P2-10), follower list screens,
+follow notifications, ads (`PROMOTED` reserved), comment replies/editing, place
+photos, place comment replies/editing/reactions, additional cities; an SMS fallback provider for phone verification
 for users without Telegram (P2-7 verifies phones via the free Telegram bot;
 legacy email-code test mode is disabled by default) and production Telegram
 bot token/public HTTPS webhook operations. `billing` is
@@ -675,6 +701,7 @@ extend these checks instead of adding client-side visibility rules.
 | Telegram phone verification (P2-7) | `telegram_phone_links` (`V26`, SHA-256 token hashes, TTL/status checks) + `TelegramPhoneService` (pending-link binding, sender-only contact validation, E.164 normalization, phone uniqueness, `verifyPhone` auto-trust) + `TelegramWebhookService` (constant-time secret check, `/start` + `contact` parsing) + `TelegramBotClient`/`TelegramBotApiClient` + profile polling UI; email test mode disabled by default | Free alternative to SMS for users with Telegram; Telegram itself verifies phone ownership, bot accepts only the sender's own shared contact; deep-link token stored only as hash and single-use; bot token/webhook secret never logged; replies best-effort so Bot API outages cannot roll back verification; phone still unique across accounts; link rows purged on erasure |
 | Community post photos (P2-8) | `community_post_photos` (`V27`, post/owner FK cascade, unique storage key, AV/EXIF flags, ordered post index) + `CommunityPostPhotoService` (4-per-post limit, preflight + post row lock re-check, fail-closed AV, lossless sanitization) + `CommunityPostPhotoController` + signed URLs in post feed/list/moderation DTOs + reuse of download `upload-user`, `QuarantineService` target and `CommunityPostDeletingEvent` cleanup + export/erasure `communityPostPhotos` | Photos share the post's moderation decision and are never public on pending/rejected posts; appends only while pending or by a currently trusted author of an auto-published post so approved/revoked posts cannot gain unreviewed media; originals/filenames/EXIF/GPS never stored or exposed; infected uploads quarantined against `community_post_id`; failures/rollbacks leave no rows or objects; hard delete by author |
 | Author profiles, follows and personal feed (P2-9) | `V28` adds unique lowercase handles/display name/bio on `owner_profiles`, `profile_avatars` (private AV/EXIF avatar per user, quarantine target `avatar_user_id`), `author_follows` (unique follower/followee, no self) + `OwnerProfileService`/`ProfileAvatarService`/`AuthorDirectoryService` + `PublicProfileController` + `feed=for-you` section composition with `feedSource` and reserved `PROMOTED` | Instagram-like public identity without exposing account UUID/email/phone/city/role/trust source; existing accounts get a neutral generated handle and can edit it; avatars reuse the same fail-closed AV/EXIF/quarantine pipeline; profile/posts hide deleted/disabled/blocked accounts (404); follows are idempotent, rate-limited and removed when a block is created; personal feed puts followed authors across cities first, then city recommendations excluding followed/own/hidden authors; future ads can be added as another `PROMOTED` feed section without fabricating data now; export/erasure cover profile, avatar, follows and quarantine |
+| Community comment photos (P2-10) | `community_comment_photos` (`V29`, comment/owner FK cascade, unique storage key, AV/EXIF flags, ordered comment index) + `CommunityCommentPhotoService` (2-per-comment limit, fail-closed AV, lossless sanitization) + `CommunityCommentPhotoController` + signed URLs in comment public/own/queue DTOs + reuse of `upload-user`, `QuarantineService` target `community_comment_id` and `CommunityCommentDeletingEvent` cleanup + export/erasure `communityCommentPhotos` | Photos share the comment's moderation decision and are never public on pending/rejected comments; appends only while pending or by a currently trusted author of an auto-published comment so moderated/revoked comments cannot gain unreviewed media; originals/filenames/EXIF/GPS never stored or exposed; infected uploads quarantined against `community_comment_id`; failures/rollbacks leave no rows or objects; hard delete by author; post deletion cascades comments' photos/quarantine and their objects |
 | CI | GitHub Actions | Lint/test/build on every PR |
 | City reference data | `hflabs/city` (Wikipedia city list), CC BY-SA 4.0 | Full Russian city directory with coordinates; attribution recorded in README/migration |
 
@@ -732,8 +759,10 @@ extend these checks instead of adding client-side visibility rules.
   published comment go only to the post author via the opt-in community topic
   (never to the commenter about themselves, never across a block in either
   direction, and never with author identity). Export includes own
-  `communityComments`; erasure deletes the account's comments and blocks on both
-  sides (comments on a deleted post cascade with it).
+  `communityComments` and `communityCommentPhotos` (P2-10); erasure deletes the
+  account's comments, comment photos and comment quarantine rows/objects, and
+  blocks on both sides (comments on a deleted post cascade with it, and post
+  erasure also cleans commenter photos/quarantine rows on that post).
 - Community reactions (P2-5): reactions are aggregate-only in responses (no
   user ids/emails); `myReaction` is returned only for the authenticated caller.
   Writes require a published target not hidden by mutual blocks and are limited
@@ -800,6 +829,22 @@ extend these checks instead of adding client-side visibility rules.
   signed links and `metadataStripped`/`antivirusCheckedAt` fields. Quarantined
   post uploads store `community_post_id` (and no dog/report target) and are
   removed with the post or account.
+- Community comment photos (P2-10): up to two JPEG/PNG/WebP images ≤10 MB per
+  comment reuse the same signature detection, fail-closed AV, lossless metadata
+  sanitization and private random-key storage; responses expose only signed URLs
+  and metadata (no keys/owner ids/emails/filenames). Appends are allowed only
+  while the comment is `NEEDS_REVIEW` or on a `PUBLISHED` `autoPublished`
+  comment while its author is still a trusted publisher (`409
+  comment_photo_not_allowed` / `409 comment_photo_limit_reached`); the author
+  can delete a photo in any status. Public lists expose photos only for
+  published comments on published posts; own list includes all statuses for the
+  author; moderation queue previews pending comment photos anonymously. Infected
+  uploads are quarantined under `quarantined_files.community_comment_id` and are
+  removed with the comment/account; post deletion cascades comment photo and
+  quarantine rows and deletes their objects after commit. Export lists
+  `communityCommentPhotos` with temporary signed links and
+  `metadataStripped`/`antivirusCheckedAt`; erasure also collects objects for
+  commenters on the erased author's posts.
 - Uploaded files are checked by magic bytes, not client MIME type or filename.
   Profile photos are images only; health attachments may also be PDF. Limits are
   10 MB per file. Before storage every file is scanned by antivirus (fail-closed;
@@ -972,6 +1017,10 @@ extend these checks instead of adding client-side visibility rules.
   Since P2-9, community posts/comments expose a public `author` summary
   (username/display name/avatar/trusted badge) and link to `/u/{username}`;
   moderation/admin queues stay anonymous and there are no replies/threading yet.
+  P2-10 comment photos (up to two per comment) are rendered from short-lived
+  signed URLs with the same pending/trusted append and moderation rules as post
+  photos; pending/rejected comments never expose photos publicly, and comment
+  deletion/post cascade/erasure remove rows and private objects.
   P2-5 reactions (`SUPPORT`/`PAW`) are available on published posts and comments
   for authenticated users (guests see read-only counts), with block-aware
   aggregated counts and no moderation/notifications. P2-6 place comments live
@@ -988,8 +1037,9 @@ extend these checks instead of adding client-side visibility rules.
   profile_not_found`, while follow/unfollow requires login and never exposes
   follower lists privately. Post responses still expose no account id, email,
   phone or city; the moderation queue uses the neutral label “Пользователь
-  Doghood”. Posts are plain text plus up to four photos (no HTML); only the
-  author can delete a post or its photos (foreign and missing posts are
+  Doghood”. Posts are plain text plus up to four photos, and comments are plain
+  text plus up to two photos (no HTML); only the
+  author can delete a post/comment or its photos (foreign and missing targets are
   indistinguishable). Reporting published posts is available (P0-2). P2-1/P2-2
   add user-level blocking across community posts, lost-pet reports, place
   reviews and public dog cards: blocks are mutual for feed/detail/review/

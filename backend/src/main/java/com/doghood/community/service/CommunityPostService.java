@@ -20,6 +20,7 @@ import com.doghood.community.api.exception.CommunityLoginRequiredException;
 import com.doghood.community.api.exception.CommunityPostNotFoundException;
 import com.doghood.community.api.exception.CommunityPostValidationException;
 import com.doghood.community.api.exception.InvalidCommunityFilterException;
+import com.doghood.community.domain.CommunityComment;
 import com.doghood.community.domain.CommunityFeedSource;
 import com.doghood.community.domain.CommunityPost;
 import com.doghood.community.domain.CommunityPostStatus;
@@ -27,6 +28,7 @@ import com.doghood.community.photo.api.dto.CommunityPostPhotoResponse;
 import com.doghood.community.photo.service.CommunityPostPhotoService;
 import com.doghood.community.reaction.api.dto.ReactionSummaryResponse;
 import com.doghood.community.reaction.service.CommunityReactionService;
+import com.doghood.community.repo.CommunityCommentRepository;
 import com.doghood.community.repo.CommunityPostRepository;
 import com.doghood.identity.domain.City;
 import com.doghood.identity.repo.CityRepository;
@@ -64,6 +66,7 @@ public class CommunityPostService {
             List.of(UUID.fromString("00000000-0000-0000-0000-000000000001"));
 
     private final CommunityPostRepository posts;
+    private final CommunityCommentRepository comments;
     private final OwnerProfileRepository profiles;
     private final CityRepository cities;
     private final RateLimitService rateLimits;
@@ -77,6 +80,7 @@ public class CommunityPostService {
 
     public CommunityPostService(
             CommunityPostRepository posts,
+            CommunityCommentRepository comments,
             OwnerProfileRepository profiles,
             CityRepository cities,
             RateLimitService rateLimits,
@@ -89,6 +93,7 @@ public class CommunityPostService {
             ApplicationEventPublisher events
     ) {
         this.posts = posts;
+        this.comments = comments;
         this.profiles = profiles;
         this.cities = cities;
         this.rateLimits = rateLimits;
@@ -303,6 +308,9 @@ public class CommunityPostService {
         CommunityPost post = posts.findById(postId)
                 .filter(candidate -> candidate.getAuthorId().equals(author.userId()))
                 .orElseThrow(CommunityPostNotFoundException::new);
+        for (CommunityComment comment : comments.findAllByPostId(postId)) {
+            events.publishEvent(new CommunityCommentDeletingEvent(comment.getId()));
+        }
         events.publishEvent(new CommunityPostDeletingEvent(postId));
         reactions.deleteForPost(postId);
         posts.delete(post);

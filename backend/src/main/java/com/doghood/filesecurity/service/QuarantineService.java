@@ -7,6 +7,7 @@ import com.doghood.filesecurity.domain.QuarantineStatus;
 import com.doghood.filesecurity.domain.QuarantinedFile;
 import com.doghood.filesecurity.repo.QuarantinedFileRepository;
 import com.doghood.attachments.storage.S3StorageService;
+import com.doghood.community.service.CommunityCommentDeletingEvent;
 import com.doghood.community.service.CommunityPostDeletingEvent;
 import com.doghood.moderation.domain.ModerationActionType;
 import com.doghood.moderation.domain.ModerationTargetType;
@@ -60,7 +61,7 @@ public class QuarantineService {
             String extension,
             String signature
     ) {
-        store(ownerId, dogId, null, null, null, rawBytes, mimeType, extension, signature);
+        store(ownerId, dogId, null, null, null, null, rawBytes, mimeType, extension, signature);
     }
 
     /**
@@ -76,7 +77,7 @@ public class QuarantineService {
             String extension,
             String signature
     ) {
-        store(ownerId, null, lostPetReportId, null, null, rawBytes, mimeType, extension, signature);
+        store(ownerId, null, lostPetReportId, null, null, null, rawBytes, mimeType, extension, signature);
     }
 
     /**
@@ -93,7 +94,7 @@ public class QuarantineService {
             String extension,
             String signature
     ) {
-        store(ownerId, null, null, communityPostId, null, rawBytes, mimeType, extension, signature);
+        store(ownerId, null, null, communityPostId, null, null, rawBytes, mimeType, extension, signature);
     }
 
     /** Stores an infected profile-avatar upload against the account id. */
@@ -106,7 +107,21 @@ public class QuarantineService {
             String extension,
             String signature
     ) {
-        store(ownerId, null, null, null, avatarUserId, rawBytes, mimeType, extension, signature);
+        store(ownerId, null, null, null, avatarUserId, null, rawBytes, mimeType, extension, signature);
+    }
+
+    /** Stores an infected community-comment photo upload against the comment. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void quarantineForCommunityComment(
+            UUID ownerId,
+            UUID communityCommentId,
+            byte[] rawBytes,
+            String mimeType,
+            String extension,
+            String signature
+    ) {
+        store(ownerId, null, null, null, null, communityCommentId,
+                rawBytes, mimeType, extension, signature);
     }
 
     private void store(
@@ -115,6 +130,7 @@ public class QuarantineService {
             UUID lostPetReportId,
             UUID communityPostId,
             UUID avatarUserId,
+            UUID communityCommentId,
             byte[] rawBytes,
             String mimeType,
             String extension,
@@ -131,6 +147,7 @@ public class QuarantineService {
                     lostPetReportId,
                     communityPostId,
                     avatarUserId,
+                    communityCommentId,
                     storageKey,
                     mimeType,
                     rawBytes.length,
@@ -175,6 +192,13 @@ public class QuarantineService {
     @EventListener
     public void onCommunityPostDeleting(CommunityPostDeletingEvent event) {
         for (QuarantinedFile file : quarantine.findAllByCommunityPostId(event.postId())) {
+            deleteAfterCommit(file.getStorageKey());
+        }
+    }
+
+    @EventListener
+    public void onCommunityCommentDeleting(CommunityCommentDeletingEvent event) {
+        for (QuarantinedFile file : quarantine.findAllByCommunityCommentId(event.commentId())) {
             deleteAfterCommit(file.getStorageKey());
         }
     }

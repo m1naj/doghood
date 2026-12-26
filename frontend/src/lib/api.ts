@@ -537,6 +537,7 @@ export type CommunityComment = {
   id: string;
   postId: string;
   body: string;
+  photos?: Attachment[];
   author?: AuthorSummary | null;
   status: CommunityCommentStatus;
   createdAt: string;
@@ -587,6 +588,7 @@ export type ModerationComment = {
   postId: string;
   postPreview: string;
   body: string;
+  photos?: Attachment[];
 };
 
 export type LostPetReportType = "LOST" | "FOUND";
@@ -1789,6 +1791,25 @@ export const api = {
 
   deleteCommunityComment(token: string, commentId: string) {
     return request<void>(`/api/v1/community/comments/${commentId}`, { method: "DELETE" }, token);
+  },
+
+  uploadCommunityCommentPhoto(token: string, commentId: string, file: File) {
+    return request<Attachment>(
+      `/api/v1/community/comments/${commentId}/photos`,
+      {
+        method: "POST",
+        body: uploadForm(file),
+      },
+      token,
+    );
+  },
+
+  deleteCommunityCommentPhoto(token: string, commentId: string, photoId: string) {
+    return request<void>(
+      `/api/v1/community/comments/${commentId}/photos/${photoId}`,
+      { method: "DELETE" },
+      token,
+    );
   },
 
   setPostReaction(token: string, postId: string, reaction: ReactionType) {

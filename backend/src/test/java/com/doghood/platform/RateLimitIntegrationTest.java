@@ -622,6 +622,46 @@ class RateLimitIntegrationTest {
     }
 
     @Test
+    void communityCommentPhotosReuseUploadLimitBeforeFileValidation() throws Exception {
+        String cityId = jdbcTemplate.queryForObject(
+                "SELECT id::text FROM cities ORDER BY featured_order ASC NULLS LAST, name ASC, id ASC LIMIT 1",
+                String.class);
+        VerifiedUser owner = registerVerified(uniqueEmail("comment-photo-upload"));
+        onboard(owner.token(), cityId);
+        MvcResult post = postJson("/api/v1/community/posts",
+                Map.of("body", "Публикация для проверки лимита загрузки фото в комментариях."),
+                owner.token(), null);
+        assertThat(post.getResponse().getStatus()).isEqualTo(201);
+        String postId = readJson(post).get("id").asText();
+        jdbcTemplate.update("""
+                UPDATE community_posts
+                SET status = 'PUBLISHED', published_at = now(), auto_published = true,
+                    moderated_at = NULL, moderated_by = NULL
+                WHERE id = ?::uuid
+                """, postId);
+        MvcResult comment = postJson("/api/v1/community/posts/" + postId + "/comments",
+                Map.of("body", "Комментарий для проверки лимита загрузки фотографий."),
+                owner.token(), null);
+        assertThat(comment.getResponse().getStatus()).isEqualTo(201);
+        String commentId = readJson(comment).get("id").asText();
+
+        MockMultipartFile badFile = new MockMultipartFile(
+                "file", "not-an-image.png", "image/png", new byte[]{1, 2, 3});
+        MvcResult first = mockMvc.perform(multipart("/api/v1/community/comments/" + commentId + "/photos")
+                        .file(badFile)
+                        .header(AUTH, "Bearer " + owner.token()))
+                .andReturn();
+        assertThat(first.getResponse().getStatus()).isEqualTo(400);
+        assertThat(readJson(first).get("code").asText()).isEqualTo("unsupported_file_type");
+
+        MvcResult second = mockMvc.perform(multipart("/api/v1/community/comments/" + commentId + "/photos")
+                        .file(badFile)
+                        .header(AUTH, "Bearer " + owner.token()))
+                .andReturn();
+        expectRateLimited(second, 1, 3600);
+    }
+
+    @Test
     void profileUpdatesAndFollowsAreRateLimitedPerUser() throws Exception {
         String cityId = jdbcTemplate.queryForObject(
                 "SELECT id::text FROM cities ORDER BY featured_order ASC NULLS LAST, name ASC, id ASC LIMIT 1",

@@ -37,6 +37,9 @@ public class QuarantinedFile {
     @Column(name = "avatar_user_id", updatable = false)
     private UUID avatarUserId;
 
+    @Column(name = "community_comment_id", updatable = false)
+    private UUID communityCommentId;
+
     @Column(name = "storage_key", nullable = false, unique = true, updatable = false)
     private String storageKey;
 
@@ -120,12 +123,31 @@ public class QuarantinedFile {
             String signature,
             Instant createdAt
     ) {
+        this(id, ownerId, dogId, lostPetReportId, communityPostId, avatarUserId, null,
+                storageKey, mimeType, sizeBytes, signature, createdAt);
+    }
+
+    public QuarantinedFile(
+            UUID id,
+            UUID ownerId,
+            UUID dogId,
+            UUID lostPetReportId,
+            UUID communityPostId,
+            UUID avatarUserId,
+            UUID communityCommentId,
+            String storageKey,
+            String mimeType,
+            long sizeBytes,
+            String signature,
+            Instant createdAt
+    ) {
         this.id = id;
         this.ownerId = ownerId;
         this.dogId = dogId;
         this.lostPetReportId = lostPetReportId;
         this.communityPostId = communityPostId;
         this.avatarUserId = avatarUserId;
+        this.communityCommentId = communityCommentId;
         this.storageKey = storageKey;
         this.mimeType = mimeType;
         this.sizeBytes = sizeBytes;
@@ -156,6 +178,10 @@ public class QuarantinedFile {
 
     public UUID getAvatarUserId() {
         return avatarUserId;
+    }
+
+    public UUID getCommunityCommentId() {
+        return communityCommentId;
     }
 
     public String getStorageKey() {

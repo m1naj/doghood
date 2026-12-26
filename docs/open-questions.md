@@ -1,6 +1,6 @@
 # Product decisions, priorities and open questions
 
-Last updated: 2026-12-24. The product owner answered questions #1–#18 and set
+Last updated: 2026-12-26. The product owner answered questions #1–#18 and set
 the development priorities below. These decisions are binding for upcoming
 slices; implementation gaps are listed explicitly so the repository never
 claims a decision is done when it is not.
@@ -41,14 +41,19 @@ replacing the legacy email-code test mode, which is now disabled by default)
 and **P2-8 community post photos** (up to 4 private AV-scanned,
 EXIF/GPS-stripped JPEG/PNG/WebP photos per post, signed URLs in feed/own
 lists/moderation previews, trusted/pending-only appends, author deletion,
-quarantine/export/erasure cleanup) and **P2-9 author profiles, follows and
+quarantine/export/erasure cleanup), **P2-9 author profiles, follows and
 personal feed** (Instagram-like public profile with unique @username/display
 name/bio/AV-scanned avatar, public profile post grid, follow/unfollow, author
 summaries on community posts/comments, `feed=for-you` = followed authors first +
 city recommendations second, reserved `PROMOTED` source for future ads,
-block-aware visibility and export/erasure cleanup) are implemented (2026-12-24/25).
+block-aware visibility and export/erasure cleanup) and **P2-10 community comment
+photos** (up to 2 private AV-scanned, EXIF/GPS-stripped JPEG/PNG/WebP photos per
+comment, signed URLs in comments/own list/moderation previews,
+pending-or-trusted-while-trusted appends, author deletion and
+quarantine/export/erasure cleanup) are implemented (2026-12-24/26).
 All five P0 slices and all five
-planned P1 slices are complete; P2-1, P2-2, P2-3, P2-4, P2-5, P2-6, P2-7, P2-8 and P2-9 are implemented. The product
+planned P1 slices are complete; P2-1, P2-2, P2-3, P2-4, P2-5, P2-6, P2-7, P2-8,
+P2-9 and P2-10 are implemented. The product
 owner changed decision #4 for trusted authors: regular users stay pre-moderated,
 while the trusted flag bypasses moderation for those content types, and since
 P2-4 the same rule applies to comments on community posts and since P2-6 to
@@ -123,8 +128,8 @@ operational/product items.
 ### P2 — growth
 
 - Community next stage: comments, reactions, post photos, author profiles.
-  Comments, reactions, post photos and author profiles/follows are implemented
-  (P2-4/P2-5/P2-8/P2-9); photos on comments and author links in other content
+  Comments, reactions, post photos, author profiles/follows and comment photos
+  are implemented (P2-4/P2-5/P2-8/P2-9/P2-10); author links in other content
   types remain. User-level blocking across the city community feed, lost-pet
   reports, place reviews and public dog cards — **done (P2-1/P2-2)** with
   documented defaults below (mutual hiding in feeds, detail links, review
@@ -153,11 +158,15 @@ operational/product items.
   name/bio/private avatar, public profile + published grid, follow/unfollow,
   author summaries on community posts/comments, `feed=for-you` with FOLLOWING
   then CITY_RECOMMENDED and reserved PROMOTED source, block-aware visibility,
-  export/erasure). Separate
+  export/erasure). Community comment photos — **done (P2-10)** with documented
+  defaults below (up to 2 photos per comment, fail-closed AV + EXIF/GPS
+  stripping, private signed URLs, pending/trusted-while-trusted append rules,
+  moderation previews, author deletion, quarantine/export/erasure cleanup).
+  Separate
   groups and private messages are not needed now.
 - Place photos (moderated) — not implemented; place comment replies/editing/
-  photos and reactions on place comments remain open growth. Photos on
-  community comments, author links outside community (reviews, place comments,
+  photos and reactions on place comments remain open growth. Author links
+  outside community (reviews, place comments,
   lost pets, dog cards), comment threading/editing and reactions on other
   content types remain open P2 growth.
 - Expanded community and additional cities (launch in Novosibirsk first; the
@@ -170,21 +179,21 @@ operational/product items.
 | 1 | Launch starts with **Новосибирск**. Москва, Санкт-Петербург and Красноярск stay test cities. Later open all of Russia. | Directory has all 1116 cities of Russia; the four featured test cities are Москва, Санкт-Петербург, Новосибирск, Красноярск. No launch-city flag, launch-only feed filtering or curated real-place base yet. |
 | 2 | Use **OpenStreetMap + a compatible geocoder**. Before launch check coverage, cost, licences and attribution. | **P1-1 implemented with technical defaults:** Leaflet 1.9.4 (BSD-2-Clause) renders OSM raster tiles from configurable `NEXT_PUBLIC_MAP_TILE_URL` (default public `tile.openstreetmap.org`, visible attribution + fixthemap link, no bulk/offline/prefetch, empty URL disables tiles for tests/offline); `GET /api/v1/geo/search` proxies a configurable Nominatim-compatible provider (`DOG_GEOCODING_BASE_URL`, identifying User-Agent, 1 req/s-style throttle, 24h bounded in-memory cache, `ru` locale/`ru` country codes, explicit submit only, no autocomplete, no query logging) and feeds an address-search card + markers on `/map`; place search remains local PostGIS. Public OSM services are best-effort without SLA; pre-launch Novosibirsk coverage/POI completeness check and production self-hosted/commercial provider choice remain open. Optional route template untouched. |
 | 3 | Keep the **city feed** of publications; do not add walks/meetups for now. | Slice 8 city-local text feed is implemented (pre-moderation, own statuses, delete). Walks/meetups are intentionally not in scope. |
-| 4 | Moderate **all new publications**; review within **up to 24 hours**; rejection **with a reason**; **appeal** possible. | **P0-2 implemented:** unified queue/decisions for places, reviews, lost pets and community posts with 24 h SLA fields (`slaDueAt`/`overdue`, admin overview counts; automatic escalation still not implemented), mandatory rejection reason from a controlled vocabulary + optional comment visible to the author, single appeal within 14 days decided by `ADMIN` (uphold/overturn; overturn publishes the material). **Changed by product owner in P2-3 (2026-12-24):** users with the trusted-publisher flag (`Доверенный автор`) bypass pre-moderation for community posts, lost-pet reports, place reviews and place suggestions and are published immediately with `auto_published=true`; regular users remain pre-moderated. Trust is granted by ADMIN manually or automatically after confirming email + phone (phone verification currently in test email-delivery mode); ADMIN can revoke it even with verified phone/email. **P2-4 (2026-12-25):** comments on community posts follow the same rule: regular users' comments are `NEEDS_REVIEW` until a moderator approves/rejects them (with rejection reason and appeal), trusted authors' comments publish immediately with `auto_published=true`. **P2-6:** comments on published non-demo place cards follow the same pre-moderation/trusted-bypass rule (moderation-topic author notifications, 14-day appeal; comments never change the place rating). **P2-8:** photos attached to a community post share the post's moderation decision (queue previews them; approval publishes them with the post); regular authors can append only while pending, trusted authors only on an auto-published post while still trusted, so an already moderated/revoked post cannot gain unreviewed media. Rejection reason vocabulary, window and admin decider are technical defaults pending product review; author moderation-decision/appeal notifications are implemented in P1-3, while automatic SLA escalation notifications remain open. |
+| 4 | Moderate **all new publications**; review within **up to 24 hours**; rejection **with a reason**; **appeal** possible. | **P0-2 implemented:** unified queue/decisions for places, reviews, lost pets and community posts with 24 h SLA fields (`slaDueAt`/`overdue`, admin overview counts; automatic escalation still not implemented), mandatory rejection reason from a controlled vocabulary + optional comment visible to the author, single appeal within 14 days decided by `ADMIN` (uphold/overturn; overturn publishes the material). **Changed by product owner in P2-3 (2026-12-24):** users with the trusted-publisher flag (`Доверенный автор`) bypass pre-moderation for community posts, lost-pet reports, place reviews and place suggestions and are published immediately with `auto_published=true`; regular users remain pre-moderated. Trust is granted by ADMIN manually or automatically after confirming email + phone (phone verification currently in test email-delivery mode); ADMIN can revoke it even with verified phone/email. **P2-4 (2026-12-25):** comments on community posts follow the same rule: regular users' comments are `NEEDS_REVIEW` until a moderator approves/rejects them (with rejection reason and appeal), trusted authors' comments publish immediately with `auto_published=true`. **P2-6:** comments on published non-demo place cards follow the same pre-moderation/trusted-bypass rule (moderation-topic author notifications, 14-day appeal; comments never change the place rating). **P2-8:** photos attached to a community post share the post's moderation decision (queue previews them; approval publishes them with the post); regular authors can append only while pending, trusted authors only on an auto-published post while still trusted, so an already moderated/revoked post cannot gain unreviewed media. **P2-10:** comment photos follow the same rule for community comments (queue previews; approval publishes them with the comment; regular authors append only while pending, trusted authors only while still trusted on an auto-published comment; max 2 per comment). Rejection reason vocabulary, window and admin decider are technical defaults pending product review; author moderation-decision/appeal notifications are implemented in P1-3, while automatic SLA escalation notifications remain open. |
 | 5 | Registration: **email + password, email confirmation**. Phone and social login later. | **Implemented in P0-1:** email + password (BCrypt) with opaque 12-hour bearer sessions; registration creates an unverified account, queues a verification email in `email_outbox` (SMTP; Mailpit locally), and returns no session. Links are single-use, stored hashed and expire after 24 h; login before confirmation returns `403 email_not_verified`; the verification endpoint returns a normal session; resend is generic `202` with a 60 s cooldown. **P2-7** adds optional phone verification via the **free Telegram bot** (one-time deep-link token + `request_contact` phone sharing; verified E.164 phone unique across accounts, 6-digit HMAC code test mode only via `DOG_PHONE_TEST_EMAIL_ENABLED=true` for local/tests and disabled by default). Email+phone verification auto-grants trusted status. Production SMTP provider/sender domain/DNS, Telegram bot token/webhook HTTPS operations and an SMS fallback for users without Telegram remain open; phone/social login later. |
 | 6 | Russian language at launch. | API supports `ru` only; other locales are rejected. |
 | 7 | **No fabricated places in production**; only real objects. | Demo fixtures are gated by `DOG_PLACES_DEMO_FIXTURES`. The backend application default is now `false` (production-safe); local development opts in with `DOG_PLACES_DEMO_FIXTURES=true`; integration tests that need fixtures set the property explicitly. A verified real-place dataset (Novosibirsk) is still content/ops work. |
 | 8 | Ability to **delete the account and download one's data**. Personal data deleted within 30 days, except what must be retained by law. | **P0-4 implemented:** `GET /api/v1/me/export` downloads own JSON data with temporary signed attachment links; `POST /api/v1/me/delete` requires current password + `УДАЛИТЬ`, erases owned rows and private S3 objects immediately, revokes sessions, frees the email and keeps only an anonymized `deleted+<uuid>@deleted.invalid` tombstone id for referential integrity of audit/moderation history; admin projections hide tombstoned emails. Open: 30-day grace period vs immediate deletion, exact legal retention list, orphan-object reconciliation after failed post-commit S3 deletion. |
 | 9 | S3-compatible cloud storage with private files and backups. | S3 SDK v2, private objects, 5-minute signed URLs; local dev uses MinIO. Production cloud provider, backup and restore policy are not configured yet. |
 | 10 | Family access: invite family members; roles **owner, family admin, member**; owner manages access. | **P1-2 implemented:** owner invites by email (single-use hashed token, 7-day default TTL, email via transactional outbox `/family?invite=` link, 10 invites/hour); only the matching verified email can accept/decline; owner can list members/invitations/shared-with-me, change `FAMILY_ADMIN`↔`MEMBER`, revoke pending invites and remove members (immediate revocation). `OWNER` full control; `FAMILY_ADMIN` edits dog/photo/health/reminders and links shared dog to lost-pet reports, but cannot change public visibility, delete dog or manage access; `MEMBER` reads shared dog/photo/health/reminders and completes reminders. Shared dogs appear in lists with `accessRole`; foreign dogs 404; known shared dog without permission 403. Attachments belong to dog owner; member account deletion removes links without breaking shared data. Open: member leave flow/ownership transfer/per-dog granularity/role-change notifications/shared-dog export for members. |
-| 11 | Photos: up to 10 MB, format checks, antivirus, EXIF location stripping; medical documents private. | **P0-3 implemented:** files are scanned before storage by ClamAV INSTREAM (`DOG_FILES_ANTIVIRUS_MODE=clamav`, fail-closed → `503 file_scan_unavailable`); infected uploads are rejected (`422 file_infected`) and isolated in a private quarantine prefix with admin-only metadata list/purge; JPEG/PNG/WebP are structurally validated and stripped of EXIF/GPS/XMP/comments/unknown ancillary/trailing data before the sanitized bytes are stored; the same pipeline covers community post photos (P2-8, up to 4 per post, private signed URLs); PDFs are kept byte-for-byte but scanned and owner-private; 10 MB limit, magic-byte checks, private signed URLs and cleanup remain. Remaining: production AV engine/host operations, signature updates/monitoring, quarantine auto-retention policy and a human media-moderation queue. |
+| 11 | Photos: up to 10 MB, format checks, antivirus, EXIF location stripping; medical documents private. | **P0-3 implemented:** files are scanned before storage by ClamAV INSTREAM (`DOG_FILES_ANTIVIRUS_MODE=clamav`, fail-closed → `503 file_scan_unavailable`); infected uploads are rejected (`422 file_infected`) and isolated in a private quarantine prefix with admin-only metadata list/purge; JPEG/PNG/WebP are structurally validated and stripped of EXIF/GPS/XMP/comments/unknown ancillary/trailing data before the sanitized bytes are stored; the same pipeline covers community post photos (P2-8, up to 4 per post, private signed URLs) and community comment photos (P2-10, up to 2 per comment, private signed URLs); PDFs are kept byte-for-byte but scanned and owner-private; 10 MB limit, magic-byte checks, private signed URLs and cleanup remain. Remaining: production AV engine/host operations, signature updates/monitoring, quarantine auto-retention policy and a human media-moderation queue. |
 | 12 | Notifications: **Push + email**; configurable notifications about reminders, lost pets, moderation and community activity. | **P1-3 implemented with technical defaults:** `V17__notifications.sql` adds per-user `notification_preferences` (independent email/push booleans for `REMINDERS`, `LOST_PETS`, `MODERATION`, `COMMUNITY`), `push_subscriptions` and `push_outbox`; reminders/lost pets/moderation default on, community off. `GET /api/v1/notifications/settings`, `PATCH /api/v1/notifications/preferences`, `POST/DELETE /api/v1/notifications/push/subscriptions` (HTTPS + known push-service host allowlist, P-256/16-byte key validation, max 10 devices, no secrets in responses/logs). Notification emails use the transactional `email_outbox`; Web Push uses VAPID + RFC 8291/8188 `aes128gcm` with JDK crypto and a 5-attempt retry outbox, removing subscriptions on 404/410. Events: due reminders to owner + household members (row lock/`last_notified_due_at` prevents duplicates), moderation decisions and appeal outcomes to the author, published lost pets/community posts to matching-city residents excluding the author, all honoring per-topic preferences. Account deletion removes prefs/subscriptions/queued pushes; export includes `notificationPreferences` without push secrets. Frontend `/notifications` + service worker `push`/`notificationclick`. Open: production VAPID contact/subject and SMTP provider, default opt-in wording/consent, automatic SLA escalation to moderators, batching for large city fan-out, digest/quiet hours and per-device labels. |
 | 13 | Public dog cards only with the owner's voluntary consent; add public card search, reports and protection from mass scraping. | **P1-5 implemented with technical defaults:** opt-in `publicProfile` cards remain readable by link and are now discoverable through a city-scoped public directory `GET /api/v1/public/dogs?cityId=&q=&sex=&limit=&offset=` (name/breed escaped ILIKE and sex only; city required for guests / profile-city fallback for authenticated callers; no nationwide listing; capped paging 1..50 / offset ≤10000). Only cards with owner consent whose owner is active, non-deleted and onboarded are listed; blocking/deleting the owner or withdrawing consent hides directory + direct card immediately (hidden/private/blocked/missing direct cards all `404 dog_not_found`). Safe fields only: name, breed, sex, age months, signed profile photo — never notes, birth date, owner id/email or contacts. Authenticated users report public cards via `POST /api/v1/reports` target `PUBLIC_DOG_CARD` (hidden/private/unknown `404 report_target_not_found`, own `400 report_own_content`, duplicate `409 report_already_exists`); admin report queue shows «Публичная карточка собаки», `name · breed`, owner/reporter emails and no notes, resolved/dismissed via the existing admin flow. Anti-scraping: dedicated hashed fixed-window rules `public-dog-search` (30/min) and `public-dog-card` (60/min) stacked on `public-read`, both 429 + `Retry-After`, city scoping and opt-out/block hiding. Frontend `/dogs` + `ReportForm` on `/dogs/{id}` + admin label. Open: full-text/fuzzy/ranked search, geolocation-radius search, CAPTCHA/edge WAF/CDN/public caching, automatic takedown or owner notification on report, user-level blocking of guest-visible public cards (authenticated blocks hide cards in P2-2), and whether un-onboarded owners should appear. |
 | 14 | Public viewing of allowed materials is allowed; creating publications only after authorization; rate limiting and anti-spam protection. | **P0-5 implemented:** anonymous public GET allowlist for cities, place categories/search/detail, published reviews, active lost-pet feed/detail, published community feed and opt-in dog cards; city feeds require `cityId` for guests; all writes, own lists, profile, dogs/health/reminders, attachments, moderation/admin/export stay authenticated. DB-backed fixed-window rate limits (per IP/email/user, hashed identifiers) return `429 rate_limited` with `Retry-After`/`X-RateLimit-*`; public read limited per anonymous IP or authenticated user. **P1-5** adds city-scoped public dog directory/search and dedicated `public-dog-search` (30/min) / `public-dog-card` (60/min) anti-scraping buckets stacked on `public-read`. Frontend public pages show a guest city chooser and login CTAs for write actions. Remaining: production thresholds/edge WAF/CAPTCHA/spam scoring, trusted proxy headers, caching (open). |
 | 15 | Place photos and comments: add later; they must pass moderation. | Not implemented. Place reviews (text + rating, moderated) exist; place photos/comments are P2. |
 | 16 | Separate **admin panel** for administrators: users, moderators, reports, publications, blocks and action journal. | **P0-2 implemented:** ADMIN-only `/admin` and `/api/v1/admin/**` with overview, user search/list, `USER`↔`MODERATOR` role toggle, account block/unblock (reason required, sessions revoked, `403 account_blocked`), content reports queue (resolve/dismiss with note), appeals queue (uphold/overturn), all-publications list with state/type filters and pending approve/reject via moderation endpoints, and audit journal (actor/target emails + codes/ids only). **P2-3** adds `PATCH /api/v1/admin/users/{id}/trust` (grant without phone, revoke even with verified phone/email, audited `USER_TRUST_GRANTED`/`USER_TRUST_REVOKED`), phone/trust fields in the users list, and badges/grant-revoke controls in the users tab. **P2-4** adds community comments to the moderation queue (`COMMUNITY_COMMENT`), admin publications, report targets, appeals and audit actions, with comment labels/views in the moderation and admin panels. `ADMIN` role itself is still assigned via SQL, never through API; publishing-content takedown from a report is not implemented. |
 | 17 | Lost-pet reports: 30-day publication, possible **+30-day extension**; allow photos for found dogs; nearby notifications, reports, closing after found. | **P1-4 implemented with technical defaults:** report approval sets 30-day expiry (`DOG_LOST_PETS_EXPIRY_DAYS`); author can extend an active non-expired report once by +30 days (`POST /lost-pet-reports/{id}/extend`, `DOG_LOST_PETS_EXTENSION_DAYS`, `extendedAt`; second time `409 report_already_extended`, inactive `409 report_not_active`). `V18__lost_pet_improvements.sql` adds `lost_pet_report_photos`; pending `FOUND`/no-profile `LOST` reports accept one private JPEG/PNG/WebP ≤10 MB via `PUT/DELETE .../photo` with magic-byte checks, fail-closed antivirus, EXIF/GPS/comment stripping, signed URLs, moderator queue preview and quarantine support (`quarantined_files.lost_pet_report_id`, nullable `dog_id`); photos lock after approval and linked-dog reports use the profile photo (`409 report_photo_not_allowed`). Content complaints use P0-2 `POST /reports` (`LOST_PET_REPORT`) and the feed form; closing after found is author-only (`POST .../close`); export includes `lostPetReportPhotos` and `extendedAt`, erasure deletes metadata/S3 objects. Published reports notify same-city users via P1-3 `LOST_PETS` preferences (author excluded). Open: user-location radius/frequency targeting (only city is stored), photo replacement/editing after publication and human media queue. |
-| 18 | Community next stage: comments, reactions, photos, author profiles, blocking, reports. Separate groups and private messages are not needed now. | **Partially implemented:** slice 8 city text feed, reports on published posts (P0-2), community notifications (P1-3), **P2-1/P2-2 user-level blocking** (block a published content author; mutual hiding across community posts, lost-pet reports, place reviews and public dog cards in feeds, detail links, review lists/averages, directory search and community/lost-pet notifications; `/blocks` list/unblock; 30/h `block-user` limit; export/erasure integration), and **P2-3 trusted publishers** (trusted users publish posts, lost pets, reviews and places without pre-moderation). **P2-4** adds top-level comments on published community posts: regular comments are pre-moderated (queue/reject/appeal), trusted authors publish comments immediately; comments support reports, blocking by comment target, post-author notifications, own-comment statuses/deletion and export/erasure. **P2-5** adds `SUPPORT`/`PAW` reactions on published posts and comments: one reaction per user per target, set/switch/remove with aggregated counts that exclude block-hidden authors, per-user rate limit, no pre-moderation/notifications, export of own reactions and erasure cleanup. **P2-8** adds up to 4 private AV-scanned/EXIF-stripped photos per community post (`community_post_photos`, `V27`, `upload-user` rate limit): signed URLs in published feed / own list / moderation previews, pending-or-trusted-while-trusted appends, author deletion, quarantine under `community_post_id`, export `communityPostPhotos` and erasure/delete cleanup. **P2-9** adds Instagram-like author profiles and follows (`V28`, unique @username/display name/bio, private AV-scanned avatars, public profile + published post grid, follow/unfollow, `feed=for-you` with FOLLOWING/CITY_RECOMMENDED sources and reserved PROMOTED for future ads, mutual block hiding, export/erasure) while moderation queues stay anonymous. Still P2: photos on comments, author links outside community (reviews/place comments/lost pets/dog cards), comment threading/editing/photos, reactions on other content types; separate groups/DMs remain out of scope. Guest-visible content is unaffected by blocks (no viewer identity). |
+| 18 | Community next stage: comments, reactions, photos, author profiles, blocking, reports. Separate groups and private messages are not needed now. | **Partially implemented:** slice 8 city text feed, reports on published posts (P0-2), community notifications (P1-3), **P2-1/P2-2 user-level blocking** (block a published content author; mutual hiding across community posts, lost-pet reports, place reviews and public dog cards in feeds, detail links, review lists/averages, directory search and community/lost-pet notifications; `/blocks` list/unblock; 30/h `block-user` limit; export/erasure integration), and **P2-3 trusted publishers** (trusted users publish posts, lost pets, reviews and places without pre-moderation). **P2-4** adds top-level comments on published community posts: regular comments are pre-moderated (queue/reject/appeal), trusted authors publish comments immediately; comments support reports, blocking by comment target, post-author notifications, own-comment statuses/deletion and export/erasure. **P2-5** adds `SUPPORT`/`PAW` reactions on published posts and comments: one reaction per user per target, set/switch/remove with aggregated counts that exclude block-hidden authors, per-user rate limit, no pre-moderation/notifications, export of own reactions and erasure cleanup. **P2-8** adds up to 4 private AV-scanned/EXIF-stripped photos per community post (`community_post_photos`, `V27`, `upload-user` rate limit): signed URLs in published feed / own list / moderation previews, pending-or-trusted-while-trusted appends, author deletion, quarantine under `community_post_id`, export `communityPostPhotos` and erasure/delete cleanup. **P2-9** adds Instagram-like author profiles and follows (`V28`, unique @username/display name/bio, private AV-scanned avatars, public profile + published post grid, follow/unfollow, `feed=for-you` with FOLLOWING/CITY_RECOMMENDED sources and reserved PROMOTED for future ads, mutual block hiding, export/erasure) while moderation queues stay anonymous. **P2-10** adds up to 2 private AV-scanned/EXIF-stripped photos per community comment (`community_comment_photos`, `V29`, `upload-user` rate limit): signed URLs in public comments (published only), own comment list and moderation previews, pending-or-trusted-while-trusted appends, author deletion, quarantine under `community_comment_id`, export `communityCommentPhotos`, post-delete cascade and erasure cleanup. Still P2: author links outside community (reviews/place comments/lost pets/dog cards), comment threading/editing, reactions on other content types; separate groups/DMs remain out of scope. Guest-visible content is unaffected by blocks (no viewer identity). |
 
 ## Remaining open sub-questions (OPEN QUESTION)
 
@@ -213,16 +222,27 @@ before or during the relevant slice:
   stripping details beyond the implemented lossless JPEG/PNG/WebP defaults
   (e.g. re-encoding/ICC retention choices), and a human media-moderation queue/scan
   policy for health documents beyond automated scanning and private storage.
+- **Community comment photos (P2-10 follow-ups):** whether comment images need
+  an additional human media-moderation step or image classification beyond
+  comment moderation + AV; client-side thumbnails/compression/re-encoding
+  (currently original sanitized bytes up to 10 MB are served via 5-minute signed
+  URLs); adding photos from «Мои комментарии» to a pending comment after leaving
+  the create form (now only at creation with retry there); replies/editing, alt
+  text/order controls and per-photo reporting/takedown (reports/blocks target the
+  whole comment); storage lifecycle for rejected comments (photos remain visible
+  to their author until comment deletion/appeal); CDN/caching and retention
+  policy for signed media URLs.
 - **Community post photos (P2-8 follow-ups):** whether images need an additional
   human moderation step or image classification beyond post moderation + AV;
   client-side thumbnails/compression and re-encoding choices (currently original
   sanitized bytes, up to 10 MB each, are served via 5-minute signed URLs); adding
   photos from the «Мои публикации» UI for pending posts (now only at creation
   with retry on the success panel; pending posts can be deleted/re-posted);
-  photo attachment to comments, replies, editing, alt text/ordering controls and
+  replies, editing, alt text/ordering controls and
   per-photo reporting/takedown (reports/blocks currently target the whole post);
   storage lifecycle for rejected posts (photos remain visible to their author
   until post deletion/appeal) and CDN/caching policy for signed media URLs.
+  Comment photos were added separately in P2-10.
 - **Account deletion/export (P0-4 follow-ups):** immediate deletion is the
   technical default (no 30-day recovery grace period); the exact legal
   retention list must be confirmed by the product owner/legal counsel. Currently
@@ -281,8 +301,8 @@ before or during the relevant slice:
   caching, automatic unpublish/takedown or owner notification after a report,
   admin/support visibility of blocks and block reasons, follower/following list
   screens and follow notifications, guest-visible blocking and the remaining P2
-  community features (photos on community comments and author links outside
-  community; profiles/follows are done in P2-9).
+  community features (author links outside community; comment photos were added
+  in P2-10 and profiles/follows in P2-9).
 - **Trusted publishers and phone verification (P2-3 follow-ups):** technical
   defaults implement the trusted-publisher flag (manual ADMIN grant/revoke,
   automatic grant on email+phone verification, instant publication for
@@ -299,9 +319,11 @@ before or during the relevant slice:
 - **Community comments (P2-4 follow-ups):** technical defaults implement
   top-level comments on published community posts with pre-moderation, trusted
   instant publication, rejections/appeals, reports, blocking, post-author
-  notifications, own statuses/deletion, admin visibility and export/erasure.
-  Open: replies/threading, comment editing, comment photos,
-  author display names/avatars, direct post links/comment counts in the feed,
+  notifications, own statuses/deletion, admin visibility and export/erasure;
+  photos (up to 2 per comment) were added in P2-10 and public author
+  summaries/avatars in P2-9.
+  Open: replies/threading, comment editing, direct post links/comment counts in
+  the feed,
   post-author reply notifications for comments on comments (no threading yet),
   guest commenting (login required), comments on place reviews or other
   content types (separate future flow), automatic comment takedown after a
@@ -431,10 +453,10 @@ replaces them. They do not override the product decisions above.
   moderation/admin queues stay anonymous, and legacy missing summaries fall back
   to the neutral label “Пользователь Doghood”. Decision #18: reports (P0-2),
   notifications (P1-3), P2-1/P2-2 user-level blocking, comments, reactions,
-  post photos and author profiles/follows/personal feed are implemented; photos
-  on community comments, author links outside community (reviews, place comments,
-  lost pets, dog cards), follower list screens and ads remain open P2; separate
-  groups/DMs are not needed.
+  post photos, author profiles/follows/personal feed and comment photos are
+  implemented (P2-10 adds up to 2 per comment); author links outside community
+  (reviews, place comments, lost pets, dog cards), follower list screens and ads
+  remain open P2; separate groups/DMs are not needed.
 
 ### P0-1 email confirmation defaults
 
@@ -1437,11 +1459,12 @@ replaces them. They do not override the product decisions above.
   passed **165 assertions** (schema/guards/trusted+regular flows/queue/decisions/
   appeal/audit/notifications/blocks/reports/delete/export/erasure/hashed-only
   buckets/clean logs/cleanup; backend stopped, port 8080 free).
-- **Open:** replies/threading, editing, reactions, comment photos, author
-  display names/avatars, comment counts in the feed, direct post/comment
-  permalinks, guest commenting, comments outside community posts (place
-  reviews/places), notifications beyond the post author, automatic takedown
-  after resolved reports, rate-limit tuning for busy threads.
+- **Open:** replies/threading, editing, comment counts in the feed, direct
+  post/comment permalinks, guest commenting, comments outside community posts
+  (place reviews/places), notifications beyond the post author, automatic
+  takedown after resolved reports, rate-limit tuning for busy threads. Reactions,
+  comment photos (up to 2) and public author summaries/avatars were added later
+  in P2-5/P2-10/P2-9.
 
 ### P2-5 community reactions defaults
 
@@ -1688,10 +1711,11 @@ replaces them. They do not override the product decisions above.
   moderation + AV; thumbnails/compression/re-encoding (sanitized originals up
   to 10 MB are served); adding photos from «Мои публикации» to a pending post
   after leaving the success panel (now only at creation with retry there; a
-  pending post can be deleted and re-posted); photos on comments, replies,
-  editing, alt text/order controls, per-photo reports/takedown (reports/blocks
-  currently target the whole post); rejected-post photo retention until post
-  deletion/appeal; CDN/caching for signed media URLs.
+  pending post can be deleted and re-posted); replies, editing, alt text/order
+  controls, per-photo reports/takedown (reports/blocks currently target the
+  whole post); rejected-post photo retention until post deletion/appeal;
+  CDN/caching for signed media URLs. Comment photos were added separately in
+  P2-10.
 
 ### P2-9 author profiles, follows and personal feed defaults
 
@@ -1791,6 +1815,85 @@ replaces them. They do not override the product decisions above.
   accounts is read-time hidden and cleaned on block, but admin-block without a
   user block does not delete follow rows; profile data export/erasure covers
   profile fields/avatar/following but not third-party follower lists.
+
+### P2-10 community comment photo defaults
+
+- **Schema:** `V29__community_comment_photos.sql` adds
+  `community_comment_photos` (`id`, `comment_id` FK `community_comments`
+  cascade, `owner_id` FK `app_users` cascade, unique random `storage_key`,
+  `mime_type` JPEG/PNG/WebP only, `size_bytes > 0`, `antivirus_checked_at`,
+  `metadata_stripped`, `created_at`, ordered comment index + owner index) and
+  adds nullable `quarantined_files.community_comment_id` (FK cascade) with the
+  target-present check now accepting dog, lost-pet report, community post,
+  avatar or community comment, plus a comment-quarantine index.
+- **API:** `POST /api/v1/community/comments/{commentId}/photos` (authenticated
+  `multipart file`, `upload-user` 30/h per user before validation/scan) accepts
+  JPEG/PNG/WebP ≤10 MB by magic bytes, fails closed on AV outage (`503
+  file_scan_unavailable`), rejects infection (`422 file_infected` + private
+  quarantine `quarantine/<uuid>.<ext>`), strips EXIF/GPS/XMP/comments/trailing
+  bytes losslessly, stores only sanitized bytes under a random private key and
+  returns `201 {id,mimeType,sizeBytes,createdAt,downloadUrl,downloadUrlExpiresAt}`
+  (5-minute signed URL default). Allowed only while the comment is
+  `NEEDS_REVIEW`, or on a `PUBLISHED` `autoPublished` comment while its author is
+  still trusted; otherwise `409 comment_photo_not_allowed`. Missing/foreign
+  comment `404 comment_not_found`, max 2 photos per comment (`409
+  comment_photo_limit_reached` on the third, checked under the comment row lock
+  after inspection). `DELETE /api/v1/community/comments/{commentId}/photos/{photoId}`
+  is author-only in any comment status (`204`; private object deleted after
+  commit; missing/already deleted `404 comment_photo_not_found`, foreign/missing
+  comment `404 comment_not_found`).
+- **Moderation/visibility:** photos share the comment's moderation decision; the
+  `COMMUNITY_COMMENT` moderation queue view includes ordered `photos` preview
+  URLs, own comment list `GET /api/v1/community/comments/mine` includes photos in
+  any status, and public comment lists (`GET /api/v1/community/posts/{postId}/comments`)
+  include photos only for published comments of a published post alongside the
+  public author summary (P2-9). Responses expose signed URLs and metadata only
+  (no storage keys, original filenames, author emails/ids or photo owner ids).
+  Blocks/reports/appeals/reactions/notifications continue to target the comment
+  as a whole. Infected uploads create no photo row and are quarantined with
+  `community_comment_id` (no other target); admin quarantine metadata lists
+  `communityCommentId` without key/URL/filename and purge deletes the object.
+- **Cleanup/export/erasure:** deleting a comment publishes
+  `CommunityCommentDeletingEvent`; photo rows and quarantine rows cascade in
+  PostgreSQL and private objects are removed after commit. Deleting a post
+  publishes the comment event for each comment and cascades the same rows. A
+  rejected comment keeps its photos visible to the author until comment
+  deletion/appeal. Account erasure collects own comment-photo and comment
+  quarantine objects plus objects from comments on the erased author's posts,
+  deletes rows and removes objects after commit. `GET /api/v1/me/export` adds
+  `communityCommentPhotos` (`commentId`, MIME/size, `metadataStripped`, AV
+  timestamp, temporary signed link) without storage keys or filenames.
+- **Frontend/tests/live:** `CommunityComments` adds an optional picker (up to 2
+  JPEG/PNG/WebP files, ≤10 MB each, client count/size validation), sequential
+  upload after comment creation with progress, partial-failure retry
+  («Повторить загрузку фото»), signed photo grids via `PostPhotoGrid`, and
+  `AuthorLink` summaries; «Мои комментарии» show comment photos with «Удалить
+  фото N» and inline error recovery; `/moderation` comment cards preview photos
+  with AV/EXIF hint. Playwright `tests/comment-photos.spec.ts` adds 3 scenarios
+  (regular pending comment validation/partial retry/photo deletion retry;
+  trusted immediate comment photos + feed comment photo display; moderation queue
+  preview/empty-photo omission) → full suite **154 tests**.
+  `CommunityCommentPhotosIntegrationTest` (2 Testcontainers PostgreSQL V29 +
+  MinIO + stub AV tests) and
+  `RateLimitIntegrationTest.communityCommentPhotosReuseUploadLimitBeforeFileValidation`
+  → backend **117 tests**. Live check on real backend + PostgreSQL V29 +
+  Mailpit/MinIO + real ClamAV (clean scans + outage fail-closed; zINSTREAM proxy
+  injects `Eicar-Test-Signature FOUND` for the quarantine marker) passed **257
+  assertions**: schema/constraints/indexes, invalid uploads, sanitized JPEG/PNG
+  download from MinIO, pending/public/own/queue visibility, approval and append
+  locks, two-photo limit, own delete + 404 signed URL, export links, trusted
+  grant/revoke, rejected-comment lock/cleanup, outage `503` with no rows,
+  infection quarantine/admin list/purge/comment-delete cleanup, post cascade
+  cleanup, commenter erasure, post-author erasure (including commenter objects on
+  the erased post), hashed-only upload buckets, clean logs with no
+  PII/secrets/markers; synthetic rows/objects cleaned, backend stopped, port
+  8080 free.
+- **Open:** human media moderation/image classification beyond comment
+  moderation + AV; thumbnails/compression/re-encoding (sanitized originals up to
+  10 MB are served); adding photos from «Мои комментарии» after leaving the
+  create form; replies/editing, alt text/order controls, per-photo
+  reports/takedown (reports/blocks target the whole comment); rejected-comment
+  media retention until deletion/appeal; CDN/caching for signed media URLs.
 
 Per `Doghood_OpenCode_Master_Prompt_2026.md`: if requirements conflict, stop and
 ask; unresolved product details are recorded here as `OPEN QUESTION`.

@@ -28,6 +28,7 @@ public record AccountExportResponse(
         List<CommunityPostExport> communityPosts,
         List<CommunityPostPhotoExport> communityPostPhotos,
         List<CommunityCommentExport> communityComments,
+        List<CommunityCommentPhotoExport> communityCommentPhotos,
         List<CommunityReactionExport> communityReactions,
         List<AppealExport> appeals,
         List<SubmittedReportExport> reportsSubmitted,
@@ -281,6 +282,18 @@ public record AccountExportResponse(
             String rejectionReason,
             String rejectionComment,
             boolean autoPublished
+    ) {
+    }
+
+    public record CommunityCommentPhotoExport(
+            UUID commentId,
+            String mimeType,
+            long sizeBytes,
+            boolean metadataStripped,
+            Instant createdAt,
+            Instant antivirusCheckedAt,
+            String downloadUrl,
+            Instant downloadUrlExpiresAt
     ) {
     }
 

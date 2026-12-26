@@ -550,9 +550,22 @@ export default function ModerationPage() {
                           Публикация: {item.communityComment.postPreview || "текст недоступен"}
                         </p>
                         <p className="moderation-card__text">{item.communityComment.body}</p>
+                        <PostPhotoGrid
+                          photos={item.communityComment.photos}
+                          className="comment-item__photos"
+                          ariaLabel="Фото комментария в очереди модерации"
+                          altPrefix="Фото комментария"
+                        />
+                        {item.communityComment.photos &&
+                        item.communityComment.photos.length > 0 ? (
+                          <p className="form-hint">
+                            Фото комментария проверены антивирусом, EXIF/GPS и комментарии
+                            удалены. До решения видны только автору и модераторам.
+                          </p>
+                        ) : null}
                         <p className="form-hint">
                           Одобрение опубликует комментарий под публикацией. До решения
-                          комментарий виден только автору; автор не раскрывается.
+                          комментарий и его фото видны только автору; автор не раскрывается.
                         </p>
                       </>
                     ) : null}

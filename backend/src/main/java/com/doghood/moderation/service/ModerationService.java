@@ -290,7 +290,8 @@ public class ModerationService {
                             comment.id(),
                             comment.postId(),
                             comment.postPreview(),
-                            comment.body()
+                            comment.body(),
+                            comment.photos()
                     );
                     items.add(item(
                             ModerationTargetType.COMMUNITY_COMMENT,

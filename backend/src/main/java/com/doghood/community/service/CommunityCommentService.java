@@ -19,6 +19,8 @@ import com.doghood.community.domain.CommunityComment;
 import com.doghood.community.domain.CommunityCommentStatus;
 import com.doghood.community.domain.CommunityPost;
 import com.doghood.community.domain.CommunityPostStatus;
+import com.doghood.community.photo.api.dto.CommunityCommentPhotoResponse;
+import com.doghood.community.photo.service.CommunityCommentPhotoService;
 import com.doghood.community.reaction.api.dto.ReactionSummaryResponse;
 import com.doghood.community.reaction.service.CommunityReactionService;
 import com.doghood.community.repo.CommunityCommentRepository;
@@ -32,6 +34,7 @@ import com.doghood.owner.repo.OwnerProfileRepository;
 import com.doghood.owner.service.AuthorDirectoryService;
 import com.doghood.platform.ratelimit.RateLimitRule;
 import com.doghood.platform.ratelimit.RateLimitService;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -68,6 +71,8 @@ public class CommunityCommentService {
     private final PublisherTrustService trust;
     private final CommunityReactionService reactions;
     private final AuthorDirectoryService authorDirectory;
+    private final CommunityCommentPhotoService commentPhotos;
+    private final ApplicationEventPublisher events;
 
     public CommunityCommentService(
             CommunityCommentRepository comments,
@@ -78,7 +83,9 @@ public class CommunityCommentService {
             BlockVisibilityService blockVisibility,
             PublisherTrustService trust,
             CommunityReactionService reactions,
-            AuthorDirectoryService authorDirectory
+            AuthorDirectoryService authorDirectory,
+            CommunityCommentPhotoService commentPhotos,
+            ApplicationEventPublisher events
     ) {
         this.comments = comments;
         this.posts = posts;
@@ -89,6 +96,8 @@ public class CommunityCommentService {
         this.trust = trust;
         this.reactions = reactions;
         this.authorDirectory = authorDirectory;
+        this.commentPhotos = commentPhotos;
+        this.events = events;
     }
 
     @Transactional
@@ -127,7 +136,7 @@ public class CommunityCommentService {
         AuthorSummaryResponse authorSummary = authorDirectory
                 .summariesForAuthors(List.of(author.userId()))
                 .get(author.userId());
-        return toResponse(comment, summary, authorSummary);
+        return toResponse(comment, List.of(), summary, authorSummary);
     }
 
     /**
@@ -166,10 +175,13 @@ public class CommunityCommentService {
                 page.stream().map(CommunityComment::getId).toList());
         Map<UUID, AuthorSummaryResponse> authors = authorDirectory.summariesForAuthors(
                 page.stream().map(CommunityComment::getAuthorId).toList());
+        Map<UUID, List<CommunityCommentPhotoResponse>> photos =
+                commentPhotos.findPhotosForComments(page.stream().map(CommunityComment::getId).toList());
         return new CommunityCommentPageResponse(
                 page.stream()
                         .map(comment -> toResponse(
                                 comment,
+                                photos.getOrDefault(comment.getId(), List.of()),
                                 summaries.get(comment.getId()),
                                 authors.get(comment.getAuthorId())))
                         .toList(),
@@ -187,9 +199,12 @@ public class CommunityCommentService {
                 mine.stream().map(CommunityComment::getId).toList());
         Map<UUID, AuthorSummaryResponse> authors = authorDirectory.summariesForAuthors(
                 mine.stream().map(CommunityComment::getAuthorId).toList());
+        Map<UUID, List<CommunityCommentPhotoResponse>> photos =
+                commentPhotos.findPhotosForComments(mine.stream().map(CommunityComment::getId).toList());
         return mine.stream()
                 .map(comment -> toResponse(
                         comment,
+                        photos.getOrDefault(comment.getId(), List.of()),
                         summaries.get(comment.getId()),
                         authors.get(comment.getAuthorId())))
                 .toList();
@@ -204,6 +219,7 @@ public class CommunityCommentService {
         CommunityComment comment = comments.findById(commentId)
                 .filter(candidate -> candidate.getAuthorId().equals(author.userId()))
                 .orElseThrow(CommunityCommentNotFoundException::new);
+        events.publishEvent(new CommunityCommentDeletingEvent(commentId));
         reactions.deleteForComment(commentId);
         comments.delete(comment);
     }
@@ -222,6 +238,8 @@ public class CommunityCommentService {
         for (CommunityPost post : posts.findAllById(postIds)) {
             postBodies.put(post.getId(), post.getBody());
         }
+        Map<UUID, List<CommunityCommentPhotoResponse>> photoDetails =
+                commentPhotos.findPhotosForComments(found.stream().map(CommunityComment::getId).toList());
         Map<UUID, CommunityCommentModerationItem> result = new HashMap<>();
         for (CommunityComment comment : found) {
             String postBody = postBodies.get(comment.getPostId());
@@ -230,7 +248,8 @@ public class CommunityCommentService {
                     comment.getPostId(),
                     excerpt(postBody, POST_PREVIEW_LENGTH),
                     comment.getBody(),
-                    comment.getCreatedAt()
+                    comment.getCreatedAt(),
+                    photoDetails.getOrDefault(comment.getId(), List.of())
             ));
         }
         return result;
@@ -357,6 +376,7 @@ public class CommunityCommentService {
 
     private static CommunityCommentResponse toResponse(
             CommunityComment comment,
+            List<CommunityCommentPhotoResponse> photos,
             ReactionSummaryResponse summary,
             AuthorSummaryResponse author
     ) {
@@ -364,6 +384,7 @@ public class CommunityCommentService {
                 comment.getId(),
                 comment.getPostId(),
                 comment.getBody(),
+                photos,
                 author,
                 comment.getStatus(),
                 comment.getCreatedAt(),

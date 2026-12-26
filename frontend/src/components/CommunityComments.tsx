@@ -1,17 +1,32 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
-import { api, errorMessage, type CommunityComment } from "@/lib/api";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { api, errorMessage, type Attachment, type CommunityComment } from "@/lib/api";
 import { formatPlaceDate } from "@/lib/place-format";
 import { AuthorLink } from "@/components/AuthorLink";
 import { BlockAuthorAction } from "@/components/BlockAuthorAction";
+import { PostPhotoGrid } from "@/components/PostPhotoGrid";
 import { ReactionBar } from "@/components/ReactionBar";
 import { ReportForm } from "@/components/ReportForm";
 
 type LoadStatus = "idle" | "loading" | "ready" | "error";
 
 const PAGE_SIZE = 10;
+const MAX_PHOTOS = 2;
+const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+
+type PhotoFailure = {
+  name: string;
+  message: string;
+};
+
+type PhotoProgress = {
+  planned: number;
+  uploaded: number;
+  failures: PhotoFailure[];
+  failedFiles: File[];
+};
 
 type CommunityCommentsProps = {
   token: string | null;
@@ -43,12 +58,20 @@ export function CommunityComments({
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
 
   const [body, setBody] = useState("");
+  const [selectedPhotos, setSelectedPhotos] = useState<File[]>([]);
+  const [photoInputError, setPhotoInputError] = useState<string | null>(null);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoProgress, setPhotoProgress] = useState<PhotoProgress | null>(null);
+  const [createdComment, setCreatedComment] = useState<CommunityComment | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
 
   const listId = `comments-${postId}`;
   const inputId = `comment-input-${postId}`;
+  const photoInputId = `comment-photos-${postId}`;
+  const busy = submitting || photoUploading;
 
   useEffect(() => {
     if (!open) return;
@@ -97,9 +120,81 @@ export function CommunityComments({
     }
   }
 
+  function clearPhotoInput(): void {
+    setSelectedPhotos([]);
+    setPhotoInputError(null);
+    if (photoInputRef.current) photoInputRef.current.value = "";
+  }
+
+  function handlePhotoFiles(files: FileList | null): void {
+    const list = Array.from(files ?? []);
+    setPhotoInputError(null);
+    if (list.length === 0) {
+      setSelectedPhotos([]);
+      return;
+    }
+    if (list.length > MAX_PHOTOS) {
+      clearPhotoInput();
+      setPhotoInputError("К комментарию можно приложить не больше 2 фото.");
+      return;
+    }
+    const oversized = list.find((file) => file.size > MAX_PHOTO_BYTES);
+    if (oversized) {
+      clearPhotoInput();
+      setPhotoInputError(`Фото «${oversized.name}» больше 10 МБ. Выберите файл меньше.`);
+      return;
+    }
+    setSelectedPhotos(list);
+  }
+
+  async function uploadCommentPhotos(
+    comment: CommunityComment,
+    files: File[],
+    alreadyUploaded: number,
+  ): Promise<void> {
+    if (!token || files.length === 0) return;
+    const planned = alreadyUploaded + files.length;
+    setPhotoUploading(true);
+    setPhotoProgress({
+      planned,
+      uploaded: alreadyUploaded,
+      failures: [],
+      failedFiles: [],
+    });
+    const failedFiles: File[] = [];
+    const failures: PhotoFailure[] = [];
+    let current = comment;
+    let uploaded = alreadyUploaded;
+    try {
+      for (const file of files) {
+        try {
+          const photo: Attachment = await api.uploadCommunityCommentPhoto(
+            token,
+            comment.id,
+            file,
+          );
+          current = { ...current, photos: [...(current.photos ?? []), photo] };
+          uploaded += 1;
+          setCreatedComment(current);
+          setPhotoProgress({ planned, uploaded, failures: [], failedFiles: [] });
+          onCommentCreated(current);
+          setItems((previous) =>
+            previous.map((item) => (item.id === current.id ? current : item)),
+          );
+        } catch (cause) {
+          failedFiles.push(file);
+          failures.push({ name: file.name, message: errorMessage(cause) });
+        }
+      }
+      setPhotoProgress({ planned, uploaded, failures, failedFiles });
+    } finally {
+      setPhotoUploading(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (!token) return;
+    if (!token || busy) return;
     const trimmed = body.trim();
     if (!trimmed) {
       setFormError("Напишите текст комментария.");
@@ -112,9 +207,15 @@ export function CommunityComments({
     setSubmitting(true);
     setFormError(null);
     setSuccess(null);
+    setPhotoInputError(null);
+    const filesToUpload = selectedPhotos;
     try {
       const created = await api.createCommunityComment(token, postId, trimmed);
       setBody("");
+      setSelectedPhotos([]);
+      setPhotoProgress(null);
+      setCreatedComment(created);
+      if (photoInputRef.current) photoInputRef.current.value = "";
       onCommentCreated(created);
       if (created.status === "PUBLISHED") {
         if (status === "ready") {
@@ -132,6 +233,9 @@ export function CommunityComments({
       } else {
         setSuccess("Комментарий отправлен на модерацию. Он появится после проверки.");
       }
+      if (filesToUpload.length > 0) {
+        await uploadCommentPhotos(created, filesToUpload, 0);
+      }
     } catch (cause) {
       setFormError(errorMessage(cause));
     } finally {
@@ -139,7 +243,18 @@ export function CommunityComments({
     }
   }
 
-  const canSubmit = Boolean(token) && !submitting && body.trim().length > 0;
+  async function handleRetryPhotos(): Promise<void> {
+    if (!createdComment || !photoProgress || photoProgress.failedFiles.length === 0) return;
+    if (busy) return;
+    await uploadCommentPhotos(
+      createdComment,
+      photoProgress.failedFiles,
+      photoProgress.uploaded,
+    );
+  }
+
+  const canSubmit =
+    Boolean(token) && !busy && body.trim().length > 0;
 
   return (
     <div className="comments">
@@ -207,6 +322,12 @@ export function CommunityComments({
                         </span>
                       </div>
                       <p className="comment-item__body">{comment.body}</p>
+                      <PostPhotoGrid
+                        photos={comment.photos}
+                        className="comment-item__photos"
+                        ariaLabel="Фото комментария"
+                        altPrefix="Фото комментария"
+                      />
                       <ReactionBar
                         token={token}
                         targetType="COMMUNITY_COMMENT"
@@ -283,6 +404,37 @@ export function CommunityComments({
                     : "Комментарий появится после проверки модератором."}
                 </p>
               </div>
+              <div className="form-field">
+                <label htmlFor={photoInputId}>Фото к комментарию (необязательно, до 2)</label>
+                <input
+                  ref={photoInputRef}
+                  id={photoInputId}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  disabled={busy}
+                  onChange={(event) => handlePhotoFiles(event.target.files)}
+                />
+                <p className="form-hint">
+                  JPEG, PNG или WebP, до 2 файлов и не больше 10 МБ каждый. Сервер проверит
+                  файлы антивирусом и удалит EXIF/GPS и комментарии перед приватным хранением.
+                  {selectedPhotos.length > 0 ? ` Выбрано: ${selectedPhotos.length}.` : ""}
+                </p>
+                {selectedPhotos.length > 0 ? (
+                  <ul className="post-photo-files" aria-label="Выбранные фото к комментарию">
+                    {selectedPhotos.map((file, index) => (
+                      <li key={`${file.name}-${index}`}>
+                        {file.name} · {(file.size / (1024 * 1024)).toFixed(2)} МБ
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {photoInputError ? (
+                  <p className="form-error" role="alert">
+                    {photoInputError}
+                  </p>
+                ) : null}
+              </div>
               {formError ? (
                 <p className="form-error" role="alert">
                   {formError}
@@ -292,6 +444,48 @@ export function CommunityComments({
                 <p className="success-note" role="status">
                   {success}
                 </p>
+              ) : null}
+              {photoProgress ? (
+                <div className="post-photo-status" role="status">
+                  {photoUploading ? (
+                    <p className="form-hint">
+                      Загружаем фото к комментарию: {photoProgress.uploaded} из{" "}
+                      {photoProgress.planned}…
+                    </p>
+                  ) : null}
+                  {!photoUploading &&
+                  photoProgress.planned > 0 &&
+                  photoProgress.failures.length === 0 ? (
+                    <p className="success-note">
+                      Фото к комментарию загружено: {photoProgress.uploaded} из{" "}
+                      {photoProgress.planned}.
+                    </p>
+                  ) : null}
+                  {!photoUploading && photoProgress.failures.length > 0 ? (
+                    <>
+                      <p className="form-error" role="alert">
+                        Не удалось загрузить фото: {photoProgress.failures.length} из{" "}
+                        {photoProgress.planned}. Комментарий уже создан — можно повторить
+                        загрузку.
+                      </p>
+                      <ul className="post-photo-failures">
+                        {photoProgress.failures.map((failure, index) => (
+                          <li key={`${failure.name}-${index}`}>
+                            {failure.name}: {failure.message}
+                          </li>
+                        ))}
+                      </ul>
+                      <button
+                        type="button"
+                        className="button button--secondary"
+                        onClick={() => void handleRetryPhotos()}
+                        disabled={busy}
+                      >
+                        {photoUploading ? "Загружаем…" : "Повторить загрузку фото"}
+                      </button>
+                    </>
+                  ) : null}
+                </div>
               ) : null}
               <div className="form-actions">
                 <button className="button button--primary" type="submit" disabled={!canSubmit}>

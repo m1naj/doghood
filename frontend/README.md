@@ -251,6 +251,19 @@ public city feed. Playwright `tests/author-profiles.spec.ts` covers the editor +
 validation/conflict + avatar error retry/removal + own profile, feed source
 badges → public profile → follow error retry/unfollow, and the guest profile
 login CTA.
+Community comment photos (P2-10): `CommunityComments` adds an optional photo
+picker (JPEG/PNG/WebP, up to 2 files ≤10 MB each, client-side count/size
+validation with inline errors), uploads selected photos sequentially after the
+comment is created, shows progress, keeps already uploaded photos and failed
+filenames with «Повторить загрузку фото» after partial failure, and renders
+comment photos in a signed `PostPhotoGrid` (both others' and own). «Мои
+комментарии» show own comment photos with «Удалить фото N», inline error
+recovery and feed refresh; `/moderation` comment cards preview photos with the
+AV/EXIF hint. All photos use only API-provided short-lived signed URLs (never
+storage keys/filenames). Playwright `tests/comment-photos.spec.ts` covers the
+regular pending-comment validation/partial-failure retry/photo-delete error
+retry flow, trusted immediate comment photos plus public comment photo
+rendering, and the moderator queue preview with empty-photo omission.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community is a city feed with optional photos and
@@ -259,10 +272,10 @@ across community posts, lost pets, place reviews and public dog cards, P2-3
 trusted publishers, P2-4 top-level comments on published posts with
 moderation/trusted bypass, reports and blocking, P2-5 reactions on posts and
 comments, P2-6 comments on published non-demo place cards, P2-7 free
-Telegram-bot phone verification and P2-8 community post photos, and P2-9 author
-profiles, follows and the composed personal feed; comment
-replies/editing, comment photos, reactions on other content, author links
-outside community, groups,
+Telegram-bot phone verification, P2-8 community post photos, P2-9 author
+profiles/follows/composed personal feed, and P2-10 comment photos; comment
+replies/editing, reactions on other content, author links outside community,
+groups,
 change-verified-phone UI, admin block visibility and guest-visible blocking are
 not implemented, and phone verification currently requires a Telegram account
 with that phone number (the legacy email test mode is disabled by default and

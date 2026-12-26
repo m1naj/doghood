@@ -3282,3 +3282,28 @@ a {
     margin-left: 0;
   }
 }
+
+/* P2-10: photos in community comments */
+
+.comment-item__photos {
+  max-width: 420px;
+}
+
+.comment-form input[type="file"] {
+  max-width: 100%;
+}
+
+.comment-form .post-photo-status {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+@media (max-width: 520px) {
+  .comment-item__photos {
+    max-width: 100%;
+  }
+
+  .comment-form .post-photo-status .button {
+    width: 100%;
+  }
+}

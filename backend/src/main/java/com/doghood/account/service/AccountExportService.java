@@ -8,6 +8,7 @@ import com.doghood.account.api.dto.AccountExportResponse.BlockedAuthorExport;
 import com.doghood.account.api.dto.AccountExportResponse.ChannelPreference;
 import com.doghood.account.api.dto.AccountExportResponse.CityInfo;
 import com.doghood.account.api.dto.AccountExportResponse.CommunityCommentExport;
+import com.doghood.account.api.dto.AccountExportResponse.CommunityCommentPhotoExport;
 import com.doghood.account.api.dto.AccountExportResponse.CommunityReactionExport;
 import com.doghood.account.api.dto.AccountExportResponse.CommunityPostExport;
 import com.doghood.account.api.dto.AccountExportResponse.CommunityPostPhotoExport;
@@ -31,6 +32,7 @@ import com.doghood.account.repo.AccountExportRepository.AttachmentRow;
 import com.doghood.account.repo.AccountExportRepository.BlockRow;
 import com.doghood.account.repo.AccountExportRepository.CityRow;
 import com.doghood.account.repo.AccountExportRepository.CommentRow;
+import com.doghood.account.repo.AccountExportRepository.CommunityCommentPhotoRow;
 import com.doghood.account.repo.AccountExportRepository.CommunityPostPhotoRow;
 import com.doghood.account.repo.AccountExportRepository.CompletionRow;
 import com.doghood.account.repo.AccountExportRepository.DogRow;
@@ -124,6 +126,22 @@ public class AccountExportService {
             ));
         }
 
+        List<CommunityCommentPhotoExport> communityCommentPhotos =
+                new ArrayList<>(data.communityCommentPhotos().size());
+        for (CommunityCommentPhotoRow row : data.communityCommentPhotos()) {
+            S3StorageService.PresignedDownload download = storage.presignGet(row.storageKey(), fileLinkTtl);
+            communityCommentPhotos.add(new CommunityCommentPhotoExport(
+                    row.commentId(),
+                    row.mimeType(),
+                    row.sizeBytes(),
+                    row.metadataStripped(),
+                    row.createdAt(),
+                    row.antivirusCheckedAt(),
+                    download.url(),
+                    download.expiresAt()
+            ));
+        }
+
         List<LostPetReportPhotoExport> lostPetPhotos = new ArrayList<>(data.lostPetReportPhotos().size());
         for (LostPetReportPhotoRow row : data.lostPetReportPhotos()) {
             S3StorageService.PresignedDownload download = storage.presignGet(row.storageKey(), fileLinkTtl);
@@ -174,6 +192,7 @@ public class AccountExportService {
                 data.posts().stream().map(this::toPost).toList(),
                 communityPostPhotos,
                 data.comments().stream().map(this::toComment).toList(),
+                communityCommentPhotos,
                 data.reactions().stream().map(this::toReaction).toList(),
                 data.appeals().stream().map(this::toAppeal).toList(),
                 data.reports().stream().map(this::toReport).toList(),

@@ -59,10 +59,14 @@ Key decisions:
   The personal community feed (`feed=for-you`) is composed from followed
   authors' posts first and city recommendations second, with `feedSource`
   preparing a future `PROMOTED` advertising source (no ads/fake items yet).
+  **Photos on community comments are implemented (P2-10)**: up to two
+  JPEG/PNG/WebP images per comment through the same fail-closed AV/EXIF/private
+  storage pipeline, sharing the comment's moderation decision, with author
+  deletion and quarantine/export/erasure cleanup.
   User-level blocking across community
   posts, lost pets, place reviews and public dog cards (P2-1/P2-2), reports
   (P0-2) and notifications (P1-3) are implemented; next P2 community features
-  are photos on comments and author links outside the community; separate groups/DMs are not needed now.
+  are author links outside the community; separate groups/DMs are not needed now.
 - **Moderation:** new publications pass pre-moderation within up to 24 hours;
   rejection includes a reason and can be appealed. Since P2-3, users with the
   trusted-publisher flag (`Доверенный автор`) bypass pre-moderation for community
@@ -76,7 +80,10 @@ Key decisions:
   community comments and apply only to published non-demo places. Post photos
   (P2-8) share the post's moderation decision (the queue previews them, approval
   publishes them together with the post) and cannot be appended by a regular
-  author after moderation.
+  author after moderation. Comment photos (P2-10) follow the same rule for
+  comments: the queue previews them, approval publishes them together with the
+  comment, and regular authors can append them only while the comment is
+  pending (trusted authors while still trusted on an auto-published comment).
 - **Registration:** email + password with email confirmation (phone/social
   login later); Russian at launch. Optional phone verification for trusted
   status (P2-3) now uses a free **Telegram bot** contact-sharing flow (P2-7);
@@ -107,8 +114,9 @@ the community feed, lost pets, place reviews and public dog cards is implemented
 as P2-1/P2-2, trusted publishers with instant publication as P2-3, comments on
 community posts with moderation/trusted bypass as P2-4, reactions on posts
 and comments as P2-5, comments on published non-demo place cards as P2-6, free
-Telegram-bot phone verification as P2-7, photos in community posts as P2-8 and
-author profiles/follows/personal feed as P2-9); place photos; more cities.
+Telegram-bot phone verification as P2-7, photos in community posts as P2-8,
+author profiles/follows/personal feed as P2-9 and photos in community comments
+as P2-10); place photos; more cities.
 
 The repository currently implements the technical baseline through slice 8,
 **all five P0 slices** (P0-1 email confirmation, P0-2 moderation/admin panel,
@@ -149,8 +157,11 @@ erasure cleanup) and **P2-9 author profiles, follows and personal feed**
 follow/unfollow, public profile + published post grid, block-aware visibility,
 `feed=for-you` with `FOLLOWING`/`CITY_RECOMMENDED` sources and reserved
 `PROMOTED` slot, author summaries on community posts/comments, export/erasure
-cleanup). All five P0 slices, all five P1 slices and the first
-nine P2 slices are implemented. Production email
+cleanup) and **P2-10 community comment photos** (`V29`, up to two private
+AV-scanned, EXIF/GPS-stripped JPEG/PNG/WebP photos per comment, signed URLs in
+comments/own list/moderation previews, pending-or-trusted-while-trusted appends,
+author deletion and quarantine/export/erasure cleanup). All five P0 slices, all
+five P1 slices and the first ten P2 slices are implemented. Production email
 provider/sender domain/DNS configuration, production Telegram bot
 token/webhook HTTPS hosting and operational Telegram Bot API monitoring, a real
 SMS fallback for users without Telegram (P2-7 now covers phone verification
@@ -338,7 +349,7 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | GET | `/api/v1/places/{placeId}/comments/mine` | yes | Caller's own comments for the place (any moderation status) with rejection reason/comment |
 | POST | `/api/v1/places/{placeId}/comments` | yes | Comment on a publicly visible non-demo place (`{body}` 1..1000 chars); `NEEDS_REVIEW` for regular users, immediately `PUBLISHED` with `autoPublished=true` for trusted publishers; demo `400 comment_not_allowed`, hidden/missing `404 place_not_found`, rate-limited by `place-comment-user` |
 | DELETE | `/api/v1/places/comments/{commentId}` | yes | Author deletes own place comment (`204`); foreign/missing `404 comment_not_found` |
-| GET | `/api/v1/moderation/queue?type=&limit=&offset=` | moderator/admin | Pending publications (incl. `PLACE_COMMENT` with `placeComment {commentId, placeId, placeName, body}`), oldest first, with `slaDueAt` and `overdue` |
+| GET | `/api/v1/moderation/queue?type=&limit=&offset=` | moderator/admin | Pending publications (incl. `PLACE_COMMENT` with `placeComment {commentId, placeId, placeName, body}` and `COMMUNITY_COMMENT` with `communityComment {commentId, postId, postPreview, body, photos}`), oldest first, with `slaDueAt` and `overdue` |
 | POST | `/api/v1/moderation/place-suggestions/{id}/approve` | moderator/admin | Publish the suggested card as `MODERATOR_VERIFIED` with the current date |
 | POST | `/api/v1/moderation/place-suggestions/{id}/reject` | moderator/admin | Reject with body `{reason, comment?}`; reason is required and stored for the author |
 | POST | `/api/v1/moderation/reviews/{id}/approve` | moderator/admin | Publish a pending review |
@@ -359,10 +370,12 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | DELETE | `/api/v1/community/posts/{id}` | yes | Author deletes own post (any status); others get the same 404; comments, reactions, photos, quarantined uploads and their private storage objects are cascade-deleted |
 | POST | `/api/v1/community/posts/{postId}/photos` | yes | Attach one photo (`multipart file`, JPEG/PNG/WebP ≤10 MB, ClamAV fail-closed, EXIF/GPS/comment stripping, private storage; `201` photo with signed URL). Allowed while the post is `NEEDS_REVIEW`, or on a `PUBLISHED` `autoPublished` post while its author is still trusted; max 4 per post; foreign/missing post `404 post_not_found`, wrong status/trust `409 post_photo_not_allowed`, fifth photo `409 post_photo_limit_reached`, invalid files `400`/`413`/`422` as uploads; rate-limited by `upload-user` |
 | DELETE | `/api/v1/community/posts/{postId}/photos/{photoId}` | yes | Author deletes a photo from own post in any status (`204`, private object removed); foreign/missing post `404 post_not_found`, missing/already-deleted photo `404 photo_not_found` |
-| GET | `/api/v1/community/posts/{postId}/comments?limit=&offset=` | no | Public read of published comments on a published post, oldest first; each comment (and post) includes a `reactions` summary; hidden/missing/not-yet-published post `404 post_not_found`; block-hidden authors excluded mutually for authenticated viewers |
+| GET | `/api/v1/community/posts/{postId}/comments?limit=&offset=` | no | Public read of published comments on a published post, oldest first; each comment includes its `author` summary, ordered signed `photos` (P2-10) and a `reactions` summary; hidden/missing/not-yet-published post `404 post_not_found`; block-hidden authors excluded mutually for authenticated viewers |
 | POST | `/api/v1/community/posts/{postId}/comments` | yes | Comment on a published post (`{body}` 1..1000 chars); regular users get `NEEDS_REVIEW`, trusted publishers get immediately `PUBLISHED` with `autoPublished=true` and a notification to the post author; `404 post_not_found`, `400 validation_error`/`profile_city_required`, rate-limited by `community-comment-user` |
-| GET | `/api/v1/community/comments/mine` | yes | Caller's own comments (any status) with rejection reason/comment |
-| DELETE | `/api/v1/community/comments/{id}` | yes | Author deletes own comment (`204`); foreign/missing `404 comment_not_found`; reactions on the comment are removed |
+| GET | `/api/v1/community/comments/mine` | yes | Caller's own comments (any status) with rejection reason/comment and signed `photos` (P2-10, any status) |
+| DELETE | `/api/v1/community/comments/{id}` | yes | Author deletes own comment (`204`); foreign/missing `404 comment_not_found`; reactions, comment-photo rows and comment quarantine rows are cascade-deleted and their private storage objects removed after commit |
+| POST | `/api/v1/community/comments/{commentId}/photos` | yes | Attach one photo (`multipart file`, JPEG/PNG/WebP ≤10 MB, ClamAV fail-closed, EXIF/GPS/comment stripping, private storage; `201` photo with signed URL). Allowed while the comment is `NEEDS_REVIEW`, or on a `PUBLISHED` `autoPublished` comment while its author is still trusted; max 2 per comment; foreign/missing comment `404 comment_not_found`, wrong status/trust `409 comment_photo_not_allowed`, third photo `409 comment_photo_limit_reached`, invalid files `400`/`413`/`422` as uploads; rate-limited by `upload-user` |
+| DELETE | `/api/v1/community/comments/{commentId}/photos/{photoId}` | yes | Author deletes a photo from own comment in any status (`204`, private object removed); foreign/missing comment `404 comment_not_found`, missing/already-deleted photo `404 comment_photo_not_found` |
 | PUT | `/api/v1/community/posts/{postId}/reaction` | yes | Set or switch own reaction on a published post (`{reaction:"SUPPORT"\|"PAW"}`); `200 {targetId,targetType,counts:{SUPPORT,PAW},total,myReaction}`; idempotent repeat; pending/hidden/missing `404 post_not_found`, `400 validation_error`/`invalid_request`, rate-limited by `community-reaction-user` |
 | DELETE | `/api/v1/community/posts/{postId}/reaction` | yes | Remove own reaction from a published post (idempotent); `200` updated summary with `myReaction:null`; pending/missing `404 post_not_found` |
 | PUT | `/api/v1/community/comments/{commentId}/reaction` | yes | Set or switch own reaction on a published comment of a published post; same summary/errors as post reactions with `404 comment_not_found` and `targetType:"COMMUNITY_COMMENT"` |
@@ -730,7 +743,7 @@ until the product auth decision is made.
   | `community-reaction-user` | 120/h | setting/switching/removing a reaction on a community post or comment per authenticated user (P2-5) |
   | `place-comment-user` | 20/h | creating a comment on a place card per authenticated user (P2-6) |
   | `phone-code-user` / `phone-code-phone` | 5/h / 5/h | requesting a Telegram verification link per authenticated user / processing a phone contact for a normalized phone number (also used by the legacy email-code test mode) (P2-3, P2-7) |
-  | `upload-user` | 30/h | dog photo, health attachment, lost-pet report photo, community post photo and profile avatar uploads per authenticated user (before file validation/scan; P2-8/P2-9 reuse it) |
+  | `upload-user` | 30/h | dog photo, health attachment, lost-pet report photo, community post photo, community comment photo and profile avatar uploads per authenticated user (before file validation/scan; P2-8/P2-9/P2-10 reuse it) |
   | `follow-user` | 60/h | following/unfollowing an author (`POST/DELETE /api/v1/profiles/{username}/follow`) per authenticated user (P2-9) |
   | `profile-update-user` | 20/h | updating own public profile (`PATCH /api/v1/me/profile`) per authenticated user (P2-9) |
   | `household-invite-user` | 10/h | family invitations sent by the household owner per user (P1-2) |
@@ -1828,10 +1841,11 @@ until the product auth decision is made.
   /api/v1/community/comments/mine` lists the caller's own comments in any status
   with rejection reason/comment; `DELETE /api/v1/community/comments/{id}` is
   author-only (`204`, foreign/missing `404 comment_not_found`) and hard-deletes
-  the comment. Responses never include author id/email/display name.
+  the comment. Responses expose a public `author` summary (P2-9) and ordered
+  signed `photos` (P2-10) but never author id/email or storage keys.
 - **Moderation/appeals:** pending comments join the shared queue as
   `COMMUNITY_COMMENT` with `communityComment {commentId, postId, postPreview,
-  body}`; `POST /api/v1/moderation/community-comments/{id}/approve|reject`
+  body, photos}` (photos previewed since P2-10); `POST /api/v1/moderation/community-comments/{id}/approve|reject`
   publish or reject with the same rejection vocabulary and audit actions;
   repeat decision `409 moderation_conflict`. Rejected comments use the same
   14-day single appeal flow (`POST /api/v1/appeals` with
@@ -1854,9 +1868,11 @@ until the product auth decision is made.
   pending/hidden/missing `404 block_target_not_found`); blocks stay mutual and
   hide comment authors in comment lists as well as the existing four surfaces.
 - **Export/erasure:** JSON export adds `communityComments` with own comment
-  status/timestamps/rejection fields/`autoPublished`; blocks list includes
-  `COMMUNITY_COMMENT`. Erasure deletes the user's comments (and blocks on both
-  sides); comments on a deleted post cascade with the post.
+  status/timestamps/rejection fields/`autoPublished` and
+  `communityCommentPhotos` (P2-10) with temporary signed links and no keys or
+  filenames; blocks list includes `COMMUNITY_COMMENT`. Erasure deletes the user's
+  comments, comment photos and comment quarantine rows/objects (and blocks on
+  both sides); comments and their photos/quarantine cascade with a deleted post.
 - **Frontend:** `/community` post cards have a «Комментарии» toggle with lazy
   loading, empty/loading/error/retry states, oldest-first list, neutral author
   label, pagination, inline form (trusted hint/notice or moderation-pending
@@ -1885,13 +1901,15 @@ until the product auth decision is made.
   buckets, clean logs with no emails/tokens/markers/peppers, synthetic rows
   cleaned; backend stopped, port 8080 free.
 - **Limits / not in this slice:** comments only on community posts (place
-  comments remain a separate future flow); no replies/threading, editing,
-  reactions or comment photos; no direct post/comment permalinks or comment
-  counts in the feed; no guest commenting; no automatic takedown after a
-  resolved report (admin decisions stay manual); no comment notification to
-  community subscribers, only the post author; hard delete by author without an
-  undo; no notification to the post author about comments on other people's
-  threads; rate limit tuning for high-activity threads remains open.
+  comments remain a separate future flow); no replies/threading/editing, image
+  alt-text/order controls or per-photo reports (reports/blocks target the whole
+  comment; reactions exist since P2-5 and up to 2 photos since P2-10); no direct
+  post/comment permalinks or comment counts in the feed; no guest commenting; no
+  automatic takedown after a resolved report (admin decisions stay manual); no
+  comment notification to community subscribers, only the post author; hard
+  delete by author without an undo; no notification to the post author about
+  comments on other people's threads; rate limit tuning for high-activity
+  threads remains open.
 
 ### Community reactions (P2-5)
 
@@ -2219,7 +2237,8 @@ until the product auth decision is made.
   hashed-only buckets, export signed links, erasure cleanup, clean logs with no
   secrets/PII/markers; synthetic rows and bucket cleaned; backend stopped, port
   8080 free.
-- **Limits / not in this slice:** no photos on comments, no replies/editing/
+- **Limits / not in this slice:** no photos on comments in P2-8 (added
+  separately in P2-10), no replies/editing/
   alt-text/order controls or per-photo reports/takedown (reports/blocks target
   the whole post); no additional human media moderation/image classification,
   thumbnails, compression or CDN caching (sanitized originals ≤10 MB are
@@ -2348,6 +2367,103 @@ until the product auth decision is made.
   account block does not delete follow rows (profiles hidden at read time), and
   export covers own profile/avatar/following but not third-party follower lists.
 
+### Photos in community comments (P2-10)
+
+- **Approach:** a community comment can carry up to **2 photos**
+  (JPEG/PNG/WebP, each ≤10 MB) through the same fail-closed antivirus scan,
+  lossless EXIF/GPS/XMP/comment/trailing-data stripping and private S3 storage
+  as post, lost-pet and avatar images. Photos are attached by the comment author
+  after creation, share the comment's moderation decision, and are exposed only
+  as short-lived signed URLs; original filenames/client MIME types, storage keys
+  and metadata are never returned. There is no separate media-moderation queue.
+- **Schema:** `V29__community_comment_photos.sql` adds `community_comment_photos`
+  (`id`, `comment_id` FK `community_comments` cascade, `owner_id` FK `app_users`
+  cascade, unique random `storage_key`, `mime_type` restricted to JPEG/PNG/WebP,
+  `size_bytes > 0`, `antivirus_checked_at`, `metadata_stripped`, `created_at`,
+  ordered comment index and owner index). `quarantined_files` gains nullable
+  `community_comment_id` (FK cascade); its target-present check now also accepts
+  a comment and receives a comment-quarantine index.
+- **Append/delete rules:** `POST /api/v1/community/comments/{commentId}/photos`
+  (`multipart file`, authenticated, `upload-user` 30/h before validation/scan)
+  returns `201` photo metadata + signed URL. Upload is allowed while the comment
+  is `NEEDS_REVIEW`, or on a `PUBLISHED` `autoPublished` comment while its author
+  is still a trusted publisher; otherwise `409 comment_photo_not_allowed`. This
+  prevents adding unreviewed media to a comment already moderated or to a
+  comment whose author lost trust. Foreign/missing comment `404
+  comment_not_found`; third photo `409 comment_photo_limit_reached` (capacity
+  checked before and under the comment row lock after file inspection). Invalid/
+  oversized/infected files return the shared upload errors (`400
+  unsupported_file_type`/`empty_file`/`invalid_file`, `413 file_too_large`,
+  `422 file_infected`, `503 file_scan_unavailable`). `DELETE
+  /api/v1/community/comments/{commentId}/photos/{photoId}` lets the comment
+  author delete a photo in any comment status (`204`, private object removed
+  after commit; foreign/missing comment `404 comment_not_found`, missing/already
+  deleted photo `404 comment_photo_not_found`).
+- **Moderation/public lists:** the `COMMUNITY_COMMENT` moderation queue view
+  includes ordered signed `photos` in `communityComment.photos`; own list
+  `GET /api/v1/community/comments/mine` includes photos for any status (still
+  only visible to the author until moderation); public comment lists include
+  photos only for published comments on a published post, alongside the public
+  `author` summary (P2-9). Queue/admin views remain anonymous; responses expose no
+  storage keys/filenames/emails. Blocking, reports, appeals, reactions and
+  notifications continue to target the comment as a whole.
+- **Quarantine/cleanup/export/erasure:** infected comment-photo uploads create no
+  photo row and are isolated in `quarantine/` against `community_comment_id`
+  (no dog/report/post target); admin quarantine list exposes `communityCommentId`
+  without keys, URLs or filenames, and purge deletes the private object. Deleting
+  a comment (by author) publishes `CommunityCommentDeletingEvent`: photo rows and
+  quarantine rows cascade in PostgreSQL and their private MinIO/S3 objects are
+  deleted after commit. Deleting a post cascades its comments' photos and
+  quarantined files and removes their objects too. Account erasure collects
+  `community_comment_photos` and comment-quarantine `storage_key`s (own comments
+  and comments on the erased author's posts) for post-commit object deletion.
+  The JSON export adds `communityCommentPhotos` with temporary signed links,
+  `metadataStripped` and AV timestamps, with no keys or filenames.
+- **Frontend:** `CommunityComments` adds an optional photo picker (up to 2
+  JPEG/PNG/WebP files, ≤10 MB each, client checks with inline errors), uploads
+  selected photos sequentially after creating the comment, shows progress,
+  keeps already-uploaded photos and failed filenames with «Повторить загрузку
+  фото» on partial failure, and renders own/others' comment photos via
+  `PostPhotoGrid`. «Мои комментарии» show comment photos and «Удалить фото N»
+  with inline error recovery and feed refresh. `/moderation` shows photo
+  previews and an AV/EXIF hint on community-comment queue cards.
+- **Tests/live (P2-10):** `CommunityCommentPhotosIntegrationTest` (2
+  Testcontainers PostgreSQL V29 + MinIO + stub AV tests: pending comment photos
+  validation/JPEG strip/PNG pass-through/limit/own list/queue/approval/late
+  append lock/delete + object cleanup/export; trusted append + revoke
+  lock/cleanup; rejected comment lock/cleanup; post delete cascade; account
+  erasure cleanup; infected quarantine/admin list/purge/comment-delete cascade
+  and erasure cleanup) and
+  `RateLimitIntegrationTest.communityCommentPhotosReuseUploadLimitBeforeFileValidation`.
+  Full backend `./mvnw -B verify` passed **117 tests**; new Playwright
+  `tests/comment-photos.spec.ts` (3 scenarios ×2: regular commenter photo
+  validation/partial-failure retry/photo-delete error retry; trusted immediate
+  comment photos + feed comment photo rendering; moderator queue previews and
+  empty-photo omission) → full suite **154 tests**; lint/typecheck/build 0. Live
+  check against real backend + PostgreSQL V29 + Mailpit/MinIO + real ClamAV
+  (clean scans + real ClamAV outage fail-closed; local zINSTREAM proxy injects
+  `Eicar-Test-Signature FOUND` for the quarantine marker) passed **257
+  assertions**: V29 schema/constraints/indexes, invalid uploads, sanitized
+  JPEG/PNG download from MinIO, pending/public/own/queue visibility, approval and
+  append locks, two-photo limit, own delete + 404 signed URL, export signed
+  links, trusted grant/revoke flow, rejected comment lock/cleanup, ClamAV outage
+  `503` with no rows, injected infection `422 file_infected` quarantine + admin
+  list/purge + comment-delete cleanup, post cascade cleanup, commenter erasure
+  and post-author erasure cleanup (including commenter objects on the erased
+  post), hashed-only upload buckets, clean logs with no PII/secrets/markers;
+  synthetic rows/objects cleaned, backend stopped, port 8080 free.
+- **Limits / not in this slice:** no replies/threading, comment editing, image
+  alt-text/reordering, image compression/thumbnails/CDN or per-photo reports/
+  takedown (reports/blocks target the comment); no standalone media-moderation
+  queue or automatic image classification; photos remain attached to the
+  comment (no move/copy across comments), rejected comments keep photos visible
+  only to their author until deletion/appeal, and photos on a trusted comment
+  remain after trust revocation (only new appends are blocked); adding photos in
+  «Мои комментарии» after creation is not offered (only at comment creation with
+  retry on the success message); author links outside community (place reviews/
+  comments, lost pets, dog cards), place photos, comment reactions on place
+  comments and more cities remain future P2 work.
+
 ## Checks
 
 ```bash
@@ -2426,11 +2542,14 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   queue with an audit trail, lost/found pet reports with approximate zones,
   expiry, author close and moderation, and the city-local community feed with
   pre-moderation, own-post statuses, author deletion, up to four
-  AV-scanned/EXIF-stripped private post photos per post (P2-8), and P2-9 public
+  AV-scanned/EXIF-stripped private post photos per post (P2-8), P2-9 public
   author profiles (username/display name/bio/trusted badge/private AV-scanned
   avatar), follows, author links on community posts/comments and the
   `feed=for-you` personal feed (followed authors first, city recommendations
-  second, reserved `PROMOTED` ad source).
+  second, reserved `PROMOTED` ad source), and P2-10 photos in community
+  comments (up to 2 AV-scanned/EXIF-stripped private images per comment, signed
+  URLs in comments/own list/moderation previews, pending/trusted append rules,
+  author deletion and quarantine/export/erasure cleanup).
 - Frontend flows: mobile-first auth/onboarding with city search, email
   confirmation at `/verify-email` (pending screen with resend, token
   verification, invalid/expired-link recovery and manual resend request), dog
@@ -2455,10 +2574,13 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   deletion in «Мои публикации» (with inline error recovery), expandable
   comments under published posts (loading/empty/error/retry, post
   comment/trusted instant publication, own statuses, report and block comment
-  authors), reaction chips/buttons «Поддержать»/«Лапа» with counts on feed posts
+  authors, optional photo picker for up to 2 JPEG/PNG/WebP files with client
+  validation, sequential upload progress/retry after partial failure and signed
+  comment photo grids), reaction chips/buttons «Поддержать»/«Лапа» with counts on feed posts
   and published comments (guest read-only chips, active `aria-pressed` state,
   disabled pending state, inline errors), «Мои комментарии» with moderation statuses, rejection appeal and
-  delete, report forms and «Заблокировать автора» confirm/error/reload flow, the
+  delete (any status), comment photos with own-photo deletion and inline error
+  recovery, moderation queue comment-photo previews, report forms and «Заблокировать автора» confirm/error/reload flow, the
   public lost-pet
   board and place-reviews list with the same block action, «Заблокировать
   автора» on the public dog card (card hides after blocking), the `/blocks` page
@@ -2506,13 +2628,16 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   Telegram-bot phone verification (contact-sharing deep-link flow), P2-8
   community post photos (up to 4 per post, fail-closed AV, EXIF/GPS stripping,
   private signed URLs, moderation previews, author deletion, quarantine/export/
-  erasure cleanup) and P2-9 author profiles/follows/personal feed
+  erasure cleanup), P2-9 author profiles/follows/personal feed
   (Instagram-like public profile + private AV-scanned avatar, follow/unfollow,
   published-only profile grid, author summaries on community posts/comments,
   composed FOLLOWING → CITY_RECOMMENDED feed with reserved PROMOTED slot,
-  block-aware visibility and export/erasure cleanup) are implemented. Still not implemented:
+  block-aware visibility and export/erasure cleanup) and P2-10 community
+  comment photos (up to 2 per comment, fail-closed AV, EXIF/GPS stripping,
+  private signed URLs, queue previews, pending/trusted append rules, author
+  deletion, quarantine/export/erasure cleanup) are implemented. Still not implemented:
   radius-based lost-pet alerts (current nearby notifications are city-local;
-  open question #17); **P2** photos on comments, author links outside community
+  open question #17); **P2** author links outside community
   (place reviews/comments, lost pets, dog cards), reactions on other content
   types, place photos, place comment
   replies/editing/photos and reactions on place comments; follower/following

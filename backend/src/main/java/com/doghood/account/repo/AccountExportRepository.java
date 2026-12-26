@@ -231,6 +231,17 @@ public class AccountExportRepository {
     ) {
     }
 
+    public record CommunityCommentPhotoRow(
+            UUID commentId,
+            String mimeType,
+            long sizeBytes,
+            boolean metadataStripped,
+            Instant createdAt,
+            Instant antivirusCheckedAt,
+            String storageKey
+    ) {
+    }
+
     public record CommentRow(
             UUID id,
             UUID postId,
@@ -315,6 +326,7 @@ public class AccountExportRepository {
             List<PostRow> posts,
             List<CommunityPostPhotoRow> communityPostPhotos,
             List<CommentRow> comments,
+            List<CommunityCommentPhotoRow> communityCommentPhotos,
             List<ReactionRow> reactions,
             List<AppealRow> appeals,
             List<ReportRow> reports,
@@ -635,6 +647,22 @@ public class AccountExportRepository {
                 row.getBoolean("auto_published")
         ), userId);
 
+        List<CommunityCommentPhotoRow> communityCommentPhotos = jdbc.query("""
+                SELECT p.comment_id, p.mime_type, p.size_bytes, p.metadata_stripped,
+                       p.created_at, p.antivirus_checked_at, p.storage_key
+                FROM community_comment_photos p
+                JOIN community_comments c ON c.id = p.comment_id
+                WHERE c.author_id = ? ORDER BY p.created_at ASC, p.id ASC
+                """, (row, rowNum) -> new CommunityCommentPhotoRow(
+                uuid(row, "comment_id"),
+                row.getString("mime_type"),
+                row.getLong("size_bytes"),
+                row.getBoolean("metadata_stripped"),
+                instant(row, "created_at"),
+                instant(row, "antivirus_checked_at"),
+                row.getString("storage_key")
+        ), userId);
+
         List<ReactionRow> reactions = jdbc.query("""
                 SELECT id, target_type, target_id, reaction, created_at, updated_at
                 FROM community_reactions WHERE user_id = ? ORDER BY created_at ASC, id ASC
@@ -727,6 +755,7 @@ public class AccountExportRepository {
                 posts,
                 communityPostPhotos,
                 comments,
+                communityCommentPhotos,
                 reactions,
                 appeals,
                 reports,

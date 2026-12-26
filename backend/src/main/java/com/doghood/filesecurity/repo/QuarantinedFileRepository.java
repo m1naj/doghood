@@ -22,4 +22,6 @@ public interface QuarantinedFileRepository extends JpaRepository<QuarantinedFile
     List<QuarantinedFile> findAllByCommunityPostId(UUID communityPostId);
 
     List<QuarantinedFile> findAllByAvatarUserId(UUID avatarUserId);
+
+    List<QuarantinedFile> findAllByCommunityCommentId(UUID communityCommentId);
 }
