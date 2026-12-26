@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P3-3 production readiness guard)
+# Architecture (ADR-0001, accepted for slice 0; updated for P3-4 backup/restore drills)
 
 ## Shape
 
@@ -25,8 +25,12 @@ decision log is in [open-questions.md](open-questions.md). Architecture impact:
   secrets), `ProductionReadinessGuard` (active only in `prod`; fails startup
   with failed ids only), ADMIN-only `GET /api/v1/admin/launch-readiness` and
   `/admin` «Готовность», `.env.production.example`, and
-  `DOG_CORS_ALLOWED_ORIGINS`. Real place-base content and live production
-  operations are tracked in `docs/launch-readiness.md`.
+  `DOG_CORS_ALLOWED_ORIGINS`. **P3-4** adds `scripts/ops/*.mjs` local/staging
+  backup + restore-drill tools for PostgreSQL (custom dump + checksum/manifest,
+  temp-DB restore verification and cleanup) and compose MinIO (bucket tar +
+  content fingerprint drill), with the production managed-PITR/S3 runbook in
+  `docs/operations.md`. Real place-base content and live production operations
+  are tracked in `docs/launch-readiness.md`.
 - **Maps (P1):** OpenStreetMap tiles + compatible geocoder behind adapters, with
   attribution and a pre-launch coverage/cost/licence check; no vendor tied to the
   place domain model.

@@ -27,7 +27,9 @@ city) and **P3-2** (ADMIN-only import of real place candidates through the
 existing moderation queue, with source attribution and duplicate skipping; no
 fabricated data) and **P3-3** (production configuration guard with fail-fast
 `prod` profile validation and an ADMIN-only launch-readiness report covering
-secrets, storage, email, URLs, CORS, docs, geocoder, Telegram and Web Push). See
+secrets, storage, email, URLs, CORS, docs, geocoder, Telegram and Web Push)
+and **P3-4** (PostgreSQL/MinIO backup and restore-drill scripts with checksum
+manifests, temporary restore verification and cleanup). See
 `Doghood_Full_TZ_Superapp_2026.docx`
 (source of truth) and `Doghood_OpenCode_Master_Prompt_2026.md` (working rules).
 Product decisions that are not made yet are listed in
@@ -49,7 +51,10 @@ Key decisions:
   configuration (demo fixtures, disabled antivirus, default secrets, localhost
   mail/URLs/CORS, enabled API docs, placeholder geocoder contact), and ADMIN can
   view the same checks at «Готовность» in `/admin`; optional Telegram/Web Push
-  are warnings when disabled. See `.env.production.example` and
+  are warnings when disabled. Since P3-4 `scripts/ops/` has reproducible
+  PostgreSQL and local MinIO backup/restore-drill tools with checksum manifests
+  and temporary restore verification; production managed PITR/S3 backups remain
+  deployment work (`docs/operations.md`). See `.env.production.example` and
   `docs/launch-readiness.md`.
 - **Maps:** OpenStreetMap + a compatible geocoder (check coverage, cost, licence
   and attribution before launch).
@@ -2878,6 +2883,38 @@ until the product auth decision is made.
   backup/restore drills, live provider delivery or legal/licence approvals;
   those remain operational launch-readiness items in `docs/launch-readiness.md`.
 
+### Backup and restore drills (P3-4)
+
+- **PostgreSQL:** `scripts/ops/db-backup.mjs` streams a `pg_dump` custom-format
+  archive from the Docker Compose database container to gitignored
+  `backups/postgres/` and writes `.sha256` plus a manifest (PostgreSQL/pg_dump
+  versions, latest successful Flyway version + history count, public tables,
+  extensions, stable anchor counts `cities`/`place_categories`; no secrets).
+  `scripts/ops/db-restore-drill.mjs` verifies file name/size/SHA-256, restores
+  into a fresh `doghood_restore_drill_*` temporary database, verifies tables,
+  extensions, Flyway version/count, anchor counts and functional PostGIS, then
+  always drops the temporary database (9 checks; tampered backups are rejected
+  before any database is created; the source database is never modified).
+- **Local MinIO:** `scripts/ops/storage-backup.mjs` tars the compose bucket
+  directory and writes `.sha256`/manifest with archive hash, file count, total
+  bytes and a sorted per-file content fingerprint; `storage-restore-drill.mjs`
+  rejects unsafe archive paths or tampered checksums, extracts into a temporary
+  directory inside the container, compares the fingerprint and always removes
+  the temp directory (6 checks; live bucket untouched). Explicitly a local
+  compose drill, not a production S3 backup mechanism.
+- **Docs/verification:** `docs/operations.md` documents drill commands, restore
+  safety rules, production managed-PITR/S3 backup requirements, monitoring and
+  open RPO/RTO/retention decisions. Live check against real PostgreSQL + MinIO
+  created a synthetic object (then removed it), ran both backups + restore
+  drills, rejected malformed identifiers and tampered DB/storage backups, and
+  finished with **35 assertions passed** and zero leftover temp
+  databases/directories/synthetic objects. `backups/` was added to `.gitignore`.
+  No backend/frontend runtime code changed in P3-4; the full application checks
+  were still rerun after the slice: backend `./mvnw -B verify` passed **130
+  tests**, Playwright passed **182 tests**, frontend typecheck/lint/build clean
+  (two initial full backend runs hit the known MinIO/S3 container flake;
+  affected classes passed in isolation and the final full run was clean).
+
 ## Checks
 
 ```bash
@@ -2896,7 +2933,8 @@ runners provide Docker for the Testcontainers tests.
 ```text
 backend/    Spring Boot modular monolith (Java 21), Flyway, PostgreSQL/PostGIS
 frontend/   Next.js + TypeScript PWA, design system, app shell and app flows
-docs/       Architecture decisions and open questions
+scripts/    ops/*.mjs local/staging backup + restore-drill tools (Node + Docker)
+docs/       Architecture decisions, open questions, launch readiness, operations
 docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
 ```
 

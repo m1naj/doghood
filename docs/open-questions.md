@@ -76,7 +76,12 @@ disables API docs and runs a fail-fast readiness guard (15 checks, no secret
 values in logs or API), ADMIN sees the same report at
 `GET /api/v1/admin/launch-readiness` and `/admin` «Готовность», and
 `.env.production.example` documents required production variables with
-placeholders. The
+placeholders. **P3-4** adds local/staging backup + restore-drill scripts under
+`scripts/ops/`: PostgreSQL custom dump + SHA-256/manifest and temporary-DB
+restore verification (`db-backup.mjs`, `db-restore-drill.mjs`), plus compose
+MinIO bucket tar/checksum/content fingerprint and temp-dir restore drill
+(`storage-backup.mjs`, `storage-restore-drill.mjs`); `backups/` is gitignored
+and the production managed-PITR/S3 runbook is `docs/operations.md`. The
 product
 owner changed decision #4 for trusted authors: regular users stay pre-moderated,
 while the trusted flag bypasses moderation for those content types, and since
@@ -214,7 +219,7 @@ operational/product items.
 | 6 | Russian language at launch. | API supports `ru` only; other locales are rejected. |
 | 7 | **No fabricated places in production**; only real objects. | Demo fixtures are gated by `DOG_PLACES_DEMO_FIXTURES`. The backend application default is now `false` (production-safe); local development opts in with `DOG_PLACES_DEMO_FIXTURES=true`; integration tests that need fixtures set the property explicitly. **P3-2** provides the ADMIN-only import tooling (`POST /api/v1/admin/places/import`, `/admin` «Импорт мест»): it never generates data, requires 1..100 rows with source name/reference, stores them as PENDING suggestions + hidden NEEDS_REVIEW cards, and only manual moderator approval makes a card public (`MODERATOR_VERIFIED`). It does not by itself supply or validate a real dataset: confirming permitted sources/licences and curating real Novosibirsk places remains content/ops work. |
 | 8 | Ability to **delete the account and download one's data**. Personal data deleted within 30 days, except what must be retained by law. | **P0-4 implemented:** `GET /api/v1/me/export` downloads own JSON data with temporary signed attachment links; `POST /api/v1/me/delete` requires current password + `УДАЛИТЬ`, erases owned rows and private S3 objects immediately, revokes sessions, frees the email and keeps only an anonymized `deleted+<uuid>@deleted.invalid` tombstone id for referential integrity of audit/moderation history; admin projections hide tombstoned emails. Open: 30-day grace period vs immediate deletion, exact legal retention list, orphan-object reconciliation after failed post-commit S3 deletion. |
-| 9 | S3-compatible cloud storage with private files and backups. | S3 SDK v2, private objects, 5-minute signed URLs; local dev uses MinIO. Production cloud provider, backup and restore policy are not configured yet. |
+| 9 | S3-compatible cloud storage with private files and backups. | S3 SDK v2, private objects, 5-minute signed URLs; local dev uses MinIO. **P3-4** adds local/staging drill tools: `scripts/ops/db-backup.mjs` / `db-restore-drill.mjs` (PostgreSQL custom dump + SHA-256/manifest, temporary restore verification and cleanup) and `storage-backup.mjs` / `storage-restore-drill.mjs` (compose MinIO tar + content-fingerprint restore drill, explicitly not production S3 backup); `backups/` is gitignored and `docs/operations.md` records the runbook. Production managed PostgreSQL PITR/encrypted backups, S3 versioning/replication, offsite copy, retention/RPO/RTO and a live provider restore drill remain open (provider/deployment work). |
 | 10 | Family access: invite family members; roles **owner, family admin, member**; owner manages access. | **P1-2 implemented:** owner invites by email (single-use hashed token, 7-day default TTL, email via transactional outbox `/family?invite=` link, 10 invites/hour); only the matching verified email can accept/decline; owner can list members/invitations/shared-with-me, change `FAMILY_ADMIN`↔`MEMBER`, revoke pending invites and remove members (immediate revocation). `OWNER` full control; `FAMILY_ADMIN` edits dog/photo/health/reminders and links shared dog to lost-pet reports, but cannot change public visibility, delete dog or manage access; `MEMBER` reads shared dog/photo/health/reminders and completes reminders. Shared dogs appear in lists with `accessRole`; foreign dogs 404; known shared dog without permission 403. Attachments belong to dog owner; member account deletion removes links without breaking shared data. Open: member leave flow/ownership transfer/per-dog granularity/role-change notifications/shared-dog export for members. |
 | 11 | Photos: up to 10 MB, format checks, antivirus, EXIF location stripping; medical documents private. | **P0-3 implemented:** files are scanned before storage by ClamAV INSTREAM (`DOG_FILES_ANTIVIRUS_MODE=clamav`, fail-closed → `503 file_scan_unavailable`); infected uploads are rejected (`422 file_infected`) and isolated in a private quarantine prefix with admin-only metadata list/purge; JPEG/PNG/WebP are structurally validated and stripped of EXIF/GPS/XMP/comments/unknown ancillary/trailing data before the sanitized bytes are stored; the same pipeline covers community post photos (P2-8, up to 4 per post, private signed URLs) and community comment photos (P2-10, up to 2 per comment, private signed URLs); PDFs are kept byte-for-byte but scanned and owner-private; 10 MB limit, magic-byte checks, private signed URLs and cleanup remain. Remaining: production AV engine/host operations, signature updates/monitoring, quarantine auto-retention policy and a human media-moderation queue. |
 | 12 | Notifications: **Push + email**; configurable notifications about reminders, lost pets, moderation and community activity. | **P1-3 implemented with technical defaults:** `V17__notifications.sql` adds per-user `notification_preferences` (independent email/push booleans for `REMINDERS`, `LOST_PETS`, `MODERATION`, `COMMUNITY`), `push_subscriptions` and `push_outbox`; reminders/lost pets/moderation default on, community off. `GET /api/v1/notifications/settings`, `PATCH /api/v1/notifications/preferences`, `POST/DELETE /api/v1/notifications/push/subscriptions` (HTTPS + known push-service host allowlist, P-256/16-byte key validation, max 10 devices, no secrets in responses/logs). Notification emails use the transactional `email_outbox`; Web Push uses VAPID + RFC 8291/8188 `aes128gcm` with JDK crypto and a 5-attempt retry outbox, removing subscriptions on 404/410. Events: due reminders to owner + household members (row lock/`last_notified_due_at` prevents duplicates), moderation decisions and appeal outcomes to the author, published lost pets/community posts to matching-city residents excluding the author, all honoring per-topic preferences. Account deletion removes prefs/subscriptions/queued pushes; export includes `notificationPreferences` without push secrets. Frontend `/notifications` + service worker `push`/`notificationclick`. Open: production VAPID contact/subject and SMTP provider, default opt-in wording/consent, automatic SLA escalation to moderators, batching for large city fan-out, digest/quiet hours and per-device labels. |
@@ -377,6 +382,20 @@ before or during the relevant slice:
   validation (outside backend), backup/restore and PITR drill, S3 lifecycle/ACL
   and orphan-object reconciliation, live ClamAV/signature monitoring, WAF/CDN
   policy and monitoring/alerting ownership.
+- **Backup/restore drills (P3-4 follow-ups):** `scripts/ops/` implements
+  repeatable local/staging drills against Docker Compose PostgreSQL + MinIO:
+  PostgreSQL custom-format dump with `.sha256`/manifest (tables, extensions,
+  Flyway version/count, anchor counts), restore into a temporary
+  `doghood_restore_drill_*` database with schema/PostGIS verification and
+  guaranteed cleanup; compose MinIO bucket tar with content fingerprint and
+  temp-dir restore validation; tampered backups rejected; `backups/` ignored.
+  Live check passed 35 assertions with zero leftover state. Open: production
+  provider (managed PostgreSQL PITR + encrypted offsite backups, S3
+  versioning/replication/lifecycle), RPO/RTO/retention tiers, KMS/secret-manager
+  key ownership and encryption workflow, scheduling/alerting on backup and
+  restore-drill failures, isolated-environment application smoke test, and
+  orphan-object reconciliation after failed post-commit S3 deletions. The
+  local MinIO filesystem tar is a drill tool only, not production backup.
 - **Community comments (P2-4 follow-ups):** technical defaults implement
   top-level comments on published community posts with pre-moderation, trusted
   instant publication, rejections/appeals, reports, blocking, post-author

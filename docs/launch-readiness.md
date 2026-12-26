@@ -1,7 +1,8 @@
 # Launch readiness — Novosibirsk pilot
 
-Status: P3-1 pilot city, P3-2 place-import tooling and P3-3 production
-configuration guard implemented (2026-12-26). This is the working plan
+Status: P3-1 pilot city, P3-2 place-import tooling, P3-3 production
+configuration guard and P3-4 local/staging backup-restore drill tools
+implemented (2026-12-26). This is the working plan
 for the main task: make the modular monolith ready for a closed pilot in
 **Новосибирск** without fabricating places, reviews, activity or ratings.
 Application visual design remains a following phase.
@@ -73,13 +74,24 @@ Application visual design remains a following phase.
   synthetic cleanup. `LaunchReadinessServiceTest`,
   `LaunchReadinessIntegrationTest` and Playwright
   `tests/launch-readiness.spec.ts` cover the slice; README/docs document it.
-- **Still open (ops/live, not code):** real SMTP provider/sender domain/DNS
+- **Implemented (P3-4):** `scripts/ops/db-backup.mjs` +
+  `db-restore-drill.mjs` (PostgreSQL custom dump + SHA-256/manifest, restore
+  into a temporary `doghood_restore_drill_*` DB, verify schema/extensions/
+  Flyway/anchor counts/PostGIS, always drop temp DB; tampered backups rejected)
+  and `storage-backup.mjs` + `storage-restore-drill.mjs` (local compose MinIO
+  bucket tar + content fingerprint, safe-path validation, temp-dir extraction,
+  cleanup; local drill only). `backups/` is gitignored; runbook and production
+  backup requirements are in `docs/operations.md`. Live drill passed **35
+  assertions** against real PostgreSQL + MinIO with clean synthetic cleanup.
+- **Still open (ops/live, not code):** managed production PostgreSQL
+  encrypted backups/PITR/WAL archiving, offsite copy, RPO/RTO/retention and
+  isolated restore smoke-test; real SMTP provider/sender domain/DNS
   (SPF/DKIM/DMARC) and bounce handling; Mailpit remains local only; VAPID
   key/contact rotation and real browser push delivery checks; Telegram bot
   production token + HTTPS webhook registration/monitoring and SMS-fallback
-  policy; production S3 bucket/private ACL/lifecycle and orphan-object
-  reconciliation after failed post-commit deletions; database backup/restore
-  and point-in-time-recovery drill; monitoring/secret-manager integration;
+  policy; production S3 bucket/private ACL/versioning/replication/lifecycle and
+  orphan-object reconciliation after failed post-commit deletions (local MinIO
+  tar is not a production backup); monitoring/secret-manager integration;
   ClamAV signature update/retention operations; moderation staffing and SLA
   escalation notifications; edge/WAF/CDN caching and rate-limit tuning; live
   checks with real providers. The guard validates configuration shape only, not

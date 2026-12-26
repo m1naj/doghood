@@ -21,6 +21,9 @@ frontend/playwright-report/
 frontend/test-results/
 frontend/blob-report/
 
+# local/staging backup artifacts (contain private data; never commit)
+backups/
+
 # logs
 *.log
 npm-debug.log*
