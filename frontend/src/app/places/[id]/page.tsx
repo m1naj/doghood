@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { use, useEffect, useState, type FormEvent } from "react";
 import { AppealSection } from "@/components/AppealSection";
+import { AuthorLink } from "@/components/AuthorLink";
 import { ReportForm } from "@/components/ReportForm";
 import { BlockAuthorAction } from "@/components/BlockAuthorAction";
 import { PlaceComments } from "@/components/PlaceComments";
@@ -539,6 +540,9 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
                           <span className="review-card__date">
                             {formatReviewDate(review.createdAt)}
                           </span>
+                        </div>
+                        <div className="review-card__author">
+                          <AuthorLink author={review.author} compact />
                         </div>
                         <p className="review-card__text">{review.text}</p>
                         {authToken && ownReview?.id !== review.id ? (

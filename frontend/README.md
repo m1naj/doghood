@@ -264,6 +264,15 @@ storage keys/filenames). Playwright `tests/comment-photos.spec.ts` covers the
 regular pending-comment validation/partial-failure retry/photo-delete error
 retry flow, trusted immediate comment photos plus public comment photo
 rendering, and the moderator queue preview with empty-photo omission.
+Public author links outside community (P2-11): place review cards on
+`/places/{id}`, public place comments in `PlaceComments`, public lost-pet cards
+on `/lost-pets`, directory tiles on `/dogs` and the public dog card on
+`/dogs/{id}` render `AuthorLink` (avatar/name/@handle/trusted badge) linking to
+`/u/{username}`; missing/null `author` summaries keep the neutral «Пользователь
+Doghood» fallback. No guest write controls changed. Playwright
+`tests/author-links.spec.ts` covers guest author links + neutral fallback +
+profile navigation for place reviews/comments and author links + fallback for
+lost-pet cards and public dog directory/card.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community is a city feed with optional photos and
@@ -273,8 +282,9 @@ trusted publishers, P2-4 top-level comments on published posts with
 moderation/trusted bypass, reports and blocking, P2-5 reactions on posts and
 comments, P2-6 comments on published non-demo place cards, P2-7 free
 Telegram-bot phone verification, P2-8 community post photos, P2-9 author
-profiles/follows/composed personal feed, and P2-10 comment photos; comment
-replies/editing, reactions on other content, author links outside community,
+profiles/follows/composed personal feed, P2-10 comment photos and P2-11 public
+author links on reviews, place comments, lost pets and public dog cards;
+comment replies/editing, reactions on other content,
 groups,
 change-verified-phone UI, admin block visibility and guest-visible blocking are
 not implemented, and phone verification currently requires a Telegram account

@@ -8,8 +8,10 @@ import com.doghood.common.security.AuthenticatedUser;
 import com.doghood.household.domain.HouseholdRole;
 import com.doghood.identity.domain.City;
 import com.doghood.identity.repo.CityRepository;
+import com.doghood.owner.api.dto.AuthorSummaryResponse;
 import com.doghood.owner.domain.OwnerProfile;
 import com.doghood.owner.repo.OwnerProfileRepository;
+import com.doghood.owner.service.AuthorDirectoryService;
 import com.doghood.pets.api.dto.DogPhotoResponse;
 import com.doghood.pets.api.dto.DogProfileRequest;
 import com.doghood.pets.api.dto.DogResponse;
@@ -57,6 +59,7 @@ public class DogService {
     private final OwnerProfileRepository profiles;
     private final CityRepository cities;
     private final BlockVisibilityService blockVisibility;
+    private final AuthorDirectoryService authors;
 
     public DogService(
             DogRepository dogs,
@@ -65,7 +68,8 @@ public class DogService {
             DogAccessService access,
             OwnerProfileRepository profiles,
             CityRepository cities,
-            BlockVisibilityService blockVisibility
+            BlockVisibilityService blockVisibility,
+            AuthorDirectoryService authors
     ) {
         this.dogs = dogs;
         this.events = events;
@@ -74,6 +78,7 @@ public class DogService {
         this.profiles = profiles;
         this.cities = cities;
         this.blockVisibility = blockVisibility;
+        this.authors = authors;
     }
 
     @Transactional
@@ -198,7 +203,7 @@ public class DogService {
                 && blockVisibility.hiddenAuthorIds(viewer.userId()).contains(dog.getOwnerId())) {
             throw new DogNotFoundException();
         }
-        return toPublicResponse(dog);
+        return toPublicResponse(dog, authorFor(dog.getOwnerId()));
     }
 
     /**
@@ -226,8 +231,16 @@ public class DogService {
         List<Dog> rows = dogs.searchPublicCards(
                 cityId, sexValue, pattern, viewerId, limit, offset);
         long total = dogs.countPublicCards(cityId, sexValue, pattern, viewerId);
-        List<PublicDogResponse> items = rows.stream().map(this::toPublicResponse).toList();
+        Map<UUID, AuthorSummaryResponse> authorSummaries = authors.summariesForAuthors(
+                rows.stream().map(Dog::getOwnerId).toList());
+        List<PublicDogResponse> items = rows.stream()
+                .map(dog -> toPublicResponse(dog, authorSummaries.get(dog.getOwnerId())))
+                .toList();
         return new PublicDogPageResponse(items, total, limit, offset);
+    }
+
+    private AuthorSummaryResponse authorFor(UUID ownerId) {
+        return authors.summariesForAuthors(List.of(ownerId)).get(ownerId);
     }
 
     /** Report target port for public dog cards (P1-5). */
@@ -259,7 +272,7 @@ public class DogService {
         return photos.findAccessiblePhoto(caller, dog.getPhotoAttachmentId());
     }
 
-    private PublicDogResponse toPublicResponse(Dog dog) {
+    private PublicDogResponse toPublicResponse(Dog dog, AuthorSummaryResponse author) {
         DogPhotoResponse photo = dog.getPhotoAttachmentId() == null
                 ? null
                 : photos.findPublicDogPhoto(dog.getId(), dog.getPhotoAttachmentId());
@@ -269,7 +282,8 @@ public class DogService {
                 dog.getBreed(),
                 dog.getSex().name(),
                 ageMonths(dog.getBirthDate()),
-                photo
+                photo,
+                author
         );
     }
 

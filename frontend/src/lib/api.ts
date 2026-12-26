@@ -237,6 +237,7 @@ export type PublicDogProfile = {
   sex: DogSex;
   ageMonths: number | null;
   photo: Attachment | null;
+  author?: AuthorSummary | null;
 };
 
 export type PublicDogPage = {
@@ -444,6 +445,7 @@ export type PlaceReview = {
   updatedAt: string;
   rejectionReason: string | null;
   rejectionComment: string | null;
+  author?: AuthorSummary | null;
 };
 
 export type PlaceReviewPage = {
@@ -471,6 +473,7 @@ export type PlaceComment = {
   rejectionReason: string | null;
   rejectionComment: string | null;
   autoPublished: boolean;
+  author?: AuthorSummary | null;
 };
 
 export type PlaceCommentPage = {
@@ -620,6 +623,7 @@ export type LostPetReport = {
   cityName: string;
   dog: LostPetDogPreview | null;
   photo: Attachment | null;
+  author?: AuthorSummary | null;
   createdAt: string;
   updatedAt: string;
   publishedAt: string | null;

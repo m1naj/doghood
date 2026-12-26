@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppealSection } from "@/components/AppealSection";
+import { AuthorLink } from "@/components/AuthorLink";
 import { BlockAuthorAction } from "@/components/BlockAuthorAction";
 import { LostPetPhotoControl } from "@/components/LostPetPhotoControl";
 import { PublicCityChooser } from "@/components/PublicCityChooser";
@@ -518,6 +519,9 @@ export default function LostPetsPage() {
                           ? formatPlaceDate(report.publishedAt)
                           : formatPlaceDate(report.createdAt)}
                       </span>
+                    </div>
+                    <div className="lost-pet-card__author">
+                      <AuthorLink author={report.author} compact />
                     </div>
                     <h3 className="lost-pet-card__title">
                       {report.petName ?? "Кличка не указана"}

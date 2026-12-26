@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P2-10 comment photos)
+# Architecture (ADR-0001, accepted for slice 0; updated for P2-11 public author links outside community)
 
 ## Shape
 
@@ -68,9 +68,13 @@ decision log is in [open-questions.md](open-questions.md). Architecture impact:
   recommendations second, reserved `PROMOTED` source for future ads), and
   **P2-10 comment photos** (up to two private, AV-scanned, EXIF/GPS-stripped
   images per community comment, shared comment moderation decision, queue
-  previews, author deletion and quarantine/export/erasure cleanup). Still P2:
-  author links outside community, reactions on other content types and
-  author-profile follow lists; separate groups and private messages are not
+  previews, author deletion and quarantine/export/erasure cleanup), and
+  **P2-11 public author links outside community** (the same public `author`
+  summary on published place reviews/comments, lost-pet reports and opt-in
+  public dog cards, linking to `/u/{username}`, neutral fallback for
+  hidden/disabled/deleted profiles, anonymous moderation queues). Still P2:
+  reactions on other content types, follower/following list screens, follow
+  notifications and place photos; separate groups and private messages are not
   needed now.
 - **Storage:** S3-compatible cloud storage with private files and backups
   (provider/backup policy still to configure).
@@ -80,8 +84,8 @@ security, account deletion/export, rate limiting/anti-spam; **P1** maps, family
 access, push+email notifications, improved lost-pet reports, public card
 discovery; **P2** community comments/reactions/photos/author profiles/blocking/
 reports (P2-8 adds post photos; P2-9 adds author profiles/follows/personal
-feed; P2-10 adds comment photos; author links outside community remain),
-place photos/comments, more cities. P0-1 (email confirmation + email
+feed; P2-10 adds comment photos; P2-11 adds author links on reviews, place
+comments, lost pets and dog cards), place photos/comments, more cities. P0-1 (email confirmation + email
 outbox), P0-2 (moderation SLA/reasons/appeals, reports, account blocks and
 the admin panel with audit journal), P0-3 (pre-storage ClamAV scanning,
 EXIF/GPS metadata stripping and private quarantine), P0-4 (irreversible
@@ -126,10 +130,15 @@ private `profile_avatars`, `author_follows`, avatar quarantine target,
 (`V29__community_comment_photos.sql`, private `community_comment_photos`,
 2-per-comment limit, fail-closed AV + lossless sanitization, moderation
 previews, author deletion, quarantine target `community_comment_id`,
-export/erasure/cleanup). All five
-planned P1 slices are complete and P2-1/P2-2/P2-3/P2-4/P2-5/P2-6/P2-7/P2-8/P2-9/P2-10 are implemented;
-remaining items are radius-based lost-pet alerts, an SMS fallback, author links
-outside community and the rest of the P2 growth items.
+export/erasure/cleanup) and P2-11 public author links outside community
+(`AuthorDirectoryService` summaries embedded in `PlaceReviewResponse`,
+`PlaceCommentResponse`, `LostPetReportResponse` and `PublicDogResponse`, same
+`/u/{username}` profile link, hidden profiles yield `author:null`, moderation
+queues stay anonymous). All five
+planned P1 slices are complete and P2-1/P2-2/P2-3/P2-4/P2-5/P2-6/P2-7/P2-8/P2-9/P2-10/P2-11 are implemented;
+remaining items are radius-based lost-pet alerts, an SMS fallback, reactions on
+other content types, follower lists/follow notifications, place photos and the
+rest of the P2 growth items.
 
 ## Boundaries
 
@@ -187,7 +196,14 @@ Implemented:
   disables the flow with `503 telegram_unavailable`). The legacy email-code
   endpoints return `503 phone_test_mode_disabled` unless
   `doghood.phone.test-email-delivery-enabled=true` (tests/local diagnostics).
-- `owner` — P2-9 author profiles (`V28__author_profiles_and_follows.sql`):
+- `owner` — P2-11 makes `AuthorDirectoryService.summariesForAuthors` the shared
+  public profile-summary port used by `reviews` (`PlaceReviewResponse`),
+  `placecomments` (`PlaceCommentResponse`), `lostpets`
+  (`LostPetReportResponse`) and `pets` (`PublicDogResponse`, including the
+  opt-in directory). Summaries include only public username/display name/avatar/
+  trusted badge and are omitted (`null`) for deleted/disabled profiles; the
+  services never read owner-profile tables or expose account ids/emails. P2-9
+  author profiles (`V28__author_profiles_and_follows.sql`):
   `owner_profiles` gains unique normalized `username` (existing rows backfilled
   as `user_<12 hex>`, new rows generated uniquely), optional `display_name`/
   `bio`/`profile_updated_at`; `profile_avatars` stores private AV/exif-checked
@@ -648,11 +664,11 @@ Implemented:
 
 Planned, not yet implemented (in agreed priority order): radius-based lost-pet
 alerts (current nearby notifications are city-local because no user coordinates
-are stored); **P2** author links outside community
-(place reviews/comments, lost pets, dog cards; profiles/follows/personal feed
-are implemented in P2-9 and comment photos in P2-10), follower list screens,
-follow notifications, ads (`PROMOTED` reserved), comment replies/editing, place
-photos, place comment replies/editing/reactions, additional cities; an SMS fallback provider for phone verification
+are stored); **P2** follower list screens, follow notifications, ads
+(`PROMOTED` reserved), comment replies/editing, place photos, place comment
+replies/editing/reactions, reactions on other content types, additional cities;
+profiles/follows/personal feed (P2-9), comment photos (P2-10) and public author
+links on reviews/place comments/lost pets/dog cards (P2-11) are implemented; an SMS fallback provider for phone verification
 for users without Telegram (P2-7 verifies phones via the free Telegram bot;
 legacy email-code test mode is disabled by default) and production Telegram
 bot token/public HTTPS webhook operations. `billing` is
@@ -702,6 +718,7 @@ extend these checks instead of adding client-side visibility rules.
 | Community post photos (P2-8) | `community_post_photos` (`V27`, post/owner FK cascade, unique storage key, AV/EXIF flags, ordered post index) + `CommunityPostPhotoService` (4-per-post limit, preflight + post row lock re-check, fail-closed AV, lossless sanitization) + `CommunityPostPhotoController` + signed URLs in post feed/list/moderation DTOs + reuse of download `upload-user`, `QuarantineService` target and `CommunityPostDeletingEvent` cleanup + export/erasure `communityPostPhotos` | Photos share the post's moderation decision and are never public on pending/rejected posts; appends only while pending or by a currently trusted author of an auto-published post so approved/revoked posts cannot gain unreviewed media; originals/filenames/EXIF/GPS never stored or exposed; infected uploads quarantined against `community_post_id`; failures/rollbacks leave no rows or objects; hard delete by author |
 | Author profiles, follows and personal feed (P2-9) | `V28` adds unique lowercase handles/display name/bio on `owner_profiles`, `profile_avatars` (private AV/EXIF avatar per user, quarantine target `avatar_user_id`), `author_follows` (unique follower/followee, no self) + `OwnerProfileService`/`ProfileAvatarService`/`AuthorDirectoryService` + `PublicProfileController` + `feed=for-you` section composition with `feedSource` and reserved `PROMOTED` | Instagram-like public identity without exposing account UUID/email/phone/city/role/trust source; existing accounts get a neutral generated handle and can edit it; avatars reuse the same fail-closed AV/EXIF/quarantine pipeline; profile/posts hide deleted/disabled/blocked accounts (404); follows are idempotent, rate-limited and removed when a block is created; personal feed puts followed authors across cities first, then city recommendations excluding followed/own/hidden authors; future ads can be added as another `PROMOTED` feed section without fabricating data now; export/erasure cover profile, avatar, follows and quarantine |
 | Community comment photos (P2-10) | `community_comment_photos` (`V29`, comment/owner FK cascade, unique storage key, AV/EXIF flags, ordered comment index) + `CommunityCommentPhotoService` (2-per-comment limit, fail-closed AV, lossless sanitization) + `CommunityCommentPhotoController` + signed URLs in comment public/own/queue DTOs + reuse of `upload-user`, `QuarantineService` target `community_comment_id` and `CommunityCommentDeletingEvent` cleanup + export/erasure `communityCommentPhotos` | Photos share the comment's moderation decision and are never public on pending/rejected comments; appends only while pending or by a currently trusted author of an auto-published comment so moderated/revoked comments cannot gain unreviewed media; originals/filenames/EXIF/GPS never stored or exposed; infected uploads quarantined against `community_comment_id`; failures/rollbacks leave no rows or objects; hard delete by author; post deletion cascades comments' photos/quarantine and their objects |
+| Public author links outside community (P2-11) | Reuse `AuthorDirectoryService.summariesForAuthors` in `ReviewService`, `PlaceCommentService`, `LostPetReportService` and `DogService`; add `author` summary to `PlaceReviewResponse`, `PlaceCommentResponse`, `LostPetReportResponse` and `PublicDogResponse`/directory | Same public identity (username/display name/signed avatar/trusted badge) links reviews, place comments, lost-pet reports and opt-in public dog cards to `/u/{username}` without exposing account UUID/email/phone/city/role/trust source; moderation/admin queues stay anonymous; hidden/disabled/deleted profiles yield `author:null` and neutral UI fallback; block filtering and existing privacy rules remain unchanged |
 | CI | GitHub Actions | Lint/test/build on every PR |
 | City reference data | `hflabs/city` (Wikipedia city list), CC BY-SA 4.0 | Full Russian city directory with coordinates; attribution recorded in README/migration |
 
@@ -808,6 +825,16 @@ extend these checks instead of adding client-side visibility rules.
   follows, quarantine rows/objects, and `GET /api/v1/me/export` adds public
   profile fields, avatar signed link without storage key, and the caller's own
   following usernames.
+- Public author links outside community (P2-11): published place reviews and
+  place comments, publicly readable lost-pet reports and opt-in public dog cards
+  include the same public `author` summary (`username`, optional `displayName`,
+  signed avatar URL, `trustedPublisher`) and never account UUIDs, email, phone,
+  city, role, trust source or storage keys. Lists batch-load summaries via the
+  shared `AuthorDirectoryService`; summaries are omitted (`null`) for
+  deleted/disabled/hidden profiles so the UI uses the neutral «Пользователь
+  Doghood» fallback. Moderation and admin queues remain anonymous. Existing
+  block visibility rules still hide blocked authors' content mutually for
+  authenticated viewers; guests see public content and author links.
 - Community post photos (P2-8): only JPEG/PNG/WebP up to 10 MB are accepted
   (signature detection, not client MIME/filename); files are scanned before
   storage (AV outage `503 file_scan_unavailable`, infected `422 file_infected`
@@ -869,8 +896,10 @@ extend these checks instead of adding client-side visibility rules.
   and visibility checks, using signed URLs with a 5-minute TTL.
 - Public dog cards are opt-in; any visitor (including anonymous guests) can read
   the card by link and discover opt-in cards through the city-scoped `/dogs`
-  directory (P1-5). The response contains only name, photo, breed, sex and age
-  in months; owner id/email, notes, exact birth date and storage keys are never
+  directory (P1-5). The response contains name, photo, breed, sex, age in months
+  and the P2-11 public `author` summary (username/display name/signed
+  avatar/trusted badge, or `null` when the owner's public profile is hidden);
+  owner account id/email, notes, exact birth date and storage keys are never
   exposed. Missing, hidden and blocked/deleted-owner cards all return
   `404 dog_not_found`; private dog CRUD/health endpoints stay 401. Guests must
   pass `cityId` (authenticated callers fall back to profile city), `q` matches
@@ -1048,9 +1077,12 @@ extend these checks instead of adding client-side visibility rules.
   reveal blocked user ids/emails or source ids, no notification is sent to the
   blocked user, and account erasure removes blocks on both sides. Guests,
   unrelated users, own lists and moderation/admin queues are unaffected. Admin
-  block visibility/reasons, author links outside community (place reviews/
-  comments, lost pets, dog cards), follower/following list screens, photos on
-  comments and media/comment moderation remain open (#4, #14, #18).
+  block visibility/reasons, follower/following list screens, follow
+  notifications, place photos, reactions on other content types and media
+  moderation remain open (#4, #14, #18). P2-11 adds public author links on
+  published place reviews/comments, lost-pet reports and opt-in public dog
+  cards (neutral fallback for hidden/disabled/deleted profiles, anonymous
+  moderation queues).
 - No map tiles or geocoding provider is embedded. The external route action on
   place details stays disabled unless `NEXT_PUBLIC_ROUTE_URL_TEMPLATE` is set
   with `{lat}`/`{lon}` placeholders; the provider choice is an open question.

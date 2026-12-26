@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { use, useEffect, useState } from "react";
+import { AuthorLink } from "@/components/AuthorLink";
 import { BlockAuthorAction } from "@/components/BlockAuthorAction";
 import { DogPhoto } from "@/components/DogPhoto";
 import { ReportForm } from "@/components/ReportForm";
@@ -86,6 +87,9 @@ export default function PublicDogPage({ params }: { params: Promise<{ id: string
         </div>
         <h2 className="public-dog-card__name">{dog.name}</h2>
         <p className="public-dog-card__meta">{meta}</p>
+        <div className="public-dog-card__author">
+          <AuthorLink author={dog.author} />
+        </div>
         <p className="form-hint public-dog-card__note">
           Владелец открыл эту карточку публично — она доступна всем посетителям по ссылке
           и может показываться в городском каталоге публичных карточек. Документы, заметки

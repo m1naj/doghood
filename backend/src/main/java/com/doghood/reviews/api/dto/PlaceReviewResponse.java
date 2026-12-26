@@ -1,6 +1,7 @@
 package com.doghood.reviews.api.dto;
 
 import com.doghood.common.moderation.ModerationRejectionReason;
+import com.doghood.owner.api.dto.AuthorSummaryResponse;
 import com.doghood.reviews.domain.PlaceReview;
 import com.doghood.reviews.domain.ReviewModerationStatus;
 
@@ -8,8 +9,9 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Public-safe review view. Never includes the author's identity or email.
- * Rejection reason/comment are only populated for rejected own reviews.
+ * Public-safe review view. Never includes the author's account id or email;
+ * the optional public author summary links to the author's profile and is
+ * omitted for hidden/disabled/deleted accounts.
  */
 public record PlaceReviewResponse(
         UUID id,
@@ -20,9 +22,10 @@ public record PlaceReviewResponse(
         Instant createdAt,
         Instant updatedAt,
         ModerationRejectionReason rejectionReason,
-        String rejectionComment
+        String rejectionComment,
+        AuthorSummaryResponse author
 ) {
-    public static PlaceReviewResponse from(PlaceReview review) {
+    public static PlaceReviewResponse from(PlaceReview review, AuthorSummaryResponse author) {
         return new PlaceReviewResponse(
                 review.getId(),
                 review.getPlaceId(),
@@ -32,7 +35,8 @@ public record PlaceReviewResponse(
                 review.getCreatedAt(),
                 review.getUpdatedAt(),
                 review.getRejectionReason(),
-                review.getRejectionComment()
+                review.getRejectionComment(),
+                author
         );
     }
 }

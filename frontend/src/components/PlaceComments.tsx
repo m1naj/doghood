@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { AppealSection } from "@/components/AppealSection";
+import { AuthorLink } from "@/components/AuthorLink";
 import { BlockAuthorAction } from "@/components/BlockAuthorAction";
 import { ReportForm } from "@/components/ReportForm";
 import {
@@ -13,7 +14,6 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-store";
 import {
-  COMMUNITY_AUTHOR_LABEL,
   communityCommentStatusLabel,
   communityPostStatusBadgeClass,
 } from "@/lib/community-format";
@@ -290,7 +290,7 @@ export function PlaceComments({ placeId }: { placeId: string }) {
               return (
                 <li key={comment.id} className="comment-item">
                   <div className="comment-item__header">
-                    <span className="badge badge--muted">{COMMUNITY_AUTHOR_LABEL}</span>
+                    <AuthorLink author={comment.author} compact />
                     <span className="comment-item__date">
                       {formatPlaceDate(comment.publishedAt ?? comment.createdAt)}
                     </span>

@@ -12,9 +12,11 @@ import com.doghood.platform.ratelimit.RateLimitRule;
 import com.doghood.platform.ratelimit.RateLimitService;
 import com.doghood.places.service.PlaceReviewTarget;
 import com.doghood.places.service.PlaceService;
+import com.doghood.owner.api.dto.AuthorSummaryResponse;
 import com.doghood.reviews.api.dto.PlaceReviewPageResponse;
 import com.doghood.reviews.api.dto.PlaceReviewRequest;
 import com.doghood.reviews.api.dto.PlaceReviewResponse;
+import com.doghood.owner.service.AuthorDirectoryService;
 import com.doghood.reviews.api.exception.InvalidReviewFilterException;
 import com.doghood.reviews.api.exception.ReviewAlreadyExistsException;
 import com.doghood.reviews.api.exception.ReviewConflictException;
@@ -57,6 +59,7 @@ public class ReviewService {
     private final NotificationService notifications;
     private final BlockVisibilityService blockVisibility;
     private final PublisherTrustService trust;
+    private final AuthorDirectoryService authors;
 
     public ReviewService(
             PlaceReviewRepository reviews,
@@ -64,7 +67,8 @@ public class ReviewService {
             RateLimitService rateLimits,
             NotificationService notifications,
             BlockVisibilityService blockVisibility,
-            PublisherTrustService trust
+            PublisherTrustService trust,
+            AuthorDirectoryService authors
     ) {
         this.reviews = reviews;
         this.places = places;
@@ -72,6 +76,7 @@ public class ReviewService {
         this.notifications = notifications;
         this.blockVisibility = blockVisibility;
         this.trust = trust;
+        this.authors = authors;
     }
 
     @Transactional
@@ -109,7 +114,7 @@ public class ReviewService {
             // A concurrent request from the same author hit the unique (place, user) constraint.
             throw new ReviewAlreadyExistsException();
         }
-        return PlaceReviewResponse.from(review);
+        return PlaceReviewResponse.from(review, authorFor(userId));
     }
 
     @Transactional(readOnly = true)
@@ -140,10 +145,14 @@ public class ReviewService {
                 excludedAuthors,
                 PageRequest.of(0, fetchSize, newestFirst)
         );
-        List<PlaceReviewResponse> items = window.stream()
+        List<PlaceReview> page = window.stream()
                 .skip(offset)
                 .limit(limit)
-                .map(PlaceReviewResponse::from)
+                .toList();
+        Map<UUID, AuthorSummaryResponse> authorSummaries = authors.summariesForAuthors(
+                page.stream().map(PlaceReview::getUserId).toList());
+        List<PlaceReviewResponse> items = page.stream()
+                .map(review -> PlaceReviewResponse.from(review, authorSummaries.get(review.getUserId())))
                 .toList();
 
         Double rawAverage = reviews.averageVisibleRating(
@@ -162,8 +171,12 @@ public class ReviewService {
             throw new ReviewNotFoundException();
         }
         return reviews.findByPlaceIdAndUserId(placeId, userId)
-                .map(PlaceReviewResponse::from)
+                .map(review -> PlaceReviewResponse.from(review, authorFor(userId)))
                 .orElseThrow(ReviewNotFoundException::new);
+    }
+
+    private AuthorSummaryResponse authorFor(UUID userId) {
+        return authors.summariesForAuthors(List.of(userId)).get(userId);
     }
 
     @Transactional

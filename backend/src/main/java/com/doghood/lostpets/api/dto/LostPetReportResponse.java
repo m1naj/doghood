@@ -3,6 +3,7 @@ package com.doghood.lostpets.api.dto;
 import com.doghood.common.moderation.ModerationRejectionReason;
 import com.doghood.lostpets.domain.LostPetReportStatus;
 import com.doghood.lostpets.domain.LostPetReportType;
+import com.doghood.owner.api.dto.AuthorSummaryResponse;
 import com.doghood.pets.api.dto.DogPhotoResponse;
 
 import java.time.Instant;
@@ -26,6 +27,7 @@ public record LostPetReportResponse(
         String cityName,
         LostPetDogPreview dog,
         DogPhotoResponse photo,
+        AuthorSummaryResponse author,
         Instant createdAt,
         Instant updatedAt,
         Instant publishedAt,

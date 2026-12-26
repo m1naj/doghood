@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
+import { AuthorLink } from "@/components/AuthorLink";
 import { DogPhoto } from "@/components/DogPhoto";
 import { PublicCityChooser } from "@/components/PublicCityChooser";
 import { Screen } from "@/components/Screen";
@@ -372,6 +373,9 @@ export default function PublicDogsPage() {
                       </Link>
                     </h3>
                     <p className="public-dog-tile__meta">{publicDogMeta(dog)}</p>
+                    <div className="public-dog-tile__author">
+                      <AuthorLink author={dog.author} compact />
+                    </div>
                     <p className="public-dog-tile__note">Карточка открыта владельцем</p>
                   </article>
                 ))}

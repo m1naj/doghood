@@ -63,10 +63,18 @@ Key decisions:
   JPEG/PNG/WebP images per comment through the same fail-closed AV/EXIF/private
   storage pipeline, sharing the comment's moderation decision, with author
   deletion and quarantine/export/erasure cleanup.
+  **Public author links outside the community are implemented (P2-11)**:
+  published place reviews and place comments, publicly readable lost-pet
+  reports and opt-in public dog cards include the same public
+  `author {username, displayName, avatarUrl, avatarUrlExpiresAt,
+  trustedPublisher}` summary linking to `/u/{username}`; moderation/admin queues
+  stay anonymous and hidden/disabled/deleted authors fall back to a neutral
+  label.
   User-level blocking across community
   posts, lost pets, place reviews and public dog cards (P2-1/P2-2), reports
-  (P0-2) and notifications (P1-3) are implemented; next P2 community features
-  are author links outside the community; separate groups/DMs are not needed now.
+  (P0-2) and notifications (P1-3) are implemented; separate groups/DMs are not
+  needed now. Remaining P2 growth: follower/following list screens, follow
+  notifications, place photos, more reactions and more cities.
 - **Moderation:** new publications pass pre-moderation within up to 24 hours;
   rejection includes a reason and can be appealed. Since P2-3, users with the
   trusted-publisher flag (`Доверенный автор`) bypass pre-moderation for community
@@ -84,6 +92,9 @@ Key decisions:
   comments: the queue previews them, approval publishes them together with the
   comment, and regular authors can append them only while the comment is
   pending (trusted authors while still trusted on an auto-published comment).
+  Public author links (P2-11) do not change moderation: the shared queue and
+  admin views still expose no public profile summary for reviews, place
+  comments, lost pets or dog cards.
 - **Registration:** email + password with email confirmation (phone/social
   login later); Russian at launch. Optional phone verification for trusted
   status (P2-3) now uses a free **Telegram bot** contact-sharing flow (P2-7);
@@ -115,8 +126,9 @@ as P2-1/P2-2, trusted publishers with instant publication as P2-3, comments on
 community posts with moderation/trusted bypass as P2-4, reactions on posts
 and comments as P2-5, comments on published non-demo place cards as P2-6, free
 Telegram-bot phone verification as P2-7, photos in community posts as P2-8,
-author profiles/follows/personal feed as P2-9 and photos in community comments
-as P2-10); place photos; more cities.
+author profiles/follows/personal feed as P2-9, photos in community comments
+as P2-10 and public author links outside community as P2-11); place photos;
+more cities.
 
 The repository currently implements the technical baseline through slice 8,
 **all five P0 slices** (P0-1 email confirmation, P0-2 moderation/admin panel,
@@ -160,8 +172,12 @@ follow/unfollow, public profile + published post grid, block-aware visibility,
 cleanup) and **P2-10 community comment photos** (`V29`, up to two private
 AV-scanned, EXIF/GPS-stripped JPEG/PNG/WebP photos per comment, signed URLs in
 comments/own list/moderation previews, pending-or-trusted-while-trusted appends,
-author deletion and quarantine/export/erasure cleanup). All five P0 slices, all
-five P1 slices and the first ten P2 slices are implemented. Production email
+author deletion and quarantine/export/erasure cleanup) and **P2-11 public author
+links outside community** (public `author` summaries on published place
+reviews/comments, lost-pet reports and opt-in public dog cards, linking to
+`/u/{username}`, with neutral fallback for hidden/missing profiles and anonymous
+moderation queues). All five P0 slices, all
+five P1 slices and the first eleven P2 slices are implemented. Production email
 provider/sender domain/DNS configuration, production Telegram bot
 token/webhook HTTPS hosting and operational Telegram Bot API monitoring, a real
 SMS fallback for users without Telegram (P2-7 now covers phone verification
@@ -326,8 +342,8 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | PATCH | `/api/v1/dogs/{id}/visibility` | yes | Owner enables/disables the public card (`{publicProfile}`) |
 | PUT | `/api/v1/dogs/{id}/photo` | yes | Upload/replace profile photo (owner or `FAMILY_ADMIN`; antivirus scan + metadata stripping) |
 | DELETE | `/api/v1/dogs/{id}/photo` | yes | Remove profile photo (owner or `FAMILY_ADMIN`, idempotent) |
-| GET | `/api/v1/public/dogs?cityId=&q=&sex=&limit=&offset=` | no | Public read (P1-5): city-scoped directory of opt-in public dog cards (`q` matches name/breed, `sex` `MALE`/`FEMALE`/`UNKNOWN`, `limit` 1..50 default 20, `offset` 0..10000); guests must pass `cityId`, authenticated callers fall back to profile city; private cards and cards of blocked/deleted/un-onboarded owners are excluded; `400 city_required`/`invalid_filter` |
-| GET | `/api/v1/public/dogs/{id}` | no | Public read: opt-in dog card for any visitor (including guests), only while enabled and the owner is active; hidden/blocked/missing return the same `404 dog_not_found` |
+| GET | `/api/v1/public/dogs?cityId=&q=&sex=&limit=&offset=` | no | Public read (P1-5): city-scoped directory of opt-in public dog cards (`q` matches name/breed, `sex` `MALE`/`FEMALE`/`UNKNOWN`, `limit` 1..50 default 20, `offset` 0..10000); guests must pass `cityId`, authenticated callers fall back to profile city; private cards and cards of blocked/deleted/un-onboarded owners are excluded; each card includes public `author` summary (P2-11, omitted when profile hidden); `400 city_required`/`invalid_filter` |
+| GET | `/api/v1/public/dogs/{id}` | no | Public read: opt-in dog card for any visitor (including guests), only while enabled and the owner is active; includes public `author` summary (P2-11, null for hidden profile); hidden/blocked/missing return the same `404 dog_not_found` |
 | POST | `/api/v1/dogs/{id}/attachments` | yes | Upload private health attachment (owner or `FAMILY_ADMIN`; antivirus scan + metadata stripping) |
 | GET | `/api/v1/attachments/{id}/download-url` | yes | Fresh 5-minute signed URL for a health attachment accessible to owner or household member |
 | GET | `/api/v1/dogs/{id}/health-events` | yes | List health journal entries (owner or household member, newest first) |
@@ -342,12 +358,12 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | GET | `/api/v1/places/{id}` | no | Public read: place detail with source, verification status, attributes and honest unknown fields; hidden/pending place returns 404 |
 | POST | `/api/v1/places/suggestions` | yes | Suggest a new place in the owner's city; `PENDING` + hidden place for regular users, immediately `APPROVED` with place `USER_SUBMITTED` (not verified) for trusted publishers |
 | GET | `/api/v1/places/suggestions` | yes | List the current owner's own suggestions and their statuses |
-| POST | `/api/v1/places/{id}/reviews` | yes | Submit a review for a published non-demo place; `NEEDS_REVIEW` for regular users, immediately `PUBLISHED` for trusted publishers |
-| GET | `/api/v1/places/{id}/reviews?limit=&offset=` | no | Public read: published reviews with average rating (no author identity) |
-| GET | `/api/v1/places/{id}/reviews/me` | yes | Current owner's own review (any moderation status) or `404 review_not_found` |
-| GET | `/api/v1/places/{placeId}/comments?limit=&offset=` | no | Public read: published place comments newest first (default limit 20, max 50, offset 0..10000, invalid `400 invalid_filter`); hidden/missing place `404 place_not_found`; block-hidden authors excluded mutually for authenticated viewers |
-| GET | `/api/v1/places/{placeId}/comments/mine` | yes | Caller's own comments for the place (any moderation status) with rejection reason/comment |
-| POST | `/api/v1/places/{placeId}/comments` | yes | Comment on a publicly visible non-demo place (`{body}` 1..1000 chars); `NEEDS_REVIEW` for regular users, immediately `PUBLISHED` with `autoPublished=true` for trusted publishers; demo `400 comment_not_allowed`, hidden/missing `404 place_not_found`, rate-limited by `place-comment-user` |
+| POST | `/api/v1/places/{id}/reviews` | yes | Submit a review for a published non-demo place; `NEEDS_REVIEW` for regular users, immediately `PUBLISHED` for trusted publishers; response includes public `author` summary (P2-11) |
+| GET | `/api/v1/places/{id}/reviews?limit=&offset=` | no | Public read: published reviews with average rating and public `author` summary (P2-11; null when profile hidden); no account id/email or storage keys |
+| GET | `/api/v1/places/{id}/reviews/me` | yes | Current owner's own review (any moderation status) with own public `author` summary or `404 review_not_found` |
+| GET | `/api/v1/places/{placeId}/comments?limit=&offset=` | no | Public read: published place comments newest first (default limit 20, max 50, offset 0..10000, invalid `400 invalid_filter`); includes public `author` summary (P2-11); hidden/missing place `404 place_not_found`; block-hidden authors excluded mutually for authenticated viewers |
+| GET | `/api/v1/places/{placeId}/comments/mine` | yes | Caller's own comments for the place (any moderation status) with rejection reason/comment and own public `author` summary |
+| POST | `/api/v1/places/{placeId}/comments` | yes | Comment on a publicly visible non-demo place (`{body}` 1..1000 chars); `NEEDS_REVIEW` for regular users, immediately `PUBLISHED` with `autoPublished=true` for trusted publishers; response includes public `author` summary; demo `400 comment_not_allowed`, hidden/missing `404 place_not_found`, rate-limited by `place-comment-user` |
 | DELETE | `/api/v1/places/comments/{commentId}` | yes | Author deletes own place comment (`204`); foreign/missing `404 comment_not_found` |
 | GET | `/api/v1/moderation/queue?type=&limit=&offset=` | moderator/admin | Pending publications (incl. `PLACE_COMMENT` with `placeComment {commentId, placeId, placeName, body}` and `COMMUNITY_COMMENT` with `communityComment {commentId, postId, postPreview, body, photos}`), oldest first, with `slaDueAt` and `overdue` |
 | POST | `/api/v1/moderation/place-suggestions/{id}/approve` | moderator/admin | Publish the suggested card as `MODERATOR_VERIFIED` with the current date |
@@ -355,9 +371,9 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | POST | `/api/v1/moderation/reviews/{id}/approve` | moderator/admin | Publish a pending review |
 | POST | `/api/v1/moderation/reviews/{id}/reject` | moderator/admin | Reject a pending review with `{reason, comment?}` |
 | POST | `/api/v1/lost-pet-reports` | yes | Create a LOST/FOUND report with approximate zone; `NEEDS_REVIEW` for regular users, immediately `ACTIVE` with expiry for trusted publishers |
-| GET | `/api/v1/lost-pet-reports?cityId=&type=&limit=&offset=` | no | Public read: active non-expired reports of `cityId` (required for guests; fallback to profile city for authenticated callers without `cityId`) |
-| GET | `/api/v1/lost-pet-reports/mine` | yes | Caller's own reports with statuses (incl. `EXPIRED`/`CLOSED`) and rejection reason |
-| GET | `/api/v1/lost-pet-reports/{id}` | no | Public read: report detail while active, closed or expired; hidden/pending ones return 404 |
+| GET | `/api/v1/lost-pet-reports?cityId=&type=&limit=&offset=` | no | Public read: active non-expired reports of `cityId` (required for guests; fallback to profile city for authenticated callers without `cityId`); each report includes public `author` summary (P2-11, null for hidden profile) |
+| GET | `/api/v1/lost-pet-reports/mine` | yes | Caller's own reports with statuses (incl. `EXPIRED`/`CLOSED`), rejection reason and own public `author` summary |
+| GET | `/api/v1/lost-pet-reports/{id}` | no | Public read: report detail while active, closed or expired with public `author` summary (P2-11); hidden/pending ones return 404 |
 | POST | `/api/v1/lost-pet-reports/{id}/close` | yes | Author closes an active report (resolved/owner found) |
 | POST | `/api/v1/lost-pet-reports/{id}/extend` | yes | Author extends an active non-expired report once by +30 days (`DOG_LOST_PETS_EXTENSION_DAYS`); `409 report_already_extended`/`report_not_active`, foreign/missing `404` |
 | PUT | `/api/v1/lost-pet-reports/{id}/photo` | yes | Author uploads/replaces the optional photo of a pending `FOUND`/no-profile report (or of an `ACTIVE` trusted auto-published report) (JPEG/PNG/WebP ≤10 MB, ClamAV fail-closed, EXIF/GPS stripping, private signed URL; `409 report_photo_not_allowed` for linked dog, `409 report_photo_locked` after regular publication) |
@@ -750,7 +766,8 @@ until the product auth decision is made.
 
 - **Public read allowlist (GET only, `permitAll`):** `/api/v1/cities`,
   `/api/v1/places/categories`, `/api/v1/places/nearby`, `/api/v1/places/{id}`,
-  `/api/v1/places/{id}/reviews` (published only, no author identity),
+  `/api/v1/places/{id}/reviews` (published only, with public `author` summary:
+  username/display name/avatar/trusted badge, never account id/email),
   `/api/v1/public/dogs` (city-scoped opt-in directory; P1-5),
   `/api/v1/public/dogs/{id}` (opt-in; hidden, blocked-owner and missing look like
   the same `404 dog_not_found`), `/api/v1/community/posts` (published only),
@@ -1303,7 +1320,10 @@ until the product auth decision is made.
   /api/v1/places/{id}/reviews` returns only `PUBLISHED` reviews, newest first,
   with `total`, `averageRating` (rounded to one decimal, `null` when none),
   `limit` (default 10, max 50) and `offset` (0..10000). Moderator approval sets
-  `PUBLISHED`; rejection sets `REJECTED`. Responses never expose the author.
+  `PUBLISHED`; rejection sets `REJECTED`. Since P2-11 list/own/create responses
+  include the public `author` summary (`username`, display name, signed avatar,
+  trusted badge) and never account id/email; hidden/disabled/deleted profiles
+  yield `author:null`, and moderation/admin queues stay anonymous.
 - **Audit:** every successful moderator decision appends a row to
   `moderation_actions` (`moderator_id`, action code, target type/id, timestamp)
   in the same transaction; no free text or personal data is stored there.
@@ -1339,6 +1359,12 @@ until the product auth decision is made.
   Notes, exact birth date, owner identity, health data and microchip data are
   never exposed. If the dog is later deleted, the report stays with the stored
   `petName` and `dog: null`.
+- **Public author summary (P2-11):** public feed/detail and own list/create
+  responses include `author {username, displayName, avatarUrl,
+  avatarUrlExpiresAt, trustedPublisher}` with no account id/email/phone;
+  hidden/disabled/deleted profiles yield `author:null`; the moderation queue
+  stays anonymous. This does not expose the report's coarse coordinates or any
+  dog privacy fields beyond the existing preview.
 - **Lifecycle:** moderator approval sets `ACTIVE` with `publishedAt=now` and
   `expiresAt=publishedAt + doghood.lost-pets.expiry-days` (default 30 days, env
   `DOG_LOST_PETS_EXPIRY_DAYS`, allowed 1..365); rejection sets `REJECTED`. Both
@@ -1452,8 +1478,10 @@ until the product auth decision is made.
   `dogs_public_profile_owner_idx` for opt-in cards.
 - **Directory and search:** `GET /api/v1/public/dogs` returns
   `{items,total,limit,offset}` with the same safe card shape as the direct card
-  (`id`, `name`, `breed`, `sex`, `ageMonths`, signed profile `photo`) and never
-  owner ids/emails, notes, birth dates or storage keys. Guests must pass
+  (`id`, `name`, `breed`, `sex`, `ageMonths`, signed profile `photo`, plus the
+  P2-11 public `author` summary: username/display name/avatar/trusted badge,
+  null for a hidden/disabled/deleted profile) and never owner account
+  ids/emails, notes, birth dates or storage keys. Guests must pass
   `cityId`; authenticated callers without `cityId` fall back to their completed
   profile city; malformed/unknown city, invalid sex or bad limits return
   `400 invalid_filter` without echoing rejected input, and missing city returns
@@ -1489,7 +1517,9 @@ until the product auth decision is made.
   `PublicCityChooser`, authenticated users use their profile city, and the page
   offers explicit-submit search by name/breed, a sex filter, reset, summary
   «Найдено карточек…», loading/error/empty/load-more states and cards linking to
-  `/dogs/{id}`. `/dogs/{id}` shows the public card plus «Жалоба на карточку»
+  `/dogs/{id}`; tiles show the P2-11 `AuthorLink` or neutral fallback.
+  `/dogs/{id}` shows the public card with `AuthorLink` (owner public profile)
+  plus «Жалоба на карточку»
   (`ReportForm` for authenticated users; «Войти, чтобы пожаловаться» for
   guests). The home screen has a «Публичные карточки» entry, the owner dog page
   links to the directory and reflects the public-card semantics in its hint,
@@ -1698,7 +1728,8 @@ until the product auth decision is made.
   backend stopped, port 8080 free.
 - **Limits / not in this slice:** blocks do not hide admin/moderation views,
   do not create a block journal or reason, and do not affect guest-visible
-  content (no viewer identity); no author display names so labels are neutral;
+  content (no viewer identity); block lists remain neutral (public author links
+  were added later in P2-9/P2-11);
   at the time of P2-1/P2-2, comments/reactions/photos/author profiles and place
   photos/comments remained P2 (community comments, reactions, post photos and
   place comments were added later in P2-4, P2-5, P2-8 and P2-6).
@@ -2007,8 +2038,10 @@ until the product auth decision is made.
   immediately `PUBLISHED` with `autoPublished=true`, no moderator, no queue
   entry; validation `400 validation_error`), and
   `DELETE /api/v1/places/comments/{commentId}` (author-only `204`, foreign/
-  missing `404 comment_not_found`). Responses never include author id/email/
-  display name.
+  missing `404 comment_not_found`). Since P2-11 list/own/create responses
+  include the public `author` summary (`username`, display name, signed avatar,
+  trusted badge), never account id/email; hidden/disabled/deleted profiles
+  yield `author:null`; moderation/admin queues stay anonymous.
 - **Moderation/appeals/admin:** pending comments join the shared queue as
   `PLACE_COMMENT` with `placeComment {commentId, placeId, placeName, body}`;
   `POST /api/v1/moderation/place-comments/{id}/approve|reject` publish or reject
@@ -2029,7 +2062,7 @@ until the product auth decision is made.
   on author erasure (no reviews) cascades its comments.
 - **Frontend:** non-demo `/places/{id}` renders `PlaceComments` with a lazy
   newest-first list (loading/empty/error/retry, pagination «Показать ещё
-  комментарии», neutral author labels, report/block actions), a moderation-aware
+  комментарии», P2-11 `AuthorLink`/neutral fallback, report/block actions), a moderation-aware
   form (trusted hint/instant notice or moderation notice, validation, disabled/
   pending states, inline errors, guest login hint), and «Мои комментарии к
   месту» (statuses, pending/published hints, rejection reason + appeal form,
@@ -2460,9 +2493,58 @@ until the product auth decision is made.
   only to their author until deletion/appeal, and photos on a trusted comment
   remain after trust revocation (only new appends are blocked); adding photos in
   «Мои комментарии» after creation is not offered (only at comment creation with
-  retry on the success message); author links outside community (place reviews/
-  comments, lost pets, dog cards), place photos, comment reactions on place
-  comments and more cities remain future P2 work.
+  retry on the success message); public author links outside community were
+  added in P2-11; place photos, comment reactions on place comments and more
+  cities remain future P2 work.
+
+### Public author links outside community (P2-11)
+
+- **Approach:** reuse the P2-9 public author summary on the remaining public
+  content surfaces: published place reviews, published place comments,
+  publicly readable lost-pet reports and opt-in public dog cards. Each response
+  embeds `author {username, displayName, avatarUrl, avatarUrlExpiresAt,
+  trustedPublisher}` linking to `/u/{username}`; account UUIDs, emails, phones,
+  cities, roles and trust sources are never exposed. Moderation/admin queues
+  remain anonymous, and hidden/disabled/deleted profiles produce `author:null`
+  (the UI keeps the neutral «Пользователь Doghood» fallback).
+- **Backend:** `AuthorDirectoryService.summariesForAuthors` is called in batches
+  by `ReviewService`, `PlaceCommentService`, `LostPetReportService` and
+  `DogService`; DTOs `PlaceReviewResponse`, `PlaceCommentResponse`,
+  `LostPetReportResponse` and `PublicDogResponse` gain the optional `author`
+  field. Review/comment/dog-owner list responses batch-load summaries; single
+  create/mine/detail responses load the caller/owner summary. Existing block
+  filtering stays in place (blocked authors' reviews/comments/lost pets/dog
+  cards remain hidden mutually for authenticated viewers; guests see the public
+  content and author link), and published content of admin-disabled authors
+  stays visible with `author:null` because the public profile is hidden.
+- **Frontend:** `AuthorLink` now renders in place review cards
+  (`/places/{id}`), place comments (`PlaceComments`), public lost-pet feed cards
+  (`/lost-pets`), the opt-in public dog directory (`/dogs`) and public dog card
+  (`/dogs/{id}`), with compact avatar/name/@handle/trusted badge and neutral
+  fallback for legacy/missing summaries. No write controls are exposed to
+  guests; author links are read-only navigation to the public profile.
+- **Tests/live (P2-11):** `AuthorLinksIntegrationTest` (Testcontainers
+  PostgreSQL V29 + MinIO + stub AV: published review author on create/mine/list
+  and queue anonymity; trusted place comment author on create/list/mine;
+  lost-pet report author on feed/detail/mine and queue anonymity; public dog
+  card/directory author; block hiding for viewer while guests still see author;
+  admin-disabled author yields `author:null`; erasure removes content). Full
+  backend `./mvnw -B verify` passed **118 tests**; new Playwright
+  `tests/author-links.spec.ts` (2 scenarios ×2: place review/comment author
+  links + neutral fallback + profile navigation; lost-pet cards + public dog
+  directory/card author links + fallback) → full suite **158 tests**;
+  lint/typecheck/build 0. Live check against real backend + PostgreSQL V29 +
+  Mailpit/MinIO passed **228 assertions**: V29 applied, profile
+  setup, review/comment/lost-pet/dog author summaries via real endpoints,
+  moderation queue anonymity, block hiding with guest visibility, admin-blocked
+  author fallback, lost-pet author erasure, hashed-only buckets, clean logs with
+  no PII/tokens; synthetic rows cleaned, backend stopped, port 8080 free.
+- **Limits / not in this slice:** no public follower/following list screens yet
+  (only counts); no follow notifications/digests; no author links on admin or
+  moderation views; no place photos, comment threading/editing or reactions on
+  other content types; admin-disabled authors' public content remains readable
+  with the neutral fallback until separately moderated; profile handles are
+  public identifiers, so authors should avoid reusing personal data in handles.
 
 ## Checks
 
@@ -2549,7 +2631,9 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   second, reserved `PROMOTED` ad source), and P2-10 photos in community
   comments (up to 2 AV-scanned/EXIF-stripped private images per comment, signed
   URLs in comments/own list/moderation previews, pending/trusted append rules,
-  author deletion and quarantine/export/erasure cleanup).
+  author deletion and quarantine/export/erasure cleanup), and P2-11 public author
+  links on place reviews/comments, lost-pet reports and public dog cards (same
+  public `author` summary, neutral fallback, anonymous moderation queues).
 - Frontend flows: mobile-first auth/onboarding with city search, email
   confirmation at `/verify-email` (pending screen with resend, token
   verification, invalid/expired-link recovery and manual resend request), dog
@@ -2580,7 +2664,9 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   and published comments (guest read-only chips, active `aria-pressed` state,
   disabled pending state, inline errors), «Мои комментарии» with moderation statuses, rejection appeal and
   delete (any status), comment photos with own-photo deletion and inline error
-  recovery, moderation queue comment-photo previews, report forms and «Заблокировать автора» confirm/error/reload flow, the
+  recovery, moderation queue comment-photo previews, P2-11 public author links
+  with neutral fallback on place review cards, place comments, lost-pet cards
+  and the public dog directory/card, report forms and «Заблокировать автора» confirm/error/reload flow, the
   public lost-pet
   board and place-reviews list with the same block action, «Заблокировать
   автора» on the public dog card (card hides after blocking), the `/blocks` page
@@ -2632,14 +2718,15 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   (Instagram-like public profile + private AV-scanned avatar, follow/unfollow,
   published-only profile grid, author summaries on community posts/comments,
   composed FOLLOWING → CITY_RECOMMENDED feed with reserved PROMOTED slot,
-  block-aware visibility and export/erasure cleanup) and P2-10 community
+  block-aware visibility and export/erasure cleanup), P2-10 community
   comment photos (up to 2 per comment, fail-closed AV, EXIF/GPS stripping,
   private signed URLs, queue previews, pending/trusted append rules, author
-  deletion, quarantine/export/erasure cleanup) are implemented. Still not implemented:
+  deletion, quarantine/export/erasure cleanup) and P2-11 public author links on
+  place reviews/comments, lost-pet reports and public dog cards (public author
+  summary linking to `/u/{username}`, neutral fallback, anonymous moderation
+  queues) are implemented. Still not implemented:
   radius-based lost-pet alerts (current nearby notifications are city-local;
-  open question #17); **P2** author links outside community
-  (place reviews/comments, lost pets, dog cards), reactions on other content
-  types, place photos, place comment
+  open question #17); **P2** place photos, place comment
   replies/editing/photos and reactions on place comments; follower/following
   list screens, follow notifications and ads (`PROMOTED` reserved only). An SMS fallback for
   users without Telegram is not connected yet (P2-7 verifies phones via the

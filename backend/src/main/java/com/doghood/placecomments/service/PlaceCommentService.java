@@ -8,6 +8,8 @@ import com.doghood.common.safety.BlockTargetInfo;
 import com.doghood.identity.service.PublisherTrustService;
 import com.doghood.moderation.domain.ModerationTargetType;
 import com.doghood.notifications.service.NotificationService;
+import com.doghood.owner.api.dto.AuthorSummaryResponse;
+import com.doghood.owner.service.AuthorDirectoryService;
 import com.doghood.placecomments.api.dto.PlaceCommentPageResponse;
 import com.doghood.placecomments.api.dto.PlaceCommentRequest;
 import com.doghood.placecomments.api.dto.PlaceCommentResponse;
@@ -55,6 +57,7 @@ public class PlaceCommentService {
     private final NotificationService notifications;
     private final BlockVisibilityService blockVisibility;
     private final PublisherTrustService trust;
+    private final AuthorDirectoryService authors;
 
     public PlaceCommentService(
             PlaceCommentRepository comments,
@@ -62,7 +65,8 @@ public class PlaceCommentService {
             RateLimitService rateLimits,
             NotificationService notifications,
             BlockVisibilityService blockVisibility,
-            PublisherTrustService trust
+            PublisherTrustService trust,
+            AuthorDirectoryService authors
     ) {
         this.comments = comments;
         this.places = places;
@@ -70,6 +74,7 @@ public class PlaceCommentService {
         this.notifications = notifications;
         this.blockVisibility = blockVisibility;
         this.trust = trust;
+        this.authors = authors;
     }
 
     @Transactional
@@ -92,7 +97,7 @@ public class PlaceCommentService {
             comment.publishByTrusted(now);
         }
         comments.save(comment);
-        return PlaceCommentResponse.from(comment);
+        return PlaceCommentResponse.from(comment, authorFor(userId));
     }
 
     /**
@@ -126,10 +131,12 @@ public class PlaceCommentService {
                 excludedAuthors,
                 PageRequest.of(0, fetchSize, newestFirst)
         );
-        List<PlaceCommentResponse> items = window.stream()
-                .skip(offset)
-                .limit(limit)
-                .map(PlaceCommentResponse::from)
+        List<PlaceComment> page = window.stream().skip(offset).limit(limit).toList();
+        Map<UUID, AuthorSummaryResponse> authorSummaries = authors.summariesForAuthors(
+                page.stream().map(PlaceComment::getAuthorId).toList());
+        List<PlaceCommentResponse> items = page.stream()
+                .map(comment -> PlaceCommentResponse.from(
+                        comment, authorSummaries.get(comment.getAuthorId())))
                 .toList();
         return new PlaceCommentPageResponse(items, total, limit, offset);
     }
@@ -137,10 +144,16 @@ public class PlaceCommentService {
     @Transactional(readOnly = true)
     public List<PlaceCommentResponse> listMine(UUID userId, UUID placeId) {
         places.getReviewTarget(placeId);
-        return comments.findAllByPlaceIdAndAuthorIdOrderByCreatedAtDescIdDesc(placeId, userId)
-                .stream()
-                .map(PlaceCommentResponse::from)
+        List<PlaceComment> mine =
+                comments.findAllByPlaceIdAndAuthorIdOrderByCreatedAtDescIdDesc(placeId, userId);
+        AuthorSummaryResponse author = authorFor(userId);
+        return mine.stream()
+                .map(comment -> PlaceCommentResponse.from(comment, author))
                 .toList();
+    }
+
+    private AuthorSummaryResponse authorFor(UUID userId) {
+        return authors.summariesForAuthors(List.of(userId)).get(userId);
     }
 
     /**

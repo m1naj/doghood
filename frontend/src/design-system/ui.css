@@ -3307,3 +3307,25 @@ a {
     width: 100%;
   }
 }
+
+/* P2-11: author links outside community */
+
+.review-card__author,
+.lost-pet-card__author,
+.public-dog-tile__author,
+.public-dog-card__author {
+  min-width: 0;
+  margin-top: var(--space-2);
+}
+
+.review-card__author,
+.public-dog-tile__author,
+.public-dog-card__author {
+  margin-bottom: var(--space-2);
+}
+
+.public-dog-tile__author .author-chip,
+.lost-pet-card__author .author-chip,
+.review-card__author .author-chip {
+  max-width: 100%;
+}

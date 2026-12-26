@@ -483,7 +483,10 @@ class PlacesModerationIntegrationTest {
                 .andReturn();
         String reviewAId = readJson(createdA).get("id").asText();
         assertThat(createdA.getResponse().getContentAsString(StandardCharsets.UTF_8))
-                .doesNotContain("review-author-a@example.com", "userId", "author");
+                .doesNotContain("review-author-a@example.com", "userId", "storageKey");
+        JsonNode createdAuthor = readJson(createdA).get("author");
+        assertThat(createdAuthor.get("username").asText()).matches("^user_[0-9a-f]{12}$");
+        assertThat(createdAuthor.has("id")).isFalse();
 
         mockMvc.perform(post("/api/v1/places/{id}/reviews", placeId)
                         .header(AUTH, authorA)

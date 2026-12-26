@@ -32,8 +32,10 @@ import com.doghood.lostpets.domain.LostPetReport;
 import com.doghood.lostpets.domain.LostPetReportStatus;
 import com.doghood.lostpets.domain.LostPetReportType;
 import com.doghood.lostpets.repo.LostPetReportRepository;
+import com.doghood.owner.api.dto.AuthorSummaryResponse;
 import com.doghood.owner.domain.OwnerProfile;
 import com.doghood.owner.repo.OwnerProfileRepository;
+import com.doghood.owner.service.AuthorDirectoryService;
 import com.doghood.pets.api.dto.DogPhotoResponse;
 import com.doghood.pets.service.DogAccessService;
 import com.doghood.pets.service.DogAccessService.DogAccess;
@@ -79,6 +81,7 @@ public class LostPetReportService {
     private final LostPetReportPhotoService reportPhotos;
     private final BlockVisibilityService blockVisibility;
     private final PublisherTrustService trust;
+    private final AuthorDirectoryService authors;
     private final long expiryDays;
     private final long extensionDays;
 
@@ -93,6 +96,7 @@ public class LostPetReportService {
             LostPetReportPhotoService reportPhotos,
             BlockVisibilityService blockVisibility,
             PublisherTrustService trust,
+            AuthorDirectoryService authors,
             @Value("${doghood.lost-pets.expiry-days:30}") long expiryDays,
             @Value("${doghood.lost-pets.extension-days:30}") long extensionDays
     ) {
@@ -112,6 +116,7 @@ public class LostPetReportService {
         this.reportPhotos = reportPhotos;
         this.blockVisibility = blockVisibility;
         this.trust = trust;
+        this.authors = authors;
         this.expiryDays = expiryDays;
         this.extensionDays = extensionDays;
     }
@@ -478,6 +483,8 @@ public class LostPetReportService {
         Map<UUID, DogReportPreview> dogsById = dogs.findReportPreviews(dogIds);
         Map<UUID, DogPhotoResponse> reportPhotosById = reportPhotos.findPhotos(
                 rows.stream().map(LostPetReport::getId).toList());
+        Map<UUID, AuthorSummaryResponse> authorSummaries = authors.summariesForAuthors(
+                rows.stream().map(LostPetReport::getAuthorId).toList());
 
         List<LostPetReportResponse> result = new ArrayList<>(rows.size());
         for (LostPetReport report : rows) {
@@ -505,6 +512,7 @@ public class LostPetReportService {
                     cityNames.getOrDefault(report.getCityId(), "Город не указан"),
                     dogPreview,
                     reportPhotosById.get(report.getId()),
+                    authorSummaries.get(report.getAuthorId()),
                     report.getCreatedAt(),
                     report.getUpdatedAt(),
                     report.getPublishedAt(),
