@@ -22,7 +22,10 @@ Leaflet/OpenStreetMap view with attribution, configurable tile URL and a cached,
 throttled Nominatim-compatible address geocoder proxy)** and **P1-2 family
 access (email invitations, owner/FAMILY_ADMIN/MEMBER roles and server-side
 shared-dog permissions for profile, photo, health journal, attachments and
-reminders)**. See
+reminders)**, plus the pilot launch foundation: **P3-1** (Novosibirsk launch
+city) and **P3-2** (ADMIN-only import of real place candidates through the
+existing moderation queue, with source attribution and duplicate skipping; no
+fabricated data). See
 `Doghood_Full_TZ_Superapp_2026.docx`
 (source of truth) and `Doghood_OpenCode_Master_Prompt_2026.md` (working rules).
 Product decisions that are not made yet are listed in
@@ -37,7 +40,9 @@ Key decisions:
 - **Launch:** start with **Новосибирск**; Москва, Санкт-Петербург and Красноярск
   stay test cities; open all of Russia later. Since P3-1 the city directory
   marks the single launch city (`cities.is_launch_city`, Novosibirsk) and the
-  city picker shows the «Пилотный город» badge; place coverage/import and
+  city picker shows the «Пилотный город» badge; since P3-2 ADMIN can import
+  real place candidates with source name/reference into Новосибирск as pending,
+  hidden suggestions that moderators review manually; place coverage/import and
   readiness work continue in `docs/launch-readiness.md`.
 - **Maps:** OpenStreetMap + a compatible geocoder (check coverage, cost, licence
   and attribution before launch).
@@ -197,9 +202,16 @@ URLs, rejection/appeal/overturn, quarantine target `place_id`,
 export/erasure/cascade cleanup) and the pilot launch foundation **P3-1**
 (`cities.is_launch_city`, Novosibirsk as the single launch city with
 `isLaunchCity` in the city API and «Пилотный город» in the picker;
-`docs/launch-readiness.md` records real-data and production-readiness work). All
+`docs/launch-readiness.md` records real-data and production-readiness work)
+and **P3-2** (`V32__place_import.sql`, ADMIN-only
+`POST /api/v1/admin/places/import` and `/admin` «Импорт мест» tab: real place
+candidates become PENDING suggestions + hidden NEEDS_REVIEW cards in the pilot
+city, attributed to the importing ADMIN, with `sourceName`/`sourceReference`
+kept on suggestions/places and shown in the moderation queue and public place
+detail; exact duplicates are skipped; approval/rejection stays in the existing
+queue). All
 five P0 slices, all five P1 slices and the first thirteen P2 slices are
-implemented. Production email
+implemented, together with P3-1 and P3-2. Production email
 provider/sender domain/DNS configuration, production Telegram bot
 token/webhook HTTPS hosting and operational Telegram Bot API monitoring, a real
 SMS fallback for users without Telegram (P2-7 now covers phone verification
@@ -377,7 +389,7 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | DELETE | `/api/v1/reminders/{id}` | yes | Delete a reminder (owner or `FAMILY_ADMIN`) |
 | GET | `/api/v1/places/categories` | no | Public read: fixed place-category taxonomy ordered for UI |
 | GET | `/api/v1/places/nearby` | no | Public read: PostGIS radius search with category, text, attribute and verification filters |
-| GET | `/api/v1/places/{id}` | no | Public read: place detail with source, verification status, attributes and honest unknown fields; hidden/pending place returns 404 |
+| GET | `/api/v1/places/{id}` | no | Public read: place detail with source, optional import `sourceName`/`sourceReference` attribution, verification status, attributes and honest unknown fields; hidden/pending place returns 404 |
 | POST | `/api/v1/places/suggestions` | yes | Suggest a new place in the owner's city; `PENDING` + hidden place for regular users, immediately `APPROVED` with place `USER_SUBMITTED` (not verified) for trusted publishers |
 | GET | `/api/v1/places/suggestions` | yes | List the current owner's own suggestions and their statuses |
 | POST | `/api/v1/places/{id}/reviews` | yes | Submit a review for a published non-demo place; `NEEDS_REVIEW` for regular users, immediately `PUBLISHED` for trusted publishers; response includes public `author` summary (P2-11) |
@@ -391,7 +403,7 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | GET | `/api/v1/places/{placeId}/photos/mine` | yes | Caller's own place photos for the place in any moderation status with rejection reason/comment (P2-13) |
 | POST | `/api/v1/places/{placeId}/photos` | yes | Upload one photo (`multipart file`, JPEG/PNG/WebP ≤10 MB, ClamAV fail-closed, EXIF/GPS/comment stripping, private storage; `201` photo in `NEEDS_REVIEW` with signed URL); not allowed for demo places (`409 place_photo_not_allowed`), max 6 active (pending+published) photos per place (`409 place_photo_limit_reached`), missing/hidden place `404 place_not_found`, invalid files `400`/`413`/`422`/`503`; `upload-user` 30/h; every upload is pre-moderated (P2-13) |
 | DELETE | `/api/v1/places/{placeId}/photos/{photoId}` | yes | Author deletes own place photo in any status (`204`, private object removed after commit); foreign/missing photo `404 place_photo_not_found` (P2-13) |
-| GET | `/api/v1/moderation/queue?type=&limit=&offset=` | moderator/admin | Pending publications (incl. `PLACE_COMMENT` with `placeComment {commentId, placeId, placeName, body}` and `COMMUNITY_COMMENT` with `communityComment {commentId, postId, postPreview, body, photos}`), oldest first, with `slaDueAt` and `overdue` |
+| GET | `/api/v1/moderation/queue?type=&limit=&offset=` | moderator/admin | Pending publications (incl. `PLACE_SUGGESTION` with `place {…, sourceName, sourceReference}` for imported rows, `PLACE_COMMENT` with `placeComment {commentId, placeId, placeName, body}` and `COMMUNITY_COMMENT` with `communityComment {commentId, postId, postPreview, body, photos}`), oldest first, with `slaDueAt` and `overdue`; no submitter/importer identity |
 | POST | `/api/v1/moderation/place-suggestions/{id}/approve` | moderator/admin | Publish the suggested card as `MODERATOR_VERIFIED` with the current date |
 | POST | `/api/v1/moderation/place-suggestions/{id}/reject` | moderator/admin | Reject with body `{reason, comment?}`; reason is required and stored for the author |
 | POST | `/api/v1/moderation/reviews/{id}/approve` | moderator/admin | Publish a pending review |
@@ -460,6 +472,7 @@ Invitations are limited by `DOG_RATE_LIMIT_HOUSEHOLD_INVITE_USER_LIMIT/_WINDOW`
 | POST | `/api/v1/admin/users/{id}/unblock` | admin | Unblock account |
 | GET | `/api/v1/admin/quarantine?status=&limit=&offset=` | admin | Quarantine metadata list (`QUARANTINED` default / `PURGED` / `ALL`; no storage keys or download URLs); targets include `dogId`, `lostPetReportId` or `communityPostId` |
 | POST | `/api/v1/admin/quarantine/{id}/purge` | admin | Mark quarantined file purged, delete its private object, audit `QUARANTINE_PURGED` |
+| POST | `/api/v1/admin/places/import` | admin | Import 1..100 real place candidates for the pilot launch city into the existing moderation flow (`{sourceName, sourceReference, places:[{name, categorySlug, address, lat, lon, description?, visitingRules?, phone?, website?, openingHours?}]}`): creates PENDING suggestions + hidden NEEDS_REVIEW places attributed to the calling ADMIN, skips exact duplicates (same city/category/name/address), rejects malformed batches atomically with `400 validation_error`; returns `{created, skipped, suggestionIds}` (no importer identity) |
 | GET | `/api/v1/admin/audit?limit=&offset=` | admin | Append-only audit journal newest first (actor, action, target ids, structured details); tombstoned actors/targets have emails hidden |
 
 Example:
@@ -2733,7 +2746,62 @@ until the product auth decision is made.
   production SMTP/VAPID/Telegram/S3/backups, AV operations and security/legal
   release checks.
 - **Limits:** no launch-only feed filtering or automatic city preselection was
-  added; real Novosibirsk place coverage and importer tooling are next.
+  added; see P3-2 below for the ADMIN-only real place import tooling.
+
+### Real place import for the pilot city (P3-2)
+
+- **Schema:** `V32__place_import.sql` adds nullable `source_name` (160) and
+  `source_reference` (500) to both `places` and `place_suggestions`, plus
+  nullable `imported_at` on `place_suggestions`, with paired/length checks.
+  Existing user suggestions/places keep `NULL`s; only imported rows carry
+  attribution.
+- **API:** ADMIN-only `POST /api/v1/admin/places/import` accepts
+  `{sourceName, sourceReference, places:[{name, categorySlug, address, lat,
+  lon, description?, visitingRules?, phone?, website?, openingHours?}]}`.
+  `sourceName` (1..160) and `sourceReference` (1..500) are trimmed and must not
+  contain control characters; `places` must contain 1..100 rows. Rows reuse the
+  user-suggestion validation/category lookup (`PlaceInputValidator`); any
+  malformed row rejects the whole request atomically with
+  `400 {"code":"validation_error","message":"Place import is invalid: places row N contains invalid fields"}`
+  (raw input values are never echoed). Successful imports return
+  `200 {created, skipped, suggestionIds}` with no importer identity or source
+  payload. The endpoint does not generate or fabricate data.
+- **Moderation flow:** every new row becomes a hidden `NEEDS_REVIEW` place
+  (`source=MODERATOR_IMPORT`, `is_demo=false`, no `lastVerifiedAt`) in the single
+  launch city (Новосибирск, independent of the admin's profile city) and a
+  `PENDING` suggestion attributed to the importing ADMIN (`suggested_by`,
+  `imported_at`, `source_name`, `source_reference`). Nothing is auto-published
+  even if the admin is trusted. Rows queue in
+  `GET /api/v1/moderation/queue?type=PLACE_SUGGESTION` and are approved/rejected
+  through the existing endpoints: approval carries the suggestion's
+  `sourceName`/`sourceReference` onto the place and publishes it as
+  `MODERATOR_VERIFIED` with `lastVerifiedAt`; rejection keeps it hidden. Exact
+  duplicates (same launch city, category, trimmed name and address,
+  case-insensitive, within the batch or against any existing place row) are
+  skipped and counted; a transaction-scoped advisory lock serializes concurrent
+  imports. Queue suggestion views expose `place.sourceName`/`sourceReference`;
+  public place detail exposes `sourceName`/`sourceReference`; importer
+  email/id is never exposed publicly or to moderators. Audit uses the existing
+  `PLACE_APPROVED`/`PLACE_REJECTED` actions only (no separate import action or
+  misleading verification).
+- **Frontend:** `/admin` adds the ADMIN-only «Импорт мест» tab (intro with
+  real-data/permitted-source policy, source name/reference fields, JSON places
+  textarea with documented format and category codes, client-side validation,
+  loading/error/retry, success summary with created/skipped counts and
+  suggestion IDs, overview refresh). `/moderation` place-suggestion cards show
+  the import source attribution; `/places/{id}` shows «Источник импорта» when
+  present. Playwright `tests/place-import.spec.ts` covers the auth gate, client
+  validation, server-error retry, success summary and queue attribution +
+  approval using explicit synthetic mocks.
+- **Tests:** `PlaceImportIntegrationTest` covers ADMIN-only auth, validation
+  (including atomic rollback), duplicate skip, pending/hidden state until
+  approval, queue attribution without importer identity, approval/rejection,
+  carried source reference on public detail, existing audit actions and test
+  cleanup with synthetic fixtures only.
+- **Limits:** the endpoint takes no city/district field (always the single
+  launch city) and has no batch history/undo endpoint; source licence/terms
+  confirmation and the actual Novosibirsk dataset remain content/ops work
+  tracked in `docs/launch-readiness.md`.
 
 ## Checks
 
@@ -2884,7 +2952,8 @@ docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
   permission and service-worker registration, disabled/loading/error/saved
   states), Web Push service-worker `push`/`notificationclick` handling, and the
   ADMIN-only panel on `/admin` (overview, reports, appeals, publications,
-  users/blocks, quarantine, audit journal). All pages cover loading, empty,
+  users/blocks, quarantine, audit journal and the P3-2 «Импорт мест» tab for
+  real place candidates). All pages cover loading, empty,
   error, success and disabled states, including localized `rate_limited` errors.
 - Household access is implemented (P1-2): `OWNER` has full control; invited
   `FAMILY_ADMIN`/`MEMBER` users see shared dogs in their dog/reminder lists and

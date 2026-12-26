@@ -2159,6 +2159,90 @@ a {
   overflow-wrap: anywhere;
 }
 
+/* P3-2: ADMIN-only real place import */
+
+.admin-import-intro,
+.admin-import-form {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.admin-import-rules {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: 1.25em;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  line-height: 1.45;
+}
+
+.admin-import-rules li {
+  overflow-wrap: anywhere;
+}
+
+.admin-import-json {
+  min-height: 220px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.admin-import-format {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.admin-import-format summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.admin-import-format pre {
+  max-width: 100%;
+  margin: 0;
+  padding: var(--space-3);
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  white-space: pre;
+}
+
+.admin-import-result {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.admin-import-result p {
+  margin: 0;
+}
+
+.admin-import-result__ids {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-left: 1.25em;
+  font-size: var(--font-size-caption);
+  overflow-wrap: anywhere;
+}
+
+.admin-import-result__ids code {
+  overflow-wrap: anywhere;
+}
+
+.admin-import-form .form-actions .button {
+  width: 100%;
+}
+
 @media (max-width: 520px) {
   .admin-user-filters .button,
   .admin-publication-filters .form-field,

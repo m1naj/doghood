@@ -15,6 +15,8 @@ public record ModerationPlaceView(
         String visitingRules,
         String phone,
         String website,
-        String openingHours
+        String openingHours,
+        String sourceName,
+        String sourceReference
 ) {
 }

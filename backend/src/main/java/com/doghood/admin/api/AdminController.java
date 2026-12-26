@@ -20,6 +20,9 @@ import com.doghood.filesecurity.api.dto.QuarantinePurgeResponse;
 import com.doghood.filesecurity.service.QuarantineService;
 import com.doghood.moderation.api.dto.AppealResponse;
 import com.doghood.moderation.service.AppealService;
+import com.doghood.places.api.dto.PlaceImportRequest;
+import com.doghood.places.api.dto.PlaceImportResponse;
+import com.doghood.places.service.PlaceImportService;
 import com.doghood.reports.api.dto.ReportDecisionResponse;
 import com.doghood.reports.service.ReportService;
 import jakarta.validation.Valid;
@@ -45,19 +48,22 @@ public class AdminController {
     private final AppealService appeals;
     private final ReportService reports;
     private final QuarantineService quarantine;
+    private final PlaceImportService placeImports;
 
     public AdminController(
             AdminQueryService queries,
             AdminUserService users,
             AppealService appeals,
             ReportService reports,
-            QuarantineService quarantine
+            QuarantineService quarantine,
+            PlaceImportService placeImports
     ) {
         this.queries = queries;
         this.users = users;
         this.appeals = appeals;
         this.reports = reports;
         this.quarantine = quarantine;
+        this.placeImports = placeImports;
     }
 
     @GetMapping("/overview")
@@ -202,5 +208,13 @@ public class AdminController {
             @RequestParam(required = false) String offset
     ) {
         return queries.audit(limit, offset);
+    }
+
+    @PostMapping("/places/import")
+    public ResponseEntity<PlaceImportResponse> importPlaces(
+            @AuthenticationPrincipal AuthenticatedUser admin,
+            @RequestBody PlaceImportRequest request
+    ) {
+        return ResponseEntity.ok(placeImports.importPlaces(admin.userId(), request));
     }
 }

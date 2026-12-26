@@ -17,6 +17,8 @@ import {
   type AppealStatus,
   type ModerationItemType,
   type ModerationRejectionReason,
+  type PlaceImportResult,
+  type PlaceSuggestionInput,
   type QuarantineStatus,
   type ReportStatus,
   type UserRole,
@@ -44,7 +46,14 @@ import {
   reportStatusLabel,
 } from "@/lib/moderation-format";
 
-type AdminTab = "reports" | "appeals" | "publications" | "users" | "quarantine" | "audit";
+type AdminTab =
+  | "reports"
+  | "appeals"
+  | "publications"
+  | "import"
+  | "users"
+  | "quarantine"
+  | "audit";
 type LoadState = "loading" | "ready" | "error";
 
 const PAGE_SIZE = 10;
@@ -53,10 +62,38 @@ const TABS: Array<{ value: AdminTab; label: string }> = [
   { value: "reports", label: "Жалобы" },
   { value: "appeals", label: "Апелляции" },
   { value: "publications", label: "Публикации" },
+  { value: "import", label: "Импорт мест" },
   { value: "users", label: "Пользователи" },
   { value: "quarantine", label: "Карантин" },
   { value: "audit", label: "Журнал" },
 ];
+
+const PLACE_IMPORT_CATEGORY_SLUGS = [
+  "park",
+  "dog_area",
+  "cafe",
+  "shop",
+  "hotel",
+  "clinic",
+  "grooming",
+  "trainer",
+  "boarding",
+];
+
+const PLACE_IMPORT_JSON_TEMPLATE = `[
+  {
+    "name": "Название места",
+    "categorySlug": "clinic",
+    "address": "Город, улица, дом",
+    "lat": 55.03,
+    "lon": 82.92,
+    "description": "необязательно",
+    "visitingRules": "необязательно",
+    "phone": "необязательно",
+    "website": "https://example.com (необязательно)",
+    "openingHours": "необязательно"
+  }
+]`;
 
 function roleLabel(role: UserRole): string {
   if (role === "ADMIN") return "Администратор";
@@ -222,6 +259,9 @@ export default function AdminPage() {
           {tab === "publications" ? (
             <PublicationsPanel token={authToken} onChanged={refreshOverview} />
           ) : null}
+          {tab === "import" ? (
+            <ImportPlacesPanel token={authToken} onChanged={refreshOverview} />
+          ) : null}
           {tab === "users" ? (
             <UsersPanel
               token={authToken}
@@ -236,6 +276,310 @@ export default function AdminPage() {
         </div>
       </div>
     </Screen>
+  );
+}
+
+function hasControlChars(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 32 || code === 127) return true;
+  }
+  return false;
+}
+
+function optionalImportText(
+  candidate: Record<string, unknown>,
+  key: string,
+  maxLength: number,
+  prefix: string,
+): { value?: string; error?: string } {
+  const raw = candidate[key];
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== "string") {
+    return { error: `${prefix}поле ${key} должно быть строкой.` };
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return {};
+  if (trimmed.length > maxLength) {
+    return { error: `${prefix}поле ${key} не должно быть длиннее ${maxLength} символов.` };
+  }
+  return { value: trimmed };
+}
+
+function parseImportPlaces(
+  raw: string,
+): { places: PlaceSuggestionInput[] } | { error: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { error: "Введите корректный JSON-массив мест." };
+  }
+  if (!Array.isArray(parsed)) {
+    return { error: "JSON должен быть массивом мест." };
+  }
+  if (parsed.length < 1 || parsed.length > 100) {
+    return { error: "Добавьте от 1 до 100 мест." };
+  }
+  const places: PlaceSuggestionInput[] = [];
+  for (let index = 0; index < parsed.length; index += 1) {
+    const prefix = `Место ${index + 1}: `;
+    const item: unknown = parsed[index];
+    if (item === null || typeof item !== "object" || Array.isArray(item)) {
+      return { error: `${prefix}ожидается JSON-объект.` };
+    }
+    const candidate = item as Record<string, unknown>;
+    if (typeof candidate.name !== "string") {
+      return { error: `${prefix}укажите название (от 2 до 160 символов).` };
+    }
+    const name = candidate.name.trim();
+    if (name.length < 2 || name.length > 160) {
+      return { error: `${prefix}укажите название (от 2 до 160 символов).` };
+    }
+    if (typeof candidate.categorySlug !== "string") {
+      return { error: `${prefix}укажите категорию из списка категорий.` };
+    }
+    const categorySlug = candidate.categorySlug.trim().toLowerCase();
+    if (!PLACE_IMPORT_CATEGORY_SLUGS.includes(categorySlug)) {
+      return { error: `${prefix}укажите категорию из списка категорий.` };
+    }
+    if (typeof candidate.address !== "string") {
+      return { error: `${prefix}укажите адрес (от 2 до 240 символов).` };
+    }
+    const address = candidate.address.trim();
+    if (address.length < 2 || address.length > 240) {
+      return { error: `${prefix}укажите адрес (от 2 до 240 символов).` };
+    }
+    if (
+      typeof candidate.lat !== "number" ||
+      typeof candidate.lon !== "number" ||
+      !Number.isFinite(candidate.lat) ||
+      !Number.isFinite(candidate.lon) ||
+      candidate.lat < -90 ||
+      candidate.lat > 90 ||
+      candidate.lon < -180 ||
+      candidate.lon > 180
+    ) {
+      return { error: `${prefix}координаты lat/lon должны быть числами в допустимых пределах.` };
+    }
+    const description = optionalImportText(candidate, "description", 2000, prefix);
+    if (description.error) return { error: description.error };
+    const visitingRules = optionalImportText(candidate, "visitingRules", 2000, prefix);
+    if (visitingRules.error) return { error: visitingRules.error };
+    const phone = optionalImportText(candidate, "phone", 40, prefix);
+    if (phone.error) return { error: phone.error };
+    const website = optionalImportText(candidate, "website", 300, prefix);
+    if (website.error) return { error: website.error };
+    if (website.value && !/^https?:\/\/\S+$/.test(website.value)) {
+      return { error: `${prefix}сайт должен начинаться с http:// или https:// и не содержать пробелов.` };
+    }
+    const openingHours = optionalImportText(candidate, "openingHours", 240, prefix);
+    if (openingHours.error) return { error: openingHours.error };
+
+    const place: PlaceSuggestionInput = {
+      name,
+      categorySlug,
+      address,
+      lat: candidate.lat,
+      lon: candidate.lon,
+    };
+    if (description.value !== undefined) place.description = description.value;
+    if (visitingRules.value !== undefined) place.visitingRules = visitingRules.value;
+    if (phone.value !== undefined) place.phone = phone.value;
+    if (website.value !== undefined) place.website = website.value;
+    if (openingHours.value !== undefined) place.openingHours = openingHours.value;
+    places.push(place);
+  }
+  return { places };
+}
+
+function ImportPlacesPanel({ token, onChanged }: { token: string; onChanged: () => void }) {
+  const [sourceName, setSourceName] = useState("");
+  const [sourceReference, setSourceReference] = useState("");
+  const [placesJson, setPlacesJson] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<PlaceImportResult | null>(null);
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    setResult(null);
+    const trimmedName = sourceName.trim();
+    const trimmedReference = sourceReference.trim();
+    if (!trimmedName || trimmedName.length > 160 || hasControlChars(trimmedName)) {
+      setError("Укажите название источника: от 1 до 160 символов, без управляющих символов и переносов строк.");
+      return;
+    }
+    if (!trimmedReference || trimmedReference.length > 500 || hasControlChars(trimmedReference)) {
+      setError("Укажите ссылку или идентификатор источника: от 1 до 500 символов, без управляющих символов и переносов строк.");
+      return;
+    }
+    const parsed = parseImportPlaces(placesJson);
+    if ("error" in parsed) {
+      setError(parsed.error);
+      return;
+    }
+
+    setError(null);
+    setSubmitting(true);
+    try {
+      const response = await api.importPlaces(token, {
+        sourceName: trimmedName,
+        sourceReference: trimmedReference,
+        places: parsed.places,
+      });
+      setResult(response);
+      onChanged();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="admin-panel">
+      <section className="card admin-import-intro" aria-labelledby="admin-import-title">
+        <h2 className="section-title" id="admin-import-title">
+          Импорт реальных мест в пилотный город
+        </h2>
+        <p className="form-hint">
+          Раздел только для администраторов. Загружайте сюда только проверенные реальные
+          места из источников, условия использования и лицензия которых подтверждены
+          (например, OpenStreetMap с атрибуцией ODbL или партнёрская выгрузка). Не
+          придумывайте места, адреса, телефоны и часы работы: отсутствующие сведения
+          оставляйте пустыми.
+        </p>
+        <ul className="admin-import-rules">
+          <li>
+            Каждая новая строка создаётся как предложение на модерации и скрытая карточка
+            в Новосибирске (пилотный город). До ручного одобрения она не видна
+            пользователям.
+          </li>
+          <li>
+            Проверка и решение выполняются в существующей очереди: вкладка «Публикации»
+            здесь или «Модерация». Одобрение публикует карточку как «Проверено
+            модератором» с текущей датой; отклонение оставляет её скрытой.
+          </li>
+          <li>
+            Точные дубли (то же название, адрес и категория в городе) пропускаются и
+            учитываются в сводке. Если хотя бы одна строка некорректна, весь импорт
+            отклоняется без частичной записи.
+          </li>
+          <li>
+            Название источника и ссылка сохраняются в карточке и показываются в очереди
+            модерации и публичной карточке места. Личность импортировавшего
+            администратора публично не раскрывается.
+          </li>
+        </ul>
+      </section>
+
+      <form
+        className="card admin-import-form"
+        onSubmit={onSubmit}
+        noValidate
+        aria-label="Импорт мест"
+      >
+        <div className="form-field">
+          <label htmlFor="admin-import-source-name">Название источника</label>
+          <input
+            id="admin-import-source-name"
+            name="sourceName"
+            type="text"
+            value={sourceName}
+            maxLength={160}
+            disabled={submitting}
+            placeholder="Например: OpenStreetMap (ODbL)"
+            onChange={(event) => setSourceName(event.target.value)}
+          />
+          <p className="form-hint">От 1 до 160 символов, одна строка, без управляющих символов.</p>
+        </div>
+
+        <div className="form-field">
+          <label htmlFor="admin-import-source-reference">
+            Ссылка или идентификатор источника
+          </label>
+          <input
+            id="admin-import-source-reference"
+            name="sourceReference"
+            type="text"
+            value={sourceReference}
+            maxLength={500}
+            disabled={submitting}
+            placeholder="URL набора данных, версия или идентификатор выгрузки"
+            onChange={(event) => setSourceReference(event.target.value)}
+          />
+          <p className="form-hint">
+            От 1 до 500 символов: ссылка на набор данных/лицензию или его идентификатор.
+            Значение попадёт в публичную карточку как атрибуция.
+          </p>
+        </div>
+
+        <div className="form-field">
+          <label htmlFor="admin-import-places">Места (JSON-массив, 1–100 записей)</label>
+          <textarea
+            id="admin-import-places"
+            name="places"
+            className="admin-import-json"
+            value={placesJson}
+            rows={12}
+            spellCheck={false}
+            disabled={submitting}
+            placeholder='[{"name":"…","categorySlug":"park","address":"…","lat":55.03,"lon":82.92}]'
+            onChange={(event) => setPlacesJson(event.target.value)}
+          />
+          <p className="form-hint">
+            Обязательные поля: name, categorySlug, address, lat, lon. Необязательные:
+            description, visitingRules, phone, website (только http/https),
+            openingHours.
+          </p>
+          <details className="admin-import-format">
+            <summary>Показать формат JSON и коды категорий</summary>
+            <pre>{PLACE_IMPORT_JSON_TEMPLATE}</pre>
+            <p className="form-hint">
+              Категории (categorySlug): {PLACE_IMPORT_CATEGORY_SLUGS.join(", ")}.
+            </p>
+          </details>
+        </div>
+
+        {error ? (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        {result ? (
+          <div className="success-banner admin-import-result" role="status">
+            <p className="success-banner__title">
+              Импорт завершён: создано {result.created}, пропущено дублей {result.skipped}.
+            </p>
+            <p>
+              {result.created > 0
+                ? "Новые места добавлены в очередь модерации. Проверьте и одобрите их во вкладке «Публикации» или в очереди модерации — до решения они скрыты от пользователей."
+                : "Новых предложений нет: все строки уже есть в базе или совпадают с существующими карточками."}
+            </p>
+            {result.suggestionIds.length > 0 ? (
+              <>
+                <p>ID созданных предложений:</p>
+                <ul className="admin-import-result__ids">
+                  {result.suggestionIds.map((id) => (
+                    <li key={id}>
+                      <code>{id}</code>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="form-actions">
+          <button type="submit" className="button button--primary" disabled={submitting}>
+            {submitting ? "Импортируем…" : "Импортировать места"}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 

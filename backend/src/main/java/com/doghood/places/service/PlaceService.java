@@ -137,6 +137,8 @@ public class PlaceService {
                 place.getWebsite(),
                 place.getOpeningHours(),
                 place.getSource(),
+                place.getSourceReference(),
+                place.getSourceName(),
                 place.getVerificationStatus(),
                 place.isDemo(),
                 place.getLastVerifiedAt(),

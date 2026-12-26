@@ -177,7 +177,9 @@ public class ModerationService {
                             suggestion.visitingRules(),
                             suggestion.phone(),
                             suggestion.website(),
-                            suggestion.openingHours()
+                            suggestion.openingHours(),
+                            suggestion.sourceName(),
+                            suggestion.sourceReference()
                     );
                     items.add(item(
                             ModerationTargetType.PLACE_SUGGESTION,

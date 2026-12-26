@@ -338,6 +338,15 @@ export default function PlaceDetailPage({ params }: { params: Promise<{ id: stri
               <dt>Источник карточки</dt>
               <dd>{placeSourceLabel(place.source)}</dd>
             </div>
+            {place.sourceName || place.sourceReference ? (
+              <div className="place-facts__row">
+                <dt>Источник импорта</dt>
+                <dd>
+                  {place.sourceName ?? "Источник не указан"}
+                  {place.sourceReference ? ` · ${place.sourceReference}` : ""}
+                </dd>
+              </div>
+            ) : null}
           </dl>
           {place.demo ? (
             <p className="form-hint">

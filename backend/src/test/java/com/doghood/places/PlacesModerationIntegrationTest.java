@@ -223,6 +223,8 @@ class PlacesModerationIntegrationTest {
                 .andExpect(jsonPath("$.items[0].place.phone").value("+7 000 000-00-00"))
                 .andExpect(jsonPath("$.items[0].place.website").value("https://example.test/clinic"))
                 .andExpect(jsonPath("$.items[0].place.openingHours").value("круглосуточно (тест)"))
+                .andExpect(jsonPath("$.items[0].place.sourceName").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].place.sourceReference").value(nullValue()))
                 .andReturn();
         assertThat(queueResult.getResponse().getContentAsString(StandardCharsets.UTF_8))
                 .doesNotContain("suggest-owner@example.com", "suggestedBy", "ownerId");
@@ -295,6 +297,8 @@ class PlacesModerationIntegrationTest {
                 .andExpect(jsonPath("$.phone").value("+7 000 000-00-00"))
                 .andExpect(jsonPath("$.website").value("https://example.test/clinic"))
                 .andExpect(jsonPath("$.openingHours").value("круглосуточно (тест)"))
+                .andExpect(jsonPath("$.sourceName").value(nullValue()))
+                .andExpect(jsonPath("$.sourceReference").value(nullValue()))
                 .andExpect(jsonPath("$.attributes", hasSize(0)));
 
         mockMvc.perform(get("/api/v1/places/nearby")
@@ -408,6 +412,8 @@ class PlacesModerationIntegrationTest {
                 null,
                 PlaceSource.MODERATOR_IMPORT,
                 PlaceVerificationStatus.MODERATOR_VERIFIED,
+                null,
+                null,
                 false,
                 verifiedAt,
                 now,

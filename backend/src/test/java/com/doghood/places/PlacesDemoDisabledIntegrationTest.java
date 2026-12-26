@@ -94,6 +94,7 @@ class PlacesDemoDisabledIntegrationTest {
                 "Скрытая демо-карточка", "Демо-адрес: скрытый", 55.751244, 37.618423,
                 null, null, null, null, null,
                 PlaceSource.DEMO_FIXTURE, PlaceVerificationStatus.USER_SUBMITTED,
+                null, null,
                 true, null, now, now
         ));
 
@@ -114,6 +115,7 @@ class PlacesDemoDisabledIntegrationTest {
                 "Не-демо карточка", "ул. Тестовая, 1", 55.751244, 37.618423,
                 null, null, null, null, null,
                 PlaceSource.USER_SUGGESTION, PlaceVerificationStatus.USER_SUBMITTED,
+                null, null,
                 false, null, now, now
         ));
         mockMvc.perform(get("/api/v1/places/nearby")

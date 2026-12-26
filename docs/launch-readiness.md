@@ -16,15 +16,37 @@ Application visual design remains a following phase.
   discovery/feed defaults, public-city preselection policy, and a real curated
   place base (see below).
 
-## 2. Real starter places (next, content + tooling)
+## 2. Real starter places (import tooling implemented in P3-2; dataset/terms open)
 - No invented places/reviews/ratings/hours. Demo fixtures stay off by default
   (`DOG_PLACES_DEMO_FIXTURES=false`).
-- Build an ADMIN-only import/review workflow for a real Novosibirsk starter
-  dataset with explicit `source`, source URL/attribution, `verificationStatus`
-  and `lastVerifiedAt`; imported OSM/partner rows start honestly as unverified
-  (`USER_SUBMITTED`) until manually checked, then become `MODERATOR_VERIFIED`.
-- Before any import: confirm OSM/ODbL and any provider terms, check Novosibirsk
-  coverage, and record attribution. No fabricated clinics, parks or services.
+- **Implemented (P3-2):** ADMIN-only import workflow for real Novosibirsk place
+  candidates: `V32__place_import.sql` adds nullable `source_name`/
+  `source_reference` on `places` and `place_suggestions` plus
+  `place_suggestions.imported_at`; `POST /api/v1/admin/places/import` accepts
+  `{sourceName, sourceReference, places:[...1..100 rows...]}` (same fields and
+  validation as place suggestions), rejects malformed batches atomically, skips
+  exact duplicates (same launch city + category + trimmed case-insensitive
+  name/address) and creates **PENDING suggestions + hidden `NEEDS_REVIEW`
+  place rows** (`source=MODERATOR_IMPORT`, no `lastVerifiedAt`) in Новосибирск
+  attributed to the importing ADMIN. Nothing is public until a moderator
+  approves it in the existing queue (`/api/v1/moderation/queue?type=PLACE_SUGGESTION`
+  or `/admin` «Публикации»); approval publishes the card as
+  `MODERATOR_VERIFIED` with `lastVerifiedAt` and carries `sourceName`/
+  `sourceReference` to the public place detail; rejection keeps it hidden.
+  `/admin` has the ADMIN-only «Импорт мест» tab (real-data policy, JSON format
+  help, client validation, error/retry, created/skipped summary, suggestion
+  ids), and `/moderation` shows source attribution on imported suggestion
+  cards. Audit remains the existing `PLACE_APPROVED`/`PLACE_REJECTED` actions.
+- **Still open (content + operations, not code):** before any actual import,
+  confirm OSM/ODbL and any provider/partner terms, decide which datasets are
+  permitted, check Novosibirsk coverage and record attribution; curate and
+  manually spot-check the real starter dataset before loading it; no fabricated
+  clinics, parks or services. The importer accepts already prepared JSON rows
+  and does not fetch OSM itself; it has no city/district selector (always the
+  single launch city) and no batch-history/undo endpoint. Approved cards are
+  marked verified at approval time by a moderator who should verify against the
+  recorded source; future source-evidence/`lastVerifiedAt` policy (e.g. OSM
+  rows kept unverified until field-checked) remains a product/content decision.
 - Place photos/contact details require the same moderation and source evidence.
 
 ## 3. Production integrations & operations (audit and harden)

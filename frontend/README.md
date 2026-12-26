@@ -296,6 +296,20 @@ shows the «Пилотный город» badge on Новосибирск from `
 heading «Города» and a hint that Новосибирск is the pilot city while the other
 featured cities remain test cities. Playwright `tests/launch-city.spec.ts`
 covers the badge, heading, hint and selection.
+Real place import (P3-2): `/admin` adds the ADMIN-only «Импорт мест» tab with
+a real-data/permitted-source policy notice, «Название источника» and «Ссылка или
+идентификатор источника» inputs (length/no-control-char validation), a
+«Места (JSON-массив, 1–100 записей)» textarea, collapsible JSON format +
+category-slug reference, row-level client validation, loading/disabled state,
+inline error with retry keeping the entered data, and a success summary
+(created/skipped counts + created suggestion ids) that refreshes the overview.
+Imported rows are moderated through the existing «Публикации» tab or
+`/moderation` place-suggestion cards, which display `sourceName`/`sourceReference`
+attribution when present; public `/places/{id}` shows «Источник импорта» when
+present. Only verified real data from permitted sources should be imported (no
+fabricated places). Playwright `tests/place-import.spec.ts` covers the guest/
+non-admin gate, client validation, server-error retry, success summary and
+queue attribution/approval using explicit synthetic mocks.
 Demo places remain explicitly labelled and unverified and cannot be reviewed.
 Lost-pet reports show only an approximate zone (coordinates rounded to ~1 km,
 never stored exactly). The community is a city feed with optional photos and
@@ -308,7 +322,8 @@ Telegram-bot phone verification, P2-8 community post photos, P2-9 author
 profiles/follows/composed personal feed, P2-10 comment photos, P2-11 public
 author links on reviews, place comments, lost pets and public dog cards and
 P2-12 follower/following list screens and P2-13 moderated place photos, plus
-the P3-1 pilot-city badge for Новосибирск; comment replies/editing, reactions on other content,
+the P3-1 pilot-city badge for Новосибирск and the P3-2 ADMIN-only real place
+import tab; comment replies/editing, reactions on other content,
 groups,
 change-verified-phone UI, admin block visibility and guest-visible blocking are
 not implemented, and phone verification currently requires a Telegram account

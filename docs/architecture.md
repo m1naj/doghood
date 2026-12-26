@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P3-1 pilot launch city)
+# Architecture (ADR-0001, accepted for slice 0; updated for P3-2 pilot launch place import)
 
 ## Shape
 
@@ -14,8 +14,14 @@ decision log is in [open-questions.md](open-questions.md). Architecture impact:
   cities; open all of Russia later. **P3-1** adds `cities.is_launch_city`
   (partial unique index, single launch city = Новосибирск), exposes
   `isLaunchCity` in city responses and shows «Пилотный город» in the picker;
-  real place-base/import and production operations are tracked in
-  `docs/launch-readiness.md`.
+  **P3-2** adds the ADMIN-only `POST /api/v1/admin/places/import` workflow:
+  real place candidates become PENDING suggestions + hidden NEEDS_REVIEW cards
+  in the launch city, attributed to the importing ADMIN, with nullable
+  `source_name`/`source_reference` (on `places` and `place_suggestions`) and
+  `place_suggestions.imported_at` (`V32__place_import.sql`); approval/rejection
+  stays in the existing moderation queue and audit (`PLACE_APPROVED`/
+  `PLACE_REJECTED`). Real place-base content and production operations are
+  tracked in `docs/launch-readiness.md`.
 - **Maps (P1):** OpenStreetMap tiles + compatible geocoder behind adapters, with
   attribution and a pre-launch coverage/cost/licence check; no vendor tied to the
   place domain model.
@@ -336,7 +342,20 @@ Implemented:
   The backend default is `false` (decision #7: no fabricated places in
   production); local development opts in with `DOG_PLACES_DEMO_FIXTURES=true`.
   When false they are not seeded and any existing demo rows stay hidden from
-  public search/detail.
+  public search/detail. P3-2 adds `PlaceInputValidator` (shared suggestion/
+  import validation), `PlaceImportService` and the ADMIN-only
+  `POST /api/v1/admin/places/import` endpoint: it validates `sourceName`/
+  `sourceReference` and 1..100 place rows, targets the single launch city
+  (`CityRepository.findByLaunchCityTrue`), skips exact duplicates (same city,
+  category, trimmed case-insensitive name + address, within the batch or
+  against existing rows) under a transaction-scoped PostgreSQL advisory lock,
+  and creates only `PENDING` suggestions + hidden `NEEDS_REVIEW` places
+  (`source=MODERATOR_IMPORT`, no `lastVerifiedAt`) attributed to the importing
+  ADMIN. It never auto-publishes and does not fabricate missing fields. On
+  approval `PlaceSuggestionService` carries the suggestion's source attribution
+  onto the place and publishes it as `MODERATOR_VERIFIED`; rejection keeps it
+  hidden. Moderation queue place views and public place detail expose
+  `sourceName`/`sourceReference` (never importer identity/email).
 - `reviews` — `PlaceReview` (rating 1–5, text 10–2000, one per user per place)
   with `NEEDS_REVIEW`/`PUBLISHED`/`REJECTED` moderation states, public read of
   published reviews with average rating, and the author's own review endpoint.
@@ -347,7 +366,9 @@ Implemented:
   stable paging; P2-4 adds `COMMUNITY_COMMENT` with a comment view carrying
   `postId`/`postPreview`/`body`; P2-6 adds `PLACE_COMMENT` with a view carrying
   `placeId`/`placeName`/`body`; P2-8 adds signed photo previews to the
-  `COMMUNITY_POST` view and P2-10 adds them to the `COMMUNITY_COMMENT` view),
+  `COMMUNITY_POST` view, P2-10 adds them to the `COMMUNITY_COMMENT` view and
+  P3-2 adds import `sourceName`/`sourceReference` to `PLACE_SUGGESTION` views
+  without importer identity),
   approve/reject decisions that call the owning services in one transaction, and
   an append-only `moderation_actions` audit table (actor id, action code,
   target type/id, structured details, timestamp). P0-2 adds 24 h SLA fields
@@ -378,8 +399,12 @@ Implemented:
   previews/appellant email, searchable users list, and audit journal with actor
   email/role and target email for user targets. Writes go through
   `AdminUserService` (USER↔MODERATOR, block/unblock with session revocation,
-  never ADMIN/self), `AppealService`, `ReportService`, `QuarantineService` and
-  `ModerationService`. `moderation` owns audit records; `admin` has no duplicate
+  never ADMIN/self), `AppealService`, `ReportService`, `QuarantineService`,
+  `ModerationService` and `PlaceImportService` (P3-2 import of real place
+  candidates into the launch city; import rows are attributed to the calling
+  ADMIN and enter the existing moderation queue/audit flow). P3-2's admin
+  import audit uses only the existing `PLACE_APPROVED`/`PLACE_REJECTED`
+  actions — no import action or verification claim was invented. `moderation` owns audit records; `admin` has no duplicate
   audit repository. `GET /api/v1/admin/quarantine` projects metadata without
   storage keys/download URLs; `POST /api/v1/admin/quarantine/{id}/purge` delegates
   to `QuarantineService`; `overview` includes `quarantinedFiles`. After P0-4,
@@ -441,7 +466,14 @@ Implemented:
   peer address; trusted proxy headers are an operational server setting.
   `RateLimitWebConfig` registers the MVC interceptor on `/api/v1/**`.
 - `frontend-admin` — `/admin` page (ADMIN-only) with overview and tabs for
-  reports/appeals/publications/users/quarantine/audit. `/profile` (any owner)
+  reports/appeals/publications/import/users/quarantine/audit. The P3-2
+  «Импорт мест» tab lets an ADMIN enter source name/reference and a JSON array
+  of 1..100 real place candidates (documented format, category slugs, real-data
+  policy), validates client-side, shows loading/error/retry and a
+  created/skipped/suggestion-id summary, and refreshes the overview; imported
+  items are moderated through the existing «Публикации» tab or `/moderation`
+  (place-suggestion cards show `sourceName`/`sourceReference`); public
+  `/places/{id}` shows «Источник импорта» when present. `/profile` (any owner)
   also hosts the data-export card and the account-deletion danger zone with an
   «Аккаунт удалён» success screen. Public `/map`, `/places/{id}`, `/community`,
   `/lost-pets`, `/dogs`, `/dogs/{id}` and `PublicCityChooser` allow guest read-only

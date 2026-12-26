@@ -6,11 +6,14 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface CityRepository extends JpaRepository<City, UUID> {
 
     List<City> findByFeaturedOrderIsNotNullOrderByFeaturedOrderAsc();
+
+    Optional<City> findByLaunchCityTrue();
 
     @Query(value = """
             SELECT * FROM cities

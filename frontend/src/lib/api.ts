@@ -389,6 +389,8 @@ export type PlaceDetail = {
   website: string | null;
   openingHours: string | null;
   source: PlaceSource;
+  sourceReference: string | null;
+  sourceName: string | null;
   verificationStatus: PlaceVerificationStatus;
   demo: boolean;
   lastVerifiedAt: string | null;
@@ -445,6 +447,18 @@ export type PlaceSuggestionInput = {
   phone?: string;
   website?: string;
   openingHours?: string;
+};
+
+export type PlaceImportInput = {
+  sourceName: string;
+  sourceReference: string;
+  places: PlaceSuggestionInput[];
+};
+
+export type PlaceImportResult = {
+  created: number;
+  skipped: number;
+  suggestionIds: string[];
 };
 
 export type ReviewModerationStatus = "NEEDS_REVIEW" | "PUBLISHED" | "REJECTED";
@@ -717,6 +731,8 @@ export type ModerationPlace = {
   phone: string | null;
   website: string | null;
   openingHours: string | null;
+  sourceName: string | null;
+  sourceReference: string | null;
 };
 
 export type ModerationReview = {
@@ -1011,6 +1027,8 @@ const PUBLIC_MESSAGES: Record<string, string> = {
   place_not_found: "Место не найдено",
   invalid_filter: "Проверьте параметры запроса",
   forbidden: "Недостаточно прав для этого действия",
+  place_import_unavailable:
+    "Пилотный город для импорта мест не настроен. Проверьте миграции и повторите позже.",
   profile_city_required: "Сначала выберите город в профиле",
   suggestion_not_found: "Предложение не найдено",
   review_not_found: "Отзыв не найден",
@@ -2161,6 +2179,14 @@ export const api = {
 
   getMyAppeals(token: string) {
     return request<Appeal[]>("/api/v1/appeals/mine", { method: "GET" }, token);
+  },
+
+  importPlaces(token: string, input: PlaceImportInput) {
+    return request<PlaceImportResult>(
+      "/api/v1/admin/places/import",
+      { method: "POST", body: JSON.stringify(input) },
+      token,
+    );
   },
 
   getAdminOverview(token: string) {

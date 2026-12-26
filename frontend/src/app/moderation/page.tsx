@@ -431,6 +431,14 @@ export default function ModerationPage() {
                         <p className="moderation-card__meta">
                           Координаты: {item.place.lat}, {item.place.lon}
                         </p>
+                        {item.place.sourceName || item.place.sourceReference ? (
+                          <p className="moderation-card__meta">
+                            Источник импорта: {item.place.sourceName ?? "не указан"}
+                            {item.place.sourceReference
+                              ? ` · ${item.place.sourceReference}`
+                              : ""}
+                          </p>
+                        ) : null}
                         <dl className="moderation-facts">
                           <div className="moderation-facts__row">
                             <dt>Описание</dt>
@@ -456,6 +464,9 @@ export default function ModerationPage() {
                         <p className="form-hint">
                           Одобрение опубликует карточку как проверенную модератором с текущей
                           датой — для пользователей из города карточки. Отклонение скроет её.
+                          {item.place.sourceReference
+                            ? " Перед одобрением сверьте название, адрес и координаты с указанным источником импорта."
+                            : ""}
                         </p>
                       </>
                     ) : null}

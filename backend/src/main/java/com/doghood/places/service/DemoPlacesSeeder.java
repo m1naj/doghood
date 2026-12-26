@@ -183,6 +183,8 @@ public class DemoPlacesSeeder implements ApplicationRunner {
                 null,
                 PlaceSource.DEMO_FIXTURE,
                 PlaceVerificationStatus.USER_SUBMITTED,
+                null,
+                null,
                 true,
                 null,
                 now,

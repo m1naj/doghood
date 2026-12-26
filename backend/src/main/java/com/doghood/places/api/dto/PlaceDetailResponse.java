@@ -20,6 +20,8 @@ public record PlaceDetailResponse(
         String website,
         String openingHours,
         PlaceSource source,
+        String sourceReference,
+        String sourceName,
         PlaceVerificationStatus verificationStatus,
         boolean demo,
         Instant lastVerifiedAt,

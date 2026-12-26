@@ -50,14 +50,42 @@ public class PlaceSuggestion {
     @Column(name = "auto_published", nullable = false)
     private boolean autoPublished;
 
+    @Column(name = "source_name", length = 160)
+    private String sourceName;
+
+    @Column(name = "source_reference", length = 500)
+    private String sourceReference;
+
+    @Column(name = "imported_at")
+    private Instant importedAt;
+
     protected PlaceSuggestion() {
     }
 
     public PlaceSuggestion(UUID id, UUID placeId, UUID suggestedBy, Instant createdAt) {
+        this(id, placeId, suggestedBy, createdAt, null, null, null);
+    }
+
+    public PlaceSuggestion(
+            UUID id,
+            UUID placeId,
+            UUID suggestedBy,
+            Instant createdAt,
+            String sourceName,
+            String sourceReference,
+            Instant importedAt
+    ) {
+        if ((sourceName == null) != (sourceReference == null)
+                || (importedAt == null) != (sourceReference == null)) {
+            throw new IllegalArgumentException("Import metadata must be complete");
+        }
         this.id = id;
         this.placeId = placeId;
         this.suggestedBy = suggestedBy;
         this.status = PlaceSuggestionStatus.PENDING;
+        this.sourceName = sourceName;
+        this.sourceReference = sourceReference;
+        this.importedAt = importedAt;
         this.createdAt = createdAt;
         this.updatedAt = createdAt;
     }
@@ -96,6 +124,18 @@ public class PlaceSuggestion {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public String getSourceName() {
+        return sourceName;
+    }
+
+    public String getSourceReference() {
+        return sourceReference;
+    }
+
+    public Instant getImportedAt() {
+        return importedAt;
     }
 
     public void approve(UUID moderatorId, Instant at) {

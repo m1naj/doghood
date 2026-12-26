@@ -54,6 +54,12 @@ public class Place {
     @Enumerated(EnumType.STRING)
     private PlaceSource source;
 
+    @Column(name = "source_name", length = 160)
+    private String sourceName;
+
+    @Column(name = "source_reference", length = 500)
+    private String sourceReference;
+
     @Column(name = "verification_status", nullable = false, length = 24)
     @Enumerated(EnumType.STRING)
     private PlaceVerificationStatus verificationStatus;
@@ -88,6 +94,8 @@ public class Place {
             String openingHours,
             PlaceSource source,
             PlaceVerificationStatus verificationStatus,
+            String sourceName,
+            String sourceReference,
             boolean demo,
             Instant lastVerifiedAt,
             Instant createdAt,
@@ -99,6 +107,9 @@ public class Place {
         }
         if ((verificationStatus == PlaceVerificationStatus.MODERATOR_VERIFIED) != (lastVerifiedAt != null)) {
             throw new IllegalArgumentException("Verification date must match verification status");
+        }
+        if ((sourceName == null) != (sourceReference == null)) {
+            throw new IllegalArgumentException("Import source attribution must be complete");
         }
         this.id = id;
         this.cityId = cityId;
@@ -113,6 +124,8 @@ public class Place {
         this.website = website;
         this.openingHours = openingHours;
         this.source = source;
+        this.sourceName = sourceName;
+        this.sourceReference = sourceReference;
         this.verificationStatus = verificationStatus;
         this.demo = demo;
         this.lastVerifiedAt = lastVerifiedAt;
@@ -172,6 +185,14 @@ public class Place {
         return source;
     }
 
+    public String getSourceName() {
+        return sourceName;
+    }
+
+    public String getSourceReference() {
+        return sourceReference;
+    }
+
     public PlaceVerificationStatus getVerificationStatus() {
         return verificationStatus;
     }
@@ -190,6 +211,19 @@ public class Place {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    /**
+     * Carries the import attribution recorded on a suggestion onto its place
+     * row when a moderator publishes or overturns it. Plain user suggestions
+     * have no attribution, so this is a no-op for them.
+     */
+    public void applySourceAttribution(String sourceName, String sourceReference) {
+        if ((sourceName == null) != (sourceReference == null)) {
+            throw new IllegalArgumentException("Import source attribution must be complete");
+        }
+        this.sourceName = sourceName;
+        this.sourceReference = sourceReference;
     }
 
     /** Moderator confirmed the card and recorded the actual verification date. */

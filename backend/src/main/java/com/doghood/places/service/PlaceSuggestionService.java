@@ -34,18 +34,14 @@ import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
 public class PlaceSuggestionService {
-
-    private static final Pattern WEBSITE = Pattern.compile("^https?://\\S+$");
 
     private final PlaceSuggestionRepository suggestions;
     private final PlaceRepository places;
@@ -54,6 +50,7 @@ public class PlaceSuggestionService {
     private final RateLimitService rateLimits;
     private final NotificationService notifications;
     private final PublisherTrustService trust;
+    private final PlaceInputValidator validator;
 
     public PlaceSuggestionService(
             PlaceSuggestionRepository suggestions,
@@ -62,7 +59,8 @@ public class PlaceSuggestionService {
             OwnerProfileRepository profiles,
             RateLimitService rateLimits,
             NotificationService notifications,
-            PublisherTrustService trust
+            PublisherTrustService trust,
+            PlaceInputValidator validator
     ) {
         this.suggestions = suggestions;
         this.places = places;
@@ -71,6 +69,7 @@ public class PlaceSuggestionService {
         this.rateLimits = rateLimits;
         this.notifications = notifications;
         this.trust = trust;
+        this.validator = validator;
     }
 
     @Transactional
@@ -82,30 +81,8 @@ public class PlaceSuggestionService {
                 .orElseThrow(PlaceSuggestionContextException::new);
         City city = profile.getCity();
 
-        String categorySlug = request.categorySlug() == null
-                ? ""
-                : request.categorySlug().trim().toLowerCase(Locale.ROOT);
-        PlaceCategory category = categories.findBySlug(categorySlug)
-                .orElseThrow(InvalidPlaceSuggestionException::new);
-
-        String name = normalizedRequired(request.name());
-        String address = normalizedRequired(request.address());
-        if (name.length() < 2 || name.length() > 160 || address.length() < 2 || address.length() > 240) {
-            throw new InvalidPlaceSuggestionException();
-        }
-        double lat = request.lat();
-        double lon = request.lon();
-        if (!Double.isFinite(lat) || !Double.isFinite(lon)) {
-            throw new InvalidPlaceSuggestionException();
-        }
-        String description = trimToNull(request.description());
-        String visitingRules = trimToNull(request.visitingRules());
-        String phone = trimToNull(request.phone());
-        String website = trimToNull(request.website());
-        String openingHours = trimToNull(request.openingHours());
-        if (website != null && !WEBSITE.matcher(website).matches()) {
-            throw new InvalidPlaceSuggestionException();
-        }
+        NormalizedPlaceInput input = validator.validate(request, InvalidPlaceSuggestionException::new);
+        PlaceCategory category = input.category();
 
         Instant now = Instant.now();
         boolean trusted = trust.isTrusted(userId);
@@ -114,17 +91,19 @@ public class PlaceSuggestionService {
                 placeId,
                 city.getId(),
                 category.getId(),
-                name,
-                address,
-                lat,
-                lon,
-                description,
-                visitingRules,
-                phone,
-                website,
-                openingHours,
+                input.name(),
+                input.address(),
+                input.lat(),
+                input.lon(),
+                input.description(),
+                input.visitingRules(),
+                input.phone(),
+                input.website(),
+                input.openingHours(),
                 PlaceSource.USER_SUGGESTION,
                 trusted ? PlaceVerificationStatus.USER_SUBMITTED : PlaceVerificationStatus.NEEDS_REVIEW,
+                null,
+                null,
                 false,
                 null,
                 now,
@@ -202,6 +181,7 @@ public class PlaceSuggestionService {
             throw new PlaceSuggestionConflictException();
         }
         suggestion.approveOnAppeal(adminId, at);
+        place.applySourceAttribution(suggestion.getSourceName(), suggestion.getSourceReference());
         place.markModeratorVerifiedOnAppeal(at);
     }
 
@@ -255,7 +235,9 @@ public class PlaceSuggestionService {
                     place.getVisitingRules(),
                     place.getPhone(),
                     place.getWebsite(),
-                    place.getOpeningHours()
+                    place.getOpeningHours(),
+                    suggestion.getSourceName(),
+                    suggestion.getSourceReference()
             ));
         }
         return result;
@@ -282,6 +264,7 @@ public class PlaceSuggestionService {
         Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS);
         if (approve) {
             suggestion.approve(moderatorId, at);
+            place.applySourceAttribution(suggestion.getSourceName(), suggestion.getSourceReference());
             place.markModeratorVerified(at);
             notifications.notifyModerationApproved(
                     suggestion.getSuggestedBy(),
@@ -324,21 +307,5 @@ public class PlaceSuggestionService {
                 suggestion.getRejectionReason(),
                 suggestion.getRejectionComment()
         );
-    }
-
-    private static String normalizedRequired(String value) {
-        String trimmed = value == null ? "" : value.trim();
-        if (trimmed.isEmpty()) {
-            throw new InvalidPlaceSuggestionException();
-        }
-        return trimmed;
-    }
-
-    private static String trimToNull(String value) {
-        if (value == null) {
-            return null;
-        }
-        String trimmed = value.trim();
-        return trimmed.isEmpty() ? null : trimmed;
     }
 }

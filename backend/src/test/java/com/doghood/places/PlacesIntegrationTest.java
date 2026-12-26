@@ -331,6 +331,7 @@ class PlacesIntegrationTest {
                 "Описание проверенной карточки", "Правила: только на поводке",
                 null, null, null,
                 PlaceSource.MODERATOR_IMPORT, PlaceVerificationStatus.MODERATOR_VERIFIED,
+                null, null,
                 false, verifiedAt, now, now
         );
         Place submitted = new Place(
@@ -338,6 +339,7 @@ class PlacesIntegrationTest {
                 "Место от пользователя", "ул. Пользовательская, 2", 20.0020, 30.0,
                 null, null, null, null, null,
                 PlaceSource.USER_SUGGESTION, PlaceVerificationStatus.USER_SUBMITTED,
+                null, null,
                 false, null, now, now
         );
         Place needsReview = new Place(
@@ -345,6 +347,7 @@ class PlacesIntegrationTest {
                 "Место на проверке", "ул. Проверяемая, 3", 20.0015, 30.0,
                 null, null, null, null, null,
                 PlaceSource.USER_SUGGESTION, PlaceVerificationStatus.NEEDS_REVIEW,
+                null, null,
                 false, null, now, now
         );
         Place rejected = new Place(
@@ -352,6 +355,7 @@ class PlacesIntegrationTest {
                 "Отклонённое место", "ул. Отклонённая, 4", 20.0012, 30.0,
                 null, null, null, null, null,
                 PlaceSource.USER_SUGGESTION, PlaceVerificationStatus.REJECTED,
+                null, null,
                 false, null, now, now
         );
         Place business = new Place(
@@ -359,6 +363,7 @@ class PlacesIntegrationTest {
                 "Место бизнеса", "ул. Бизнесовая, 5", 20.0018, 30.0,
                 null, null, null, null, null,
                 PlaceSource.BUSINESS_OWNER, PlaceVerificationStatus.BUSINESS_CLAIMED,
+                null, null,
                 false, null, now, now
         );
         placeRepository.saveAll(List.of(verified, submitted, needsReview, rejected, business));
