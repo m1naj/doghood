@@ -278,6 +278,114 @@ test("owner edits the public profile, handles validation/taken errors, uploads a
   await expectNoHorizontalOverflow(page);
 });
 
+test("bottom nav «Профиль» opens the owner's public profile, and edit leads to /profile", async ({
+  page,
+}) => {
+  const ownerProfile = {
+    id: "55555555-5555-4555-8555-555555555555",
+    email: "profile-nav-owner-e2e@example.com",
+    username: "alice.dog",
+    displayName: "Алиса Тестовая",
+    bio: "Гуляю с собаками.",
+    avatar: null,
+    city: CITY,
+    locale: "ru",
+    onboardingCompleted: true,
+    role: "USER",
+    emailVerified: true,
+    phone: null,
+    phoneVerified: false,
+    trustedPublisher: false,
+    trustedSource: null,
+  };
+
+  await mockSession(page, ownerProfile);
+  await page.route(/\/api\/v1\/me$/, async (route) => {
+    if (await preflight(route)) return;
+    await json(route, 200, ownerProfile);
+  });
+  await page.route(/\/api\/v1\/profiles\/alice\.dog$/, async (route) => {
+    if (await preflight(route)) return;
+    await json(route, 200, {
+      username: ownerProfile.username,
+      displayName: ownerProfile.displayName,
+      bio: ownerProfile.bio,
+      trustedPublisher: ownerProfile.trustedPublisher,
+      avatar: ownerProfile.avatar,
+      postsCount: 0,
+      followersCount: 0,
+      followingCount: 0,
+      following: false,
+      self: true,
+    });
+  });
+  await page.route(/\/api\/v1\/profiles\/alice\.dog\/posts(\?.*)?$/, async (route) => {
+    if (await preflight(route)) return;
+    await json(route, 200, { items: [], total: 0, limit: 12, offset: 0 });
+  });
+
+  await signIn(page, ownerProfile.email);
+  await expect(page).toHaveURL(/\/profile$/);
+
+  const profileTab = page.getByRole("link", { name: "Профиль", exact: true });
+  await expect(profileTab).toHaveAttribute("href", "/u/alice.dog");
+  await expect(profileTab).toHaveAttribute("aria-current", "page");
+
+  await openMainTab(page, "Профиль");
+  await expect(page).toHaveURL(/\/u\/alice\.dog$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Алиса Тестовая");
+  await expect(page.getByText("@alice.dog")).toBeVisible();
+  await expect(page.getByText("Это вы")).toBeVisible();
+  await expect(profileTab).toHaveAttribute("aria-current", "page");
+  const editLink = page.getByRole("link", { name: "Редактировать профиль" });
+  await expect(editLink).toHaveAttribute("href", "/profile");
+  await expectNoHorizontalOverflow(page);
+
+  await editLink.click();
+  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page.getByRole("heading", { name: "Публичный профиль" })).toBeVisible();
+  await expect(profileTab).toHaveAttribute("href", "/u/alice.dog");
+});
+
+test("moderator profile shows the trusted author flag automatically by role", async ({
+  page,
+}) => {
+  const moderatorProfile = {
+    id: "66666666-6666-4666-8666-666666666666",
+    email: "profile-role-moderator-e2e@example.com",
+    username: "mod.dog",
+    displayName: "Модератор Тестовый",
+    bio: null,
+    avatar: null,
+    city: CITY,
+    locale: "ru",
+    onboardingCompleted: true,
+    role: "MODERATOR",
+    emailVerified: true,
+    phone: null,
+    phoneVerified: false,
+    trustedPublisher: true,
+    trustedSource: "ROLE",
+  };
+
+  await mockSession(page, moderatorProfile);
+  await page.route(/\/api\/v1\/me$/, async (route) => {
+    if (await preflight(route)) return;
+    await json(route, 200, moderatorProfile);
+  });
+
+  await signIn(page, moderatorProfile.email);
+  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page.locator(".profile-phone__header .badge")).toHaveText("Доверенный автор");
+  await expect(
+    page.getByText(/автоматически по роли модератора\/администратора/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Профиль", exact: true }),
+  ).toHaveAttribute("href", "/u/mod.dog");
+  await expectNoHorizontalOverflow(page);
+});
+
 test("visitor sees subscriptions and city recommendations, opens the author profile and follows with error recovery", async ({
   page,
 }) => {

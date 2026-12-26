@@ -132,16 +132,31 @@ public class AppUser {
         return phoneVerifiedAt != null && phoneE164 != null;
     }
 
+    public boolean hasTrustedPublisherRole() {
+        return role != null && role.canModerate();
+    }
+
+    /**
+     * Effective trusted-publisher flag: explicit manual/phone trust OR
+     * automatic trust for MODERATOR/ADMIN roles. The role trust is derived and
+     * never persisted to trusted_publisher/trusted_source/trusted_at.
+     */
     public boolean isTrustedPublisher() {
+        return trustedPublisher || hasTrustedPublisherRole();
+    }
+
+    /** Raw persisted flag, used by admin grant/revoke bookkeeping. */
+    public boolean hasExplicitTrust() {
         return trustedPublisher;
     }
 
+    /** Effective source; role trust takes precedence while the role lasts. */
     public TrustSource getTrustedSource() {
-        return trustedSource;
+        return hasTrustedPublisherRole() ? TrustSource.ROLE : trustedSource;
     }
 
     public Instant getTrustedAt() {
-        return trustedAt;
+        return hasTrustedPublisherRole() ? null : trustedAt;
     }
 
     public UUID getTrustedBy() {

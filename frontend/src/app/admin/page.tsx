@@ -2021,10 +2021,12 @@ function UsersPanel({
                       <dd>
                         {item.trustedPublisher
                           ? `Да · ${
-                              item.trustedSource === "MANUAL"
-                                ? "выдан администратором"
-                                : "email + телефон"
-                            }${item.trustedAt ? ` · ${formatDateTime(item.trustedAt)}` : ""}`
+                              item.trustedSource === "ROLE"
+                                ? "автоматически по роли"
+                                : item.trustedSource === "MANUAL"
+                                  ? "выдан администратором"
+                                  : "email + телефон"
+                            }${item.trustedSource !== "ROLE" && item.trustedAt ? ` · ${formatDateTime(item.trustedAt)}` : ""}`
                           : "Нет"}
                       </dd>
                     </div>
@@ -2074,14 +2076,16 @@ function UsersPanel({
                         <button
                           type="button"
                           className="button button--secondary"
-                          disabled={anyPending}
+                          disabled={anyPending || item.role === "MODERATOR"}
                           onClick={() => void changeTrust(item)}
                         >
                           {trustPending
                             ? "Сохраняем…"
-                            : item.trustedPublisher
-                              ? "Отозвать доверенного"
-                              : "Выдать доверенного"}
+                            : item.role === "MODERATOR"
+                              ? "Доверенный по роли"
+                              : item.trustedPublisher
+                                ? "Отозвать доверенного"
+                                : "Выдать доверенного"}
                         </button>
                         {item.enabled ? null : (
                           <button

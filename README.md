@@ -1821,9 +1821,13 @@ until the product auth decision is made.
   users with the **trusted publisher** flag (`Доверенный автор`) publish
   community posts, lost-pet reports, place reviews and place suggestions
   immediately without moderator decisions. Comments on community posts follow
-  the same rule since P2-4 (see the comments section below). Trust is a
-  separate boolean flag, not a role (`MODERATOR`/
-  `ADMIN` access is unchanged).
+  the same rule since P2-4 (see the comments section below). For `USER`
+  accounts trust is a separate boolean flag; `MODERATOR` and `ADMIN` roles
+  automatically carry the effective flag (`trustedSource=ROLE`, derived at
+  read, not stored in `trusted_publisher`/`trusted_source`). Promotion to
+  `MODERATOR` enables it immediately, demotion removes it unless the account
+  also has persisted manual/phone-email trust, and manual grant/revoke is
+  rejected for role-trusted accounts (`409 admin_conflict`).
 - **Schema:** `V22__trusted_publishers.sql` adds `app_users.phone_e164`,
   `phone_verified_at`, `trusted_publisher`, `trusted_source`
   (`MANUAL`/`PHONE_EMAIL`), `trusted_at`, `trusted_by` with format/state checks
@@ -1859,6 +1863,12 @@ until the product auth decision is made.
   a new phone verification succeeds. `/api/v1/admin/users` now exposes
   `phoneVerified`, `trustedPublisher`, `trustedSource`, `trustedAt`; `/admin`
   users tab shows badges/facts and «Выдать доверенного»/«Отозвать доверенного».
+  For `MODERATOR`/`ADMIN` rows the API returns `trustedPublisher=true`,
+  `trustedSource=ROLE`, `trustedAt=null`; the `/admin` card shows
+  «автоматически по роли» and replaces the manual control with a disabled
+  «Доверенный по роли» button. `GET /api/v1/me`, phone/Telegram responses,
+  public profiles/author summaries, account export and admin user lists all use
+  the same effective flag; existing DB columns are untouched.
 - **Automatic publication:**
   - community post → `PUBLISHED` (`publishedAt=now`, `autoPublished=true`, no
     moderator), appears in city feed, community notification sent;
@@ -2951,6 +2961,31 @@ until the product auth decision is made.
 - **Limits:** P3-5 is engineering hardening and a self-audit, not an external
   penetration test; no application runtime behavior changed besides response
   headers, and no backend dependency scanner is configured yet.
+
+### Follow-up: profile navigation and automatic role trust
+
+- **Bottom nav «Профиль»:** now opens the owner's public Instagram-like profile
+  `/u/{username}` when the account is onboarded (active state matches own
+  profile and its followers/following subpages); `/profile` remains the
+  account/settings + public-profile editor reached from «Редактировать
+  профиль» (and still the fallback for guests/incomplete profiles). Profile
+  editing and account actions are unchanged. Playwright
+  `tests/author-profiles.spec.ts` covers tab href/active state, navigation to
+  the own profile and the edit link back to `/profile`.
+- **Automatic trust for roles:** `MODERATOR`/`ADMIN` have the effective
+  «Доверенный автор» flag automatically via `AppUser.isTrustedPublisher()`
+  (`ROLE` source derived at read; not persisted), so moderation bypass, own
+  profile/badge, public profiles/author summaries, `/admin` users list and
+  account export all agree. `AdminUserService.changeTrust` rejects manual
+  trust changes for role-trusted accounts (`409 admin_conflict`); role
+  promotion/demotion takes effect immediately. `TrustedPublisherIntegrationTest`
+  adds coverage (admin auto-trust, promote/demote, instant moderator post,
+  export, rejected manual revoke); Playwright covers the moderator profile and
+  admin user-card source/disabled control.
+- **Verification:** full backend `./mvnw -B verify` passed **132 tests**; full
+  Playwright passed **190 tests** (mobile + desktop); frontend
+  typecheck/lint/build clean. App restarted afterwards with the new backend jar
+  and frontend production build.
 
 ## Checks
 

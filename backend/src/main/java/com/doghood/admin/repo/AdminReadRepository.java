@@ -488,11 +488,13 @@ public class AdminReadRepository {
         pageArgs.add(offset);
         RowMapper<AdminUserItem> mapper = (row, rowNum) -> {
             Instant verifiedAt = instant(row, "email_verified_at");
+            UserRole userRole = UserRole.valueOf(row.getString("role"));
+            boolean roleTrusted = userRole.canModerate();
             String trustedSourceRaw = row.getString("trusted_source");
             return new AdminUserItem(
                     uuid(row, "id"),
                     row.getString("email"),
-                    UserRole.valueOf(row.getString("role")),
+                    userRole,
                     row.getBoolean("enabled"),
                     verifiedAt != null,
                     instant(row, "created_at"),
@@ -500,11 +502,13 @@ public class AdminReadRepository {
                     row.getString("blocked_by_email"),
                     row.getString("block_reason"),
                     instant(row, "phone_verified_at") != null,
-                    row.getBoolean("trusted_publisher"),
-                    trustedSourceRaw == null
-                            ? null
-                            : com.doghood.identity.domain.TrustSource.valueOf(trustedSourceRaw),
-                    instant(row, "trusted_at")
+                    roleTrusted || row.getBoolean("trusted_publisher"),
+                    roleTrusted
+                            ? com.doghood.identity.domain.TrustSource.ROLE
+                            : trustedSourceRaw == null
+                                    ? null
+                                    : com.doghood.identity.domain.TrustSource.valueOf(trustedSourceRaw),
+                    roleTrusted ? null : instant(row, "trusted_at")
             );
         };
         List<AdminUserItem> items = jdbc.query(

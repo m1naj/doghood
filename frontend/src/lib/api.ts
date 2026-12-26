@@ -90,7 +90,7 @@ export type City = {
   centerLon: number | null;
 };
 
-export type TrustSource = "MANUAL" | "PHONE_EMAIL";
+export type TrustSource = "MANUAL" | "PHONE_EMAIL" | "ROLE";
 
 export type TelegramPhoneStartResponse = {
   status: string;

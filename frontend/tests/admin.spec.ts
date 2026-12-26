@@ -350,7 +350,12 @@ test("admin changes roles, blocks and unblocks a user, and reads the audit journ
     const body = route.request().postDataJSON() as { role: "USER" | "MODERATOR" };
     mutations.push({ url: route.request().url(), method: route.request().method(), body });
     const target = users.find((user) => user.id === "target-user-id");
-    if (target) target.role = body.role;
+    if (target) {
+      target.role = body.role;
+      target.trustedPublisher = body.role === "MODERATOR";
+      target.trustedSource = body.role === "MODERATOR" ? "ROLE" : null;
+      target.trustedAt = null;
+    }
     await json(route, 200, { ...target });
   });
   await page.route(/\/api\/v1\/admin\/users\/target-user-id\/block$/, async (route) => {
@@ -452,10 +457,15 @@ test("admin changes roles, blocks and unblocks a user, and reads the audit journ
   await targetCard.getByRole("button", { name: "Сделать модератором" }).click();
   await expect(page.getByText(/Роль изменена: target-e2e@example.com — Модератор\./)).toBeVisible();
   await expect(targetCard).toContainText("Модератор");
+  await expect(targetCard.locator(".badge").filter({ hasText: "Доверенный автор" })).toBeVisible();
+  await expect(targetCard).toContainText("автоматически по роли");
+  await expect(targetCard.getByRole("button", { name: "Доверенный по роли" })).toBeDisabled();
   await expect(targetCard.getByRole("button", { name: "Снять модератора" })).toBeVisible();
   await targetCard.getByRole("button", { name: "Снять модератора" }).click();
   await expect(page.getByText(/Роль изменена: target-e2e@example.com — Пользователь\./)).toBeVisible();
   await expect(targetCard).toContainText("Пользователь");
+  await expect(targetCard.locator(".badge").filter({ hasText: "Доверенный автор" })).toHaveCount(0);
+  await expect(targetCard.getByRole("button", { name: "Выдать доверенного" })).toBeEnabled();
   expect(mutations[0].body).toEqual({ role: "MODERATOR" });
   expect(mutations[1].body).toEqual({ role: "USER" });
 

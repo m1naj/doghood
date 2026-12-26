@@ -70,7 +70,12 @@ public class AdminUserService {
             throw new AdminUserNotFoundException();
         }
         AppUser target = requireEditableUser(adminId, targetId);
-        if (target.isTrustedPublisher() == trusted) {
+        // MODERATOR/ADMIN roles carry the trusted flag automatically; manual
+        // grant/revoke applies only to regular USER accounts.
+        if (target.getRole().canModerate()) {
+            throw new AdminConflictException();
+        }
+        if (target.hasExplicitTrust() == trusted) {
             throw new AdminConflictException();
         }
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);

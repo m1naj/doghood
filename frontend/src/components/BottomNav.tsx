@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useAuth } from "@/lib/auth-store";
 
 type NavItem = {
   href: string;
@@ -73,21 +74,43 @@ function NavIcon({ name }: { name: NavItem["icon"] }) {
 
 export function BottomNav() {
   const pathname = usePathname();
+  const { token, profile } = useAuth();
   const focusedFlow = ["/login", "/register", "/onboarding"].some((route) =>
     pathname.startsWith(route),
   );
 
   if (focusedFlow) return null;
 
+  // The «Профиль» tab opens the owner's public profile (Instagram-like view);
+  // account settings and public-profile editing stay one tap away behind
+  // «Редактировать профиль» on /profile.
+  const ownUsername =
+    token && profile?.onboardingCompleted && profile.username
+      ? profile.username
+      : null;
+  const ownProfileHref = ownUsername
+    ? `/u/${encodeURIComponent(ownUsername)}`
+    : "/profile";
+
   return (
     <nav className="bottom-nav" aria-label="Основная навигация">
       {items.map((item) => {
-        const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+        const href = item.icon === "profile" ? ownProfileHref : item.href;
+        const active =
+          item.icon === "profile"
+            ? pathname === "/profile" ||
+              pathname.startsWith("/profile/") ||
+              (ownUsername !== null &&
+                (pathname === ownProfileHref ||
+                  pathname.startsWith(`${ownProfileHref}/`)))
+            : item.href === "/"
+              ? pathname === "/"
+              : pathname.startsWith(item.href);
         return (
           <Link
             key={item.href}
             className="bottom-nav__link"
-            href={item.href}
+            href={href}
             aria-current={active ? "page" : undefined}
           >
             <NavIcon name={item.icon} />

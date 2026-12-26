@@ -46,7 +46,12 @@ decision log is in [open-questions.md](open-questions.md). Architecture impact:
   Changed in P2-3: users with the trusted-publisher flag bypass pre-moderation
   for community posts, lost pets, place reviews and place suggestions; the flag
   is granted manually by ADMIN or automatically after email+phone verification,
-  and revocable by ADMIN even with verified phone/email. P2-4 applies the same
+  and revocable by ADMIN even with verified phone/email. Follow-up: `MODERATOR`
+  and `ADMIN` roles automatically carry the effective trusted flag
+  (`TrustSource.ROLE`, derived at read and never persisted); role-trusted
+  accounts reject manual trust changes, demotion removes role-only trust, and
+  public/own profile, moderation bypass, export and admin user projections all
+  use the effective value. P2-4 applies the same
   rule to comments on community posts: regular comments are pre-moderated
   (queue/reject/appeal), trusted comments publish immediately.
 - **Auth & accounts (P0):** email + password with email confirmation; optional
@@ -511,11 +516,15 @@ Implemented:
   card state) with cross-section labels on `/blocks`. `/profile` also hosts the
   P2-3 «Телефон и доверенный автор» card (trusted badge/source; since P2-7 a
   Telegram start button, «Открыть Telegram-бота» link with pending/expiry hint
-  and 1.5 s status polling, or verified phone note), trusted-aware forms show instant
+  and 1.5 s status polling, or verified phone note; role-trusted
+  MODERATOR/ADMIN shows the automatic source by role), trusted-aware forms show instant
   publication copy and buttons on `/community/new`, `/lost-pets/new`,
   `/places/suggest` and `/places/{id}`, and `/admin` users cards show phone/trust
   badges plus «Выдать доверенного»/«Отозвать доверенного» (ADMIN-only
-  `PATCH /api/v1/admin/users/{id}/trust`, audited). P2-4 adds expandable
+  `PATCH /api/v1/admin/users/{id}/trust`, audited; role-trusted MODERATOR/ADMIN
+  shows a disabled «Доверенный по роли» control). Bottom nav «Профиль» opens
+  the own public profile `/u/{username}` for onboarded sessions; «Редактировать
+  профиль» there opens `/profile` (account/settings + public-profile editor). P2-4 adds expandable
   comments under `/community` post cards (toggle, loading/empty/error/retry,
   post/guest-login states, trusted instant-publication hint, own marker,
   report/block author actions, «Показать ещё комментарии»), a «Мои
@@ -788,7 +797,7 @@ extend these checks instead of adding client-side visibility rules.
 | Lost-pet improvements (P1-4) | `extended_at` + `lost_pet_report_photos` + report-target quarantine (`V18`) + existing `FileMetadataSanitizer`/`AntivirusScanner`/private S3/`QuarantineService` + P0-2 reports/P1-3 city notifications | One-time +30-day extension without re-moderation; photos for found/no-profile dogs reuse the same fail-closed AV/EXIF pipeline and signed URLs as dog photos; infected report uploads are quarantined without inventing dog profiles; complaints/closing/city alerts reuse existing flows; no fabricated nearby radius without user location |
 | Public dog cards (P1-5) | V19 indexes + `DogRepository` opt-in city-scoped search + `PUBLIC_DOG_CARD` in `ContentReport`/admin queue + stacked `public-dog-search`/`public-dog-card` rate-limit rules | Owner consent and active/onboarded owner checks enforced in SQL; no nationwide listing or extra search dependency; safe public DTO unchanged; reports reuse P0-2 moderation/admin; scraping limited by hashed fixed windows while keeping ops simple |
 | User-level blocking (P2-1/P2-2) | `user_blocks` unique block pair (`V20`, target types extended by `V21`) + `BlockVisibilityService` read port + filtered community/lost-pet/place-review queries + dog directory SQL + `block-user` rule + export/erasure integration | Blocking keyed by content target so anonymous author ids stay private; mutual hiding computed before paging/counting/rating; notifications skip blocked pairs both directions; no display names required; guests unaffected; erasure handles tombstones explicitly |
-| Trusted publishers (P2-3) | `app_users` phone/trust columns + `phone_verification_codes` + `auto_published` flags on four publication tables (`V22`) + `PublisherTrustService` checks + admin trust endpoint/audit (+ P2-7 Telegram-bot verification replaces the email test delivery, which is disabled by default) | Explicit trust boolean separate from roles; manual ADMIN grant/revoke overrides verification events; auto-publication skips only moderation (validation/rate limits/blocks still active); places stay `USER_SUBMITTED` (never fake moderator verification); phone codes stored only as HMAC hashes, delivery isolated in test mode by default off; export/erasure covers phone/trust data |
+| Trusted publishers (P2-3) | `app_users` phone/trust columns + `phone_verification_codes` + `auto_published` flags on four publication tables (`V22`) + `PublisherTrustService` checks + admin trust endpoint/audit (+ P2-7 Telegram-bot verification replaces the email test delivery, which is disabled by default) | Explicit trust boolean separate from roles for USER accounts; follow-up: MODERATOR/ADMIN automatically carry effective trust (`TrustSource.ROLE`, derived not persisted), manual trust changes for role-trusted accounts rejected `409 admin_conflict`, demotion removes role-only trust; manual ADMIN grant/revoke overrides verification events; auto-publication skips only moderation (validation/rate limits/blocks still active); places stay `USER_SUBMITTED` (never fake moderator verification); phone codes stored only as HMAC hashes, delivery isolated in test mode by default off; export/erasure covers phone/trust data |
 | Community comments (P2-4) | `community_comments` (`V23`, cascade on post delete) + `CommunityCommentService` + unified queue/appeal/report/block target `COMMUNITY_COMMENT` + `community-comment-user` rate limit + `NotificationService` post-author comment notification + export/erasure | Top-level comments on published posts only; regular comments pre-moderated, trusted comments auto-published without a moderator; same rejection vocabulary/appeal flow; authors stay anonymous; block-hidden authors filtered before totals/paging; self/blocked notifications skipped; hard delete by author; place comments remain a separate future flow |
 | Community reactions (P2-5) | `community_reactions` (`V24`, polymorphic target type/id, one row per user/target, native upsert + idempotent delete) + `CommunityReactionService` summaries embedded in post/comment DTOs + `community-reaction-user` rate limit + explicit cleanup on post/comment delete and erasure + export list | Two fixed reaction types (`SUPPORT`/`PAW`) without pre-moderation, notifications or extra admin UI; reactions only on published posts/comments; atomic idempotent writes prevent duplicate rows; block-hidden authors excluded from viewer counts and hidden content cannot be reacted to; guests see aggregated counts only; aggregate-only public DTOs preserve author anonymity |
 | Place comments (P2-6) | `place_comments` (`V25`, place FK cascade, status/auto-publish checks, place/queue/author indexes) + `PlaceCommentService` (newest-first list, own list/delete, trusted auto-publish, moderation approve/reject/appeal, report/block target ports) + queue `PLACE_COMMENT` view/admin labels + `place-comment-user` rate limit + export/erasure | Comments only on published non-demo places and separate from ratings/reviews; same rejection vocabulary/appeal flow as other publications; authors stay anonymous; block-hidden authors filtered before totals/paging; moderation-topic notifications only to comment author; no replies/editing/photos or reactions; hard delete by author; place cascade on erasure/delete removes comments |

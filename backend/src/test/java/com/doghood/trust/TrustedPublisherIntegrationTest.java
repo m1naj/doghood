@@ -29,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
@@ -315,6 +316,91 @@ class TrustedPublisherIntegrationTest {
                 .doesNotContain(trustedReportId)
                 .doesNotContain(trustedSuggestionId)
                 .doesNotContain(trustedReviewId);
+    }
+
+    @Test
+    void moderatorAndAdminRolesCarryTrustedFlagAutomaticallyWithoutPersistingIt() throws Exception {
+        Account admin = registerAndOnboard("role-admin");
+        jdbcTemplate.update("UPDATE app_users SET role = 'ADMIN' WHERE id = ?", UUID.fromString(admin.id()));
+        Account futureModerator = registerAndOnboard("role-future-moderator");
+
+        // ADMIN gets the effective flag/source automatically; raw columns stay untouched.
+        JsonNode adminProfile = getJson("/api/v1/me", admin);
+        assertThat(adminProfile.get("role").asText()).isEqualTo("ADMIN");
+        assertThat(adminProfile.get("trustedPublisher").asBoolean()).isTrue();
+        assertThat(adminProfile.get("trustedSource").asText()).isEqualTo("ROLE");
+        String adminUsername = adminProfile.get("username").asText();
+        mockMvc.perform(get("/api/v1/profiles/" + adminUsername))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.trustedPublisher").value(true));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT trusted_publisher FROM app_users WHERE id = ?::uuid", Boolean.class, admin.id())).isFalse();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT trusted_source FROM app_users WHERE id = ?::uuid", String.class, admin.id())).isNull();
+        JsonNode adminCard = adminUser(admin, admin);
+        assertThat(adminCard.get("trustedPublisher").asBoolean()).isTrue();
+        assertThat(adminCard.get("trustedSource").asText()).isEqualTo("ROLE");
+        assertThat(adminCard.get("trustedAt").isNull()).isTrue();
+
+        // Promoting a regular user to MODERATOR returns and exposes the automatic flag.
+        JsonNode before = getJson("/api/v1/me", futureModerator);
+        assertThat(before.get("trustedPublisher").asBoolean()).isFalse();
+        assertThat(before.get("trustedSource").isNull()).isTrue();
+        MvcResult promoted = patchJson("/api/v1/admin/users/" + futureModerator.id() + "/role",
+                Map.of("role", "MODERATOR"), admin);
+        assertThat(promoted.getResponse().getStatus()).isEqualTo(200);
+        JsonNode promotedJson = readJson(promoted);
+        assertThat(promotedJson.get("role").asText()).isEqualTo("MODERATOR");
+        assertThat(promotedJson.get("trustedPublisher").asBoolean()).isTrue();
+        assertThat(promotedJson.get("trustedSource").asText()).isEqualTo("ROLE");
+        assertThat(promotedJson.get("trustedAt").isNull()).isTrue();
+
+        JsonNode moderatorProfile = getJson("/api/v1/me", futureModerator);
+        assertThat(moderatorProfile.get("trustedPublisher").asBoolean()).isTrue();
+        assertThat(moderatorProfile.get("trustedSource").asText()).isEqualTo("ROLE");
+        String moderatorUsername = moderatorProfile.get("username").asText();
+        mockMvc.perform(get("/api/v1/profiles/" + moderatorUsername))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.trustedPublisher").value(true))
+                .andExpect(jsonPath("$.self").value(false));
+
+        // A moderator publishes without moderation even without phone/manual grant.
+        MvcResult moderatorPost = postJson("/api/v1/community/posts",
+                Map.of("body", "Пост модератора публикуется сразу по роли, без ручного флага."),
+                futureModerator);
+        assertThat(moderatorPost.getResponse().getStatus()).isEqualTo(201);
+        JsonNode moderatorPostJson = readJson(moderatorPost);
+        assertThat(moderatorPostJson.get("status").asText()).isEqualTo("PUBLISHED");
+        assertThat(moderatorPostJson.get("moderatedAt").isNull()).isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT auto_published FROM community_posts WHERE id = ?::uuid",
+                Boolean.class, moderatorPostJson.get("id").asText())).isTrue();
+
+        // Role-based trust is exported effectively and cannot be manually revoked/granted.
+        JsonNode exported = getJson("/api/v1/me/export", futureModerator);
+        assertThat(exported.get("account").get("trustedPublisher").asBoolean()).isTrue();
+        assertThat(exported.get("account").get("trustedSource").asText()).isEqualTo("ROLE");
+        assertThat(exported.get("account").get("trustedAt").isNull()).isTrue();
+        assertError(patchJson("/api/v1/admin/users/" + futureModerator.id() + "/trust",
+                Map.of("trusted", false), admin), 409, "admin_conflict");
+        assertError(patchJson("/api/v1/admin/users/" + futureModerator.id() + "/trust",
+                Map.of("trusted", true), admin), 409, "admin_conflict");
+
+        // Demotion removes role-based trust immediately; the next post is pre-moderated.
+        MvcResult demoted = patchJson("/api/v1/admin/users/" + futureModerator.id() + "/role",
+                Map.of("role", "USER"), admin);
+        assertThat(demoted.getResponse().getStatus()).isEqualTo(200);
+        JsonNode demotedJson = readJson(demoted);
+        assertThat(demotedJson.get("role").asText()).isEqualTo("USER");
+        assertThat(demotedJson.get("trustedPublisher").asBoolean()).isFalse();
+        assertThat(demotedJson.get("trustedSource").isNull()).isTrue();
+        JsonNode demotedProfile = getJson("/api/v1/me", futureModerator);
+        assertThat(demotedProfile.get("trustedPublisher").asBoolean()).isFalse();
+        MvcResult regularPost = postJson("/api/v1/community/posts",
+                Map.of("body", "Бывший модератор: после снятия роли пост ждёт модерации."),
+                futureModerator);
+        assertThat(regularPost.getResponse().getStatus()).isEqualTo(201);
+        assertThat(readJson(regularPost).get("status").asText()).isEqualTo("NEEDS_REVIEW");
     }
 
     // --- helpers ---

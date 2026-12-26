@@ -271,6 +271,7 @@ public class AccountExportService {
                 city.centerLat(),
                 city.centerLon()
         );
+        boolean roleTrusted = "MODERATOR".equals(row.role()) || "ADMIN".equals(row.role());
         return new AccountInfo(
                 row.id(),
                 row.email(),
@@ -286,9 +287,9 @@ public class AccountExportService {
                 cityInfo,
                 row.phoneE164(),
                 row.phoneVerified(),
-                row.trustedPublisher(),
-                row.trustedSource(),
-                row.trustedAt()
+                roleTrusted || row.trustedPublisher(),
+                roleTrusted ? "ROLE" : row.trustedSource(),
+                roleTrusted ? null : row.trustedAt()
         );
     }
 

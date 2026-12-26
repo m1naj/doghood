@@ -160,14 +160,19 @@ flows plus all four `/blocks` labels.
 Trusted publishers (P2-3): `/profile` shows «Телефон и доверенный автор» with
 trusted badge/source and a verified-phone note (initially a request-code/verify
 email test-mode form; since P2-7 the phone flow is the Telegram bot described
-below); successful verification refreshes the profile and shows the
+below; `MODERATOR`/`ADMIN` show the automatic source «по роли
+модератора/администратора»); successful verification refreshes the profile and shows the
 auto-granted trusted status. Trusted users
 see tailored copy and buttons on `/community/new`, `/lost-pets/new`,
 `/places/suggest` and review submission on `/places/{id}`, with instant
 publication success states (and trusted active lost-pet reports keep the photo
 control). `/admin` user cards show «Доверенный автор»/«Телефон подтверждён»
 badges, phone/trust facts and «Выдать доверенного»/«Отозвать доверенного»
-buttons; audit labels cover trust grant/revoke. Playwright
+buttons (for `MODERATOR`/`ADMIN` the flag is automatic: «автоматически по роли»
+and a disabled «Доверенный по роли» control); audit labels cover trust
+grant/revoke. The bottom nav «Профиль» tab opens the own public profile
+`/u/{username}` for onboarded users; «Редактировать профиль» there leads to
+`/profile` (account/settings and public-profile editor). Playwright
 `tests/trusted-publishers.spec.ts` covers profile phone verification auto-trust,
 admin manual grant/revoke and trusted community instant publication.
 Community comments (P2-4): each published post on `/community` has a

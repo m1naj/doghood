@@ -378,9 +378,11 @@ export default function ProfilePage() {
             <p className="form-hint">
               Ваши посты в сообществе, объявления о потеряшках, отзывы и места публикуются
               сразу, без проверки модератором. Флаг выдан{" "}
-              {profile.trustedSource === "MANUAL"
-                ? "администратором"
-                : "после подтверждения email и телефона"}
+              {profile.trustedSource === "ROLE"
+                ? "автоматически по роли модератора/администратора"
+                : profile.trustedSource === "MANUAL"
+                  ? "администратором"
+                  : "после подтверждения email и телефона"}
               .
             </p>
           ) : (
