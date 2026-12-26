@@ -81,7 +81,12 @@ placeholders. **P3-4** adds local/staging backup + restore-drill scripts under
 restore verification (`db-backup.mjs`, `db-restore-drill.mjs`), plus compose
 MinIO bucket tar/checksum/content fingerprint and temp-dir restore drill
 (`storage-backup.mjs`, `storage-restore-drill.mjs`); `backups/` is gitignored
-and the production managed-PITR/S3 runbook is `docs/operations.md`. The
+and the production managed-PITR/S3 runbook is `docs/operations.md`. **P3-5**
+adds response security headers to backend + frontend (`SecurityConfig`,
+`next.config.ts`), `SecurityHeadersIntegrationTest`, Playwright
+`tests/security-headers.spec.ts` and `docs/security-release-audit.md`
+(engineering self-audit; `npm audit` clean; CSP/TLS-at-edge, backend SCA,
+legal/pen-test/admin 2FA remain open). The
 product
 owner changed decision #4 for trusted authors: regular users stay pre-moderated,
 while the trusted flag bypasses moderation for those content types, and since
@@ -396,6 +401,17 @@ before or during the relevant slice:
   restore-drill failures, isolated-environment application smoke test, and
   orphan-object reconciliation after failed post-commit S3 deletions. The
   local MinIO filesystem tar is a drill tool only, not production backup.
+- **Security/release audit (P3-5 follow-ups):** P3-5 adds baseline security
+  headers to API responses (`SecurityConfig`: nosniff, frame deny, no-referrer,
+  permissions policy, HSTS on secure requests) and Next.js responses
+  (`next.config.ts`: nosniff, frame deny, strict-origin-when-cross-origin,
+  permissions policy, COOP same-origin), tests and
+  `docs/security-release-audit.md`. `npm audit` reported 0 vulnerabilities on
+  406 dependencies (2026-12-26). Open: edge TLS/HSTS + trusted forwarded
+  headers, nonce/hash-based CSP for Next.js/OSM/service worker, backend Maven
+  SCA/SBOM and licence gate, admin 2FA/dual-control process, legal/privacy/
+  retention/OSM attribution review, independent penetration test/IDOR retest,
+  production-topology restore drill and monitoring alert ownership.
 - **Community comments (P2-4 follow-ups):** technical defaults implement
   top-level comments on published community posts with pre-moderation, trusted
   instant publication, rejections/appeals, reports, blocking, post-author

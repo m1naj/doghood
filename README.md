@@ -29,7 +29,9 @@ fabricated data) and **P3-3** (production configuration guard with fail-fast
 `prod` profile validation and an ADMIN-only launch-readiness report covering
 secrets, storage, email, URLs, CORS, docs, geocoder, Telegram and Web Push)
 and **P3-4** (PostgreSQL/MinIO backup and restore-drill scripts with checksum
-manifests, temporary restore verification and cleanup). See
+manifests, temporary restore verification and cleanup) and **P3-5** (baseline
+API/frontend security headers plus a security/release audit with open external
+items). See
 `Doghood_Full_TZ_Superapp_2026.docx`
 (source of truth) and `Doghood_OpenCode_Master_Prompt_2026.md` (working rules).
 Product decisions that are not made yet are listed in
@@ -54,7 +56,11 @@ Key decisions:
   are warnings when disabled. Since P3-4 `scripts/ops/` has reproducible
   PostgreSQL and local MinIO backup/restore-drill tools with checksum manifests
   and temporary restore verification; production managed PITR/S3 backups remain
-  deployment work (`docs/operations.md`). See `.env.production.example` and
+  deployment work (`docs/operations.md`). Since P3-5 both API and frontend send
+  baseline security headers (nosniff, frame deny, referrer/permissions policy;
+  HSTS on secure API requests), and `docs/security-release-audit.md` records
+  the engineering self-audit plus remaining external items (TLS/CSP, backend
+  SCA, providers, legal/pen test). See `.env.production.example` and
   `docs/launch-readiness.md`.
 - **Maps:** OpenStreetMap + a compatible geocoder (check coverage, cost, licence
   and attribution before launch).
@@ -2915,6 +2921,37 @@ until the product auth decision is made.
   (two initial full backend runs hit the known MinIO/S3 container flake;
   affected classes passed in isolation and the final full run was clean).
 
+### Security headers and release audit (P3-5)
+
+- **Backend (`SecurityConfig`):** all API responses, including `401`/`403`
+  error envelopes, send `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+  `Permissions-Policy: camera=(), microphone=(), geolocation=()` and (only on
+  requests seen as HTTPS) `Strict-Transport-Security: max-age=31536000;
+  includeSubDomains`. TLS termination/trusted forwarded headers stay a proxy
+  deployment setting (HSTS is not emitted for plain HTTP local requests).
+- **Frontend (`next.config.ts`):** every Next.js response sends
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: strict-origin-when-cross-origin` (keeps origin for OSM tile
+  attribution without leaking paths/queries), `Permissions-Policy: camera=(),
+  microphone=(), geolocation=()` and `Cross-Origin-Opener-Policy: same-origin`.
+  No blocking CSP yet: Next.js inline scripts/service worker/OSM tiles need a
+  nonce/hash design and browser tests; tracked in the audit.
+- **Tests/audit:** `SecurityHeadersIntegrationTest` covers headers on public
+  health and protected `401` API responses; Playwright
+  `tests/security-headers.spec.ts` (4 project-tests) covers headers and login
+  page rendering on mobile+desktop. Full backend `./mvnw -B verify` passed
+  **131 tests**, full Playwright passed **186 tests**, frontend
+  typecheck/lint/build are clean. `docs/security-release-audit.md` records
+  the self-audit of auth/IDOR/uploads/rate limits/privacy/config/backups,
+  `npm audit` = 0 vulnerabilities on 2026-12-26 (406 dependencies, all and
+  production-only), and the remaining external items (TLS/HSTS at edge, CSP,
+  backend Maven SCA/SBOM, real providers, admin 2FA/process, legal/privacy,
+  independent penetration test, production-topology restore drill).
+- **Limits:** P3-5 is engineering hardening and a self-audit, not an external
+  penetration test; no application runtime behavior changed besides response
+  headers, and no backend dependency scanner is configured yet.
+
 ## Checks
 
 ```bash
@@ -2934,7 +2971,7 @@ runners provide Docker for the Testcontainers tests.
 backend/    Spring Boot modular monolith (Java 21), Flyway, PostgreSQL/PostGIS
 frontend/   Next.js + TypeScript PWA, design system, app shell and app flows
 scripts/    ops/*.mjs local/staging backup + restore-drill tools (Node + Docker)
-docs/       Architecture decisions, open questions, launch readiness, operations
+docs/       Architecture decisions, open questions, launch readiness, operations, security audit
 docker-compose.yml   Local Postgres/PostGIS + MinIO + Mailpit + ClamAV
 ```
 

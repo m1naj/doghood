@@ -325,7 +325,10 @@ P2-12 follower/following list screens and P2-13 moderated place photos, plus
 the P3-1 pilot-city badge for Новосибирск, the P3-2 ADMIN-only real place
 import tab and the P3-3 «Готовность» production-readiness tab (summary counts,
 PASS/WARN/FAIL badges, per-check details, refresh and error/retry, no secret
-values); comment replies/editing, reactions on other content,
+values). P3-5 adds baseline browser hardening headers in `next.config.ts`
+(nosniff, frame deny, referrer policy keeping OSM origin, permissions policy,
+COOP same-origin) covered by `tests/security-headers.spec.ts`; a blocking CSP
+is intentionally not enabled yet. Comment replies/editing, reactions on other content,
 groups,
 change-verified-phone UI, admin block visibility and guest-visible blocking are
 not implemented, and phone verification currently requires a Telegram account

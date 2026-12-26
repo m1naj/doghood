@@ -1,8 +1,8 @@
 # Launch readiness — Novosibirsk pilot
 
 Status: P3-1 pilot city, P3-2 place-import tooling, P3-3 production
-configuration guard and P3-4 local/staging backup-restore drill tools
-implemented (2026-12-26). This is the working plan
+configuration guard, P3-4 local/staging backup-restore drill tools and P3-5
+security headers + release audit implemented (2026-12-26). This is the working plan
 for the main task: make the modular monolith ready for a closed pilot in
 **Новосибирск** without fabricating places, reviews, activity or ratings.
 Application visual design remains a following phase.
@@ -98,11 +98,23 @@ Application visual design remains a following phase.
   provider reachability or DNS/legal approvals.
 
 ## 4. Security, privacy and release checks
+- **Implemented (P3-5):** baseline security headers on backend API responses
+  (nosniff, frame deny, no-referrer, permissions policy, HSTS on secure
+  requests) and frontend Next.js responses (nosniff, frame deny,
+  strict-origin-when-cross-origin, permissions policy, COOP same-origin);
+  engineering self-audit and open external items are recorded in
+  `docs/security-release-audit.md`. `SecurityHeadersIntegrationTest` and
+  Playwright `tests/security-headers.spec.ts` cover the headers; `npm audit`
+  reported 0 vulnerabilities across 406 dependencies on 2026-12-26.
+- **Still open:** TLS/HSTS at the edge and trusted forwarded headers, CSP
+  (nonce/hash for Next.js + OSM tiles + service worker), backend Maven
+  SCA/SBOM and licence review, admin 2FA/dual-control process (ADMIN still SQL),
+  legal/privacy/retention/OSM-attribution review, independent penetration
+  test/IDOR retest and a restore drill in the real production topology.
 - Re-run backend `./mvnw -B verify`, frontend lint/typecheck/build and full
   Playwright (mobile + desktop) after each readiness slice.
 - Live checks against real backend + PostgreSQL + MinIO + Mailpit + ClamAV with
-  synthetic cleanup and clean-log assertions.
-- Review account deletion/export legal retention policy, admin `ADMIN`
-  assignment process, dependency/licence audit and penetration/IDOR checklist.
+  synthetic cleanup and clean-log assertions (P3-3 and P3-4 completed; see
+  README sections).
 - Closed pilot metrics: activation (dog profile + useful action), map coverage
   quality, D7/D30 retention, moderation SLA and report rate.

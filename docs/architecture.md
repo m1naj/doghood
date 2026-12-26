@@ -1,4 +1,4 @@
-# Architecture (ADR-0001, accepted for slice 0; updated for P3-4 backup/restore drills)
+# Architecture (ADR-0001, accepted for slice 0; updated for P3-5 security headers + release audit)
 
 ## Shape
 
@@ -29,7 +29,13 @@ decision log is in [open-questions.md](open-questions.md). Architecture impact:
   backup + restore-drill tools for PostgreSQL (custom dump + checksum/manifest,
   temp-DB restore verification and cleanup) and compose MinIO (bucket tar +
   content fingerprint drill), with the production managed-PITR/S3 runbook in
-  `docs/operations.md`. Real place-base content and live production operations
+  `docs/operations.md`. **P3-5** adds baseline security headers in
+  `SecurityConfig` (API: nosniff, frame deny, no-referrer, permissions policy,
+  HSTS on secure requests) and `frontend/next.config.ts` (nosniff, frame deny,
+  strict-origin-when-cross-origin, permissions policy, COOP), tests plus the
+  engineering self-audit/open-items document `docs/security-release-audit.md`
+  (no blocking CSP yet; TLS/CSP/edge, backend SCA, legal and pen-test remain
+  external). Real place-base content and live production operations
   are tracked in `docs/launch-readiness.md`.
 - **Maps (P1):** OpenStreetMap tiles + compatible geocoder behind adapters, with
   attribution and a pre-launch coverage/cost/licence check; no vendor tied to the
