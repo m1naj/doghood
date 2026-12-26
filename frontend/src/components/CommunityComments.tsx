@@ -261,7 +261,9 @@ export function CommunityComments({
       <div className="post-card__actions">
         <button
           type="button"
-          className="button button--secondary"
+          className={open ? "post-icon-button post-icon-button--active" : "post-icon-button"}
+          aria-label={open ? "Скрыть комментарии" : "Комментарии"}
+          title={open ? "Скрыть комментарии" : "Комментарии"}
           aria-expanded={open}
           aria-controls={listId}
           onClick={() => {
@@ -276,7 +278,19 @@ export function CommunityComments({
             }
           }}
         >
-          {open ? "Скрыть комментарии" : "Комментарии"}
+          <svg
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M20.5 11.5a8.2 8.2 0 0 1-8.5 8.2 9 9 0 0 1-3.4-.7L3.5 20.5l1.3-4.3a7.8 7.8 0 0 1-1.3-4.7A8.2 8.2 0 0 1 12 3.3a8.2 8.2 0 0 1 8.5 8.2Z" />
+          </svg>
         </button>
       </div>
 

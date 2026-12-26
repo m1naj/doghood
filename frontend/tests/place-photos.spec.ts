@@ -437,6 +437,9 @@ test("moderator sees a place photo in the queue and approves it", async ({ page 
   });
 
   await signIn(page, MODERATOR_PROFILE.email);
+  await page.getByRole("link", { name: "Настройки" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole("link", { name: "Открыть очередь модерации" })).toBeVisible();
   await page.getByRole("link", { name: "Открыть очередь модерации" }).click();
   await expect(page).toHaveURL(/\/moderation$/);
   const card = page.locator("article.moderation-card").filter({ hasText: PLACE.name });

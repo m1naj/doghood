@@ -6,6 +6,7 @@ import { AppealSection } from "@/components/AppealSection";
 import { AuthorLink } from "@/components/AuthorLink";
 import { BlockAuthorAction } from "@/components/BlockAuthorAction";
 import { CommunityComments } from "@/components/CommunityComments";
+import { PostMenu } from "@/components/PostMenu";
 import { PostPhotoGrid } from "@/components/PostPhotoGrid";
 import { ReactionBar } from "@/components/ReactionBar";
 import { ReportForm } from "@/components/ReportForm";
@@ -64,6 +65,8 @@ export default function CommunityPage() {
   const [photoErrors, setPhotoErrors] = useState<Record<string, string>>({});
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
+  const [reportOpenId, setReportOpenId] = useState<string | null>(null);
+  const [blockOpenId, setBlockOpenId] = useState<string | null>(null);
   const [appeals, setAppeals] = useState<Appeal[]>([]);
   const [commentsRefreshKey, setCommentsRefreshKey] = useState(0);
 
@@ -219,8 +222,20 @@ export default function CommunityPage() {
 
   function handleAuthorBlocked(message: string): void {
     setNotice(message);
+    setReportOpenId(null);
+    setBlockOpenId(null);
     setCommentsRefreshKey((key) => key + 1);
     retryFeed();
+  }
+
+  function isOwnPost(post: CommunityPost): boolean {
+    if (!authToken) return false;
+    if (mine.some((own) => own.id === post.id)) return true;
+    return Boolean(
+      profile?.username &&
+        post.author?.username &&
+        post.author.username.toLowerCase() === profile.username.toLowerCase(),
+    );
   }
 
   function handleCommentCreated(comment: CommunityComment): void {
@@ -489,63 +504,121 @@ export default function CommunityPage() {
                 Опубликовано постов: {feedTotal}. Показано: {feedItems.length}.
               </p>
               <div className="post-list">
-                {feedItems.map((post) => (
-                  <article
-                    key={post.id}
-                    className="post-card card"
-                    aria-label={`Публикация в ленте города ${post.cityName}`}
-                  >
-                    <div className="post-card__header">
-                      <AuthorLink author={post.author} />
-                      <div className="post-card__meta">
-                        {post.feedSource && post.feedSource !== "CITY" ? (
-                          <span className={`badge feed-source feed-source--${post.feedSource.toLowerCase()}`}>
-                            {feedSourceLabel(post.feedSource)}
+                {feedItems.map((post) => {
+                  const own = isOwnPost(post);
+                  const reportOpen = reportOpenId === post.id;
+                  const blockOpen = blockOpenId === post.id;
+                  const deleting = deletingId === post.id;
+                  const postError = actionErrors[post.id];
+                  return (
+                    <article
+                      key={post.id}
+                      className="post-card card"
+                      aria-label={`Публикация в ленте города ${post.cityName}`}
+                    >
+                      <div className="post-card__header">
+                        <AuthorLink author={post.author} />
+                        <div className="post-card__meta">
+                          {post.feedSource && post.feedSource !== "CITY" ? (
+                            <span className={`badge feed-source feed-source--${post.feedSource.toLowerCase()}`}>
+                              {feedSourceLabel(post.feedSource)}
+                            </span>
+                          ) : null}
+                          <span className="post-card__date">
+                            {formatPlaceDate(post.publishedAt ?? post.createdAt)}
                           </span>
-                        ) : null}
-                        <span className="post-card__date">
-                          {formatPlaceDate(post.publishedAt ?? post.createdAt)}
-                        </span>
+                          {authToken ? (
+                            <PostMenu
+                              actions={
+                                own
+                                  ? [
+                                      {
+                                        key: "delete",
+                                        label: deleting ? "Удаляем…" : "Удалить публикацию",
+                                        danger: true,
+                                        disabled: deletingId !== null,
+                                        onSelect: () => void handleDelete(post.id),
+                                      },
+                                    ]
+                                  : [
+                                      {
+                                        key: "report",
+                                        label: "Пожаловаться",
+                                        onSelect: () => {
+                                          setBlockOpenId(null);
+                                          setReportOpenId(post.id);
+                                        },
+                                      },
+                                      {
+                                        key: "block",
+                                        label: "Заблокировать автора",
+                                        onSelect: () => {
+                                          setReportOpenId(null);
+                                          setBlockOpenId(post.id);
+                                        },
+                                      },
+                                    ]
+                              }
+                            />
+                          ) : null}
+                        </div>
                       </div>
-                    </div>
-                    <p className="post-card__body">{post.body}</p>
-                    <PostPhotoGrid
-                      photos={post.photos}
-                      ariaLabel={`Фото к публикации в ленте города ${post.cityName}`}
-                      altPrefix="Фото к публикации"
-                    />
-                    <ReactionBar
-                      token={authToken}
-                      targetType="COMMUNITY_POST"
-                      targetId={post.id}
-                      summary={post.reactions}
-                    />
-                    <CommunityComments
-                      token={authToken}
-                      postId={post.id}
-                      trusted={Boolean(profile?.trustedPublisher)}
-                      ownCommentIds={myComments.map((comment) => comment.id)}
-                      refreshKey={commentsRefreshKey}
-                      onCommentCreated={handleCommentCreated}
-                      onAuthorBlocked={handleAuthorBlocked}
-                    />
-                    {authToken && !mine.some((own) => own.id === post.id) ? (
-                      <div className="post-card__actions">
-                        <ReportForm
+                      <p className="post-card__body">{post.body}</p>
+                      <PostPhotoGrid
+                        photos={post.photos}
+                        ariaLabel={`Фото к публикации в ленте города ${post.cityName}`}
+                        altPrefix="Фото к публикации"
+                      />
+                      <div className="post-engagement">
+                        <ReactionBar
                           token={authToken}
                           targetType="COMMUNITY_POST"
                           targetId={post.id}
+                          summary={post.reactions}
                         />
-                        <BlockAuthorAction
+                        <CommunityComments
                           token={authToken}
-                          targetType="COMMUNITY_POST"
-                          targetId={post.id}
-                          onBlocked={handleAuthorBlocked}
+                          postId={post.id}
+                          trusted={Boolean(profile?.trustedPublisher)}
+                          ownCommentIds={myComments.map((comment) => comment.id)}
+                          refreshKey={commentsRefreshKey}
+                          onCommentCreated={handleCommentCreated}
+                          onAuthorBlocked={handleAuthorBlocked}
                         />
                       </div>
-                    ) : null}
-                  </article>
-                ))}
+                      {authToken && !own && reportOpen ? (
+                        <div className="post-inline-panel">
+                          <ReportForm
+                            token={authToken}
+                            targetType="COMMUNITY_POST"
+                            targetId={post.id}
+                            open
+                            hideTrigger
+                            onOpenChange={(open) => setReportOpenId(open ? post.id : null)}
+                          />
+                        </div>
+                      ) : null}
+                      {authToken && !own && blockOpen ? (
+                        <div className="post-inline-panel">
+                          <BlockAuthorAction
+                            token={authToken}
+                            targetType="COMMUNITY_POST"
+                            targetId={post.id}
+                            onBlocked={handleAuthorBlocked}
+                            open
+                            hideTrigger
+                            onOpenChange={(open) => setBlockOpenId(open ? post.id : null)}
+                          />
+                        </div>
+                      ) : null}
+                      {postError ? (
+                        <p className="form-error" role="alert">
+                          {postError}
+                        </p>
+                      ) : null}
+                    </article>
+                  );
+                })}
               </div>
               {feedItems.length < feedTotal ? (
                 <div className="post-more">
@@ -617,20 +690,38 @@ export default function CommunityPage() {
               {mine.map((post) => {
                 const actionError = actionErrors[post.id];
                 const deleting = deletingId === post.id;
+                const published = post.status === "PUBLISHED";
                 return (
                   <article
                     key={post.id}
-                    className="post-card card post-card--mine"
+                    className={
+                      published
+                        ? "post-card card post-card--mine post-card--published"
+                        : "post-card card post-card--mine"
+                    }
                     aria-label="Моя публикация в сообществе"
                   >
-                    <div className="post-card__header">
-                      <span className={communityPostStatusBadgeClass(post.status)}>
-                        {communityPostStatusLabel(post.status)}
-                      </span>
-                      <span className="post-card__date">
-                        Отправлено {formatPlaceDate(post.createdAt)}
-                      </span>
-                    </div>
+                    <PostMenu
+                      actions={[
+                        {
+                          key: "delete",
+                          label: deleting ? "Удаляем…" : "Удалить публикацию",
+                          danger: true,
+                          disabled: deletingId !== null,
+                          onSelect: () => void handleDelete(post.id),
+                        },
+                      ]}
+                    />
+                    {!published ? (
+                      <div className="post-card__header">
+                        <span className={communityPostStatusBadgeClass(post.status)}>
+                          {communityPostStatusLabel(post.status)}
+                        </span>
+                        <span className="post-card__date">
+                          Отправлено {formatPlaceDate(post.createdAt)}
+                        </span>
+                      </div>
+                    ) : null}
                     <p className="post-card__body">{post.body}</p>
                     <PostPhotoGrid
                       photos={post.photos}
@@ -670,12 +761,6 @@ export default function CommunityPage() {
                         Видно только вам, пока модератор не проверит публикацию.
                       </p>
                     ) : null}
-                    {post.status === "PUBLISHED" ? (
-                      <p className="form-hint">
-                        Опубликовано в ленте города {post.cityName}
-                        {post.publishedAt ? `, ${formatPlaceDate(post.publishedAt)}` : ""}.
-                      </p>
-                    ) : null}
                     {post.status === "REJECTED" ? (
                       <AppealSection
                         token={authToken ?? ""}
@@ -689,22 +774,31 @@ export default function CommunityPage() {
                       />
                     ) : null}
 
+                    {published ? (
+                      <div className="post-engagement">
+                        <ReactionBar
+                          token={authToken}
+                          targetType="COMMUNITY_POST"
+                          targetId={post.id}
+                          summary={post.reactions}
+                        />
+                        <CommunityComments
+                          token={authToken}
+                          postId={post.id}
+                          trusted={Boolean(profile?.trustedPublisher)}
+                          ownCommentIds={myComments.map((comment) => comment.id)}
+                          refreshKey={commentsRefreshKey}
+                          onCommentCreated={handleCommentCreated}
+                          onAuthorBlocked={handleAuthorBlocked}
+                        />
+                      </div>
+                    ) : null}
+
                     {actionError ? (
                       <p className="form-error" role="alert">
                         {actionError}
                       </p>
                     ) : null}
-
-                    <div className="post-card__actions">
-                      <button
-                        type="button"
-                        className="button button--secondary"
-                        onClick={() => handleDelete(post.id)}
-                        disabled={deletingId !== null}
-                      >
-                        {deleting ? "Удаляем…" : "Удалить публикацию"}
-                      </button>
-                    </div>
                   </article>
                 );
               })}

@@ -13,15 +13,35 @@ type ReportFormProps = {
   token: string;
   targetType: ReportTargetType;
   targetId: string;
+  /** Optional controlled visibility for embedding in an overflow menu. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 };
 
-export function ReportForm({ token, targetType, targetId }: ReportFormProps) {
-  const [open, setOpen] = useState(false);
+export function ReportForm({
+  token,
+  targetType,
+  targetId,
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
+}: ReportFormProps) {
+  const [internalOpen, setInternalOpen] = useState(false);
   const [reason, setReason] = useState<ReportReason | "">("");
   const [comment, setComment] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+
+  const isOpen = controlledOpen === undefined ? internalOpen : controlledOpen;
+  function setOpen(next: boolean): void {
+    if (controlledOpen === undefined) {
+      setInternalOpen(next);
+    } else {
+      onOpenChange?.(next);
+    }
+  }
 
   const fieldId = `${targetType}-${targetId}`;
 
@@ -33,7 +53,8 @@ export function ReportForm({ token, targetType, targetId }: ReportFormProps) {
     );
   }
 
-  if (!open) {
+  if (!isOpen) {
+    if (hideTrigger) return null;
     return (
       <button
         type="button"

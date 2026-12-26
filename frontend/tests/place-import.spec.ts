@@ -281,6 +281,8 @@ test("admin validates, retries and imports synthetic place candidates, then mode
 
   await signIn(page, ADMIN_PROFILE.email);
   await expect(page).toHaveURL(/\/profile$/);
+  await page.getByRole("link", { name: "Настройки" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByRole("link", { name: "Открыть админ-панель" })).toBeVisible();
   await page.getByRole("link", { name: "Открыть админ-панель" }).click();
   await expect(page).toHaveURL(/\/admin$/);
@@ -408,6 +410,8 @@ test("admin validates, retries and imports synthetic place candidates, then mode
   // import source attribution but never the importing admin's identity.
   await openMainTab(page, "Профиль");
   await expect(page).toHaveURL(/\/profile$/);
+  await page.getByRole("link", { name: "Настройки" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByRole("link", { name: "Открыть очередь модерации" })).toBeVisible();
   await page.getByRole("link", { name: "Открыть очередь модерации" }).click();
   await expect(page).toHaveURL(/\/moderation$/);

@@ -20,11 +20,47 @@ type ReactionBarProps = {
   summary?: ReactionSummary | null;
 };
 
+function ReactionIcon({ type }: { type: ReactionType }) {
+  if (type === "SUPPORT") {
+    return (
+      <svg
+        className="reaction-svg reaction-svg--heart"
+        viewBox="0 0 24 24"
+        width="19"
+        height="19"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M20.4 5.7a5.2 5.2 0 0 0-7.3 0L12 6.8l-1.1-1.1a5.2 5.2 0 0 0-7.3 7.4L12 21l8.4-7.9a5.2 5.2 0 0 0 0-7.4Z" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      className="reaction-svg reaction-svg--paw"
+      viewBox="0 0 24 24"
+      width="19"
+      height="19"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <ellipse cx="6.2" cy="10.4" rx="2.2" ry="2.7" transform="rotate(-18 6.2 10.4)" />
+      <ellipse cx="10.1" cy="6.3" rx="2" ry="2.6" transform="rotate(-6 10.1 6.3)" />
+      <ellipse cx="15.1" cy="6.4" rx="2" ry="2.6" transform="rotate(8 15.1 6.4)" />
+      <ellipse cx="18.8" cy="10.7" rx="2" ry="2.5" transform="rotate(20 18.8 10.7)" />
+      <path d="M12.3 11.1c-2.7 0-5.5 2.2-5.5 5.1 0 1.8 1.3 3 3 3 1 0 1.7-.4 2.5-.4s1.5.4 2.5.4c1.7 0 3-1.2 3-3 0-2.9-2.8-5.1-5.5-5.1Z" />
+    </svg>
+  );
+}
+
 /**
- * Reactions on a published community post or comment. Guests see read-only
- * counts; authenticated viewers can set, switch or remove their reaction.
- * The server enforces target visibility, blocks and the per-user rate limit,
- * and returns the updated aggregated summary.
+ * Reactions on a published community post or comment. Icons only (heart/paw)
+ * with numeric counts — no visible text labels next to them. Guests see
+ * read-only counts; authenticated viewers can set, switch or remove.
  */
 export function ReactionBar({ token, targetType, targetId, summary }: ReactionBarProps) {
   const [current, setCurrent] = useState<ReactionSummary>(() =>
@@ -71,9 +107,8 @@ export function ReactionBar({ token, targetType, targetId, summary }: ReactionBa
                 aria-label={`${option.label}: ${count}`}
               >
                 <span className="reaction-chip__icon" aria-hidden="true">
-                  {option.icon}
+                  <ReactionIcon type={option.value} />
                 </span>
-                <span>{option.label}</span>
                 <span className="reaction-chip__count" aria-hidden="true">
                   {count}
                 </span>
@@ -89,15 +124,17 @@ export function ReactionBar({ token, targetType, targetId, summary }: ReactionBa
                   ? "reaction-button reaction-button--active"
                   : "reaction-button"
               }
+              aria-label={`${option.label}: ${count}`}
               aria-pressed={active}
               disabled={pending !== null}
               onClick={() => void toggle(option.value)}
             >
               <span className="reaction-button__icon" aria-hidden="true">
-                {option.icon}
+                <ReactionIcon type={option.value} />
               </span>
-              <span>{option.label}</span>
-              <span className="reaction-button__count">{count}</span>
+              <span className="reaction-button__count" aria-hidden="true">
+                {count}
+              </span>
             </button>
           );
         })}

@@ -132,7 +132,6 @@ export default function ProfilePage() {
 
   const authToken = token;
   const currentCity = profile.city;
-  const canModerate = profile.role === "MODERATOR" || profile.role === "ADMIN";
   const cityChanged = Boolean(selectedCity && selectedCity.id !== currentCity.id);
 
   async function onLogout() {
@@ -540,39 +539,6 @@ export default function ProfilePage() {
             Открыть блокировки
           </Link>
         </section>
-
-        {canModerate ? (
-          <section className="card profile-moderation-entry" aria-labelledby="profile-moderation-title">
-            <div>
-              <h2 className="section-title" id="profile-moderation-title">
-                Модерация
-              </h2>
-              <p className="form-hint">
-                Очередь предложений мест и отзывов пользователей.
-              </p>
-            </div>
-            <Link className="button button--secondary" href="/moderation">
-              Открыть очередь модерации
-            </Link>
-          </section>
-        ) : null}
-
-        {profile.role === "ADMIN" ? (
-          <section className="card profile-moderation-entry" aria-labelledby="profile-admin-title">
-            <div>
-              <h2 className="section-title" id="profile-admin-title">
-                Админ-панель
-              </h2>
-              <p className="form-hint">
-                Пользователи и модераторы, жалобы, апелляции, публикации, блокировки и
-                журнал действий.
-              </p>
-            </div>
-            <Link className="button button--secondary" href="/admin">
-              Открыть админ-панель
-            </Link>
-          </section>
-        ) : null}
 
         <section className="card profile-danger" aria-labelledby="profile-danger-title">
           <div>

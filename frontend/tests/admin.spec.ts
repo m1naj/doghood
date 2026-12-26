@@ -225,6 +225,8 @@ test("admin panel is ADMIN-only, shows overview and resolves/dismisses reports",
   );
 
   await signIn(page, ADMIN_PROFILE.email);
+  await page.getByRole("link", { name: "Настройки" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByRole("link", { name: "Открыть админ-панель" })).toBeVisible();
   await page.getByRole("link", { name: "Открыть админ-панель" }).click();
   await expect(page).toHaveURL(/\/admin$/);
@@ -419,6 +421,9 @@ test("admin changes roles, blocks and unblocks a user, and reads the audit journ
   });
 
   await signIn(page, ADMIN_PROFILE.email);
+  await page.getByRole("link", { name: "Настройки" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole("link", { name: "Открыть админ-панель" })).toBeVisible();
   await page.getByRole("link", { name: "Открыть админ-панель" }).click();
   await expect(page).toHaveURL(/\/admin$/);
   await page.getByRole("tab", { name: "Пользователи" }).click();
@@ -655,6 +660,9 @@ test("admin handles appeals and moderates publications with rejection reason and
   });
 
   await signIn(page, ADMIN_PROFILE.email);
+  await page.getByRole("link", { name: "Настройки" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole("link", { name: "Открыть админ-панель" })).toBeVisible();
   await page.getByRole("link", { name: "Открыть админ-панель" }).click();
   await expect(page).toHaveURL(/\/admin$/);
 
@@ -801,6 +809,9 @@ test("admin lists quarantined uploads with metadata only and purges the file wit
   });
 
   await signIn(page, ADMIN_PROFILE.email);
+  await page.getByRole("link", { name: "Настройки" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole("link", { name: "Открыть админ-панель" })).toBeVisible();
   await page.getByRole("link", { name: "Открыть админ-панель" }).click();
   await page.getByRole("tab", { name: "Карантин" }).click();
 
@@ -981,7 +992,8 @@ test("author sees rejection reason, submits one appeal and reports someone else'
   const otherCard = feedSection.locator("article.post-card").filter({
     hasText: "Чужая публикация в ленте города, на которую можно пожаловаться.",
   });
-  await otherCard.getByRole("button", { name: "Пожаловаться" }).click();
+  await otherCard.getByRole("button", { name: "Действия с публикацией" }).click();
+  await otherCard.getByRole("menuitem", { name: "Пожаловаться" }).click();
   await otherCard.getByRole("button", { name: "Отправить жалобу" }).click();
   await expect(otherCard.getByText("Выберите причину жалобы.")).toBeVisible();
   await otherCard.getByLabel("Причина жалобы").selectOption("OTHER");
@@ -1047,6 +1059,9 @@ test("admin sees a reported public dog card with a safe preview", async ({ page 
   });
 
   await signIn(page, ADMIN_PROFILE.email);
+  await page.getByRole("link", { name: "Настройки" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole("link", { name: "Открыть админ-панель" })).toBeVisible();
   await page.getByRole("link", { name: "Открыть админ-панель" }).click();
   await expect(page).toHaveURL(/\/admin$/);
   await expect(page.locator(".moderation-summary")).toHaveText("Жалоб: 1. Показано: 1.");

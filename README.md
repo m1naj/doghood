@@ -3007,7 +3007,10 @@ until the product auth decision is made.
   Sections: appearance (3 accessible theme buttons with `aria-pressed`),
   security (change-password form with client validation + server error/success
   states), notifications (link to full `/notifications` preferences/Push),
-  account/profile and blocked authors. Backend adds
+  account/profile and blocked authors. Staff navigation also lives here now:
+  `MODERATOR`/`ADMIN` see «Модерация» → `/moderation`, `ADMIN` additionally sees
+  «Админ-панель» → `/admin`; these links were removed from `/profile`.
+  Backend adds
   `PATCH /api/v1/me/password` (`ChangePasswordRequest`, BCrypt verification,
   same-password rejection, other sessions revoked while the current one stays
   valid, `change-password-user` 5/h rate limit, no password logging) and
@@ -3015,11 +3018,19 @@ until the product auth decision is made.
 - **Shell/feed/profile:** floating translucent glass bottom dock with active
   pill; max content width 560px; redesigned home (guest hero, nearest
   reminders, discovery tiles), seamless community feed (no per-post cards,
-  hairline dividers, full-bleed 1:1/4:5 photo grid, subtle reaction pills,
-  rounded inline comments panel, compact report/block pills), modern
-  own/public profile with post grid and gear, and token-driven restyling of
-  every remaining page (map/places, lost pets, dogs, family, notifications,
-  blocks, moderation, admin, auth/onboarding).
+  hairline dividers, full-bleed 1:1/4:5 photo grid, rounded inline comments
+  panel), modern own/public profile with post grid and gear, and token-driven
+  restyling of every remaining page (map/places, lost pets, dogs, family,
+  notifications, blocks, moderation, admin, auth/onboarding).
+- **Feed actions refinement:** published own posts start straight with the post
+  text (no «Опубликовано» badge or publication hint; pending/rejected keep their
+  moderation status/appeal UI). Every post has a three-dot `PostMenu`: own
+  posts get «Удалить публикацию», other authors' posts get «Пожаловаться» and
+  «Заблокировать автора» (the report form / block confirmation opens inline
+  below the post). Under a post there are only icon controls: heart
+  (`SUPPORT`), paw (`PAW`) with numeric counts and a comment-bubble toggle —
+  no visible «Поддержать»/«Лапа» text labels. Own published posts in «Мои
+  публикации» also show the same reaction/comment icons.
 - **Docs/tests:** visual system, tokens, UX decisions and open design follow-ups
   are in `docs/design-system.md`. Playwright adds
   `tests/settings-theme.spec.ts` (gear → settings, theme computed color and

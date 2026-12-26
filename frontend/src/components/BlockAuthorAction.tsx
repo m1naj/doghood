@@ -10,6 +10,10 @@ type BlockAuthorActionProps = {
   onBlocked: (message: string) => void;
   confirmText?: string;
   successMessage?: string;
+  /** Optional controlled visibility for embedding in an overflow menu. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 };
 
 const DEFAULT_CONFIRM_TEXT =
@@ -24,12 +28,25 @@ export function BlockAuthorAction({
   onBlocked,
   confirmText = DEFAULT_CONFIRM_TEXT,
   successMessage = DEFAULT_SUCCESS_MESSAGE,
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
 }: BlockAuthorActionProps) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!open) {
+  const isOpen = controlledOpen === undefined ? internalOpen : controlledOpen;
+  function setOpen(next: boolean): void {
+    if (controlledOpen === undefined) {
+      setInternalOpen(next);
+    } else {
+      onOpenChange?.(next);
+    }
+  }
+
+  if (!isOpen) {
+    if (hideTrigger) return null;
     return (
       <button
         type="button"

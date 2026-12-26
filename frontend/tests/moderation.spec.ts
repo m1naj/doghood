@@ -601,6 +601,8 @@ test("moderator approves a suggestion and rejects a review, with audit-safe erro
   );
 
   await signIn(page, MODERATOR_PROFILE.email);
+  await page.getByRole("link", { name: "Настройки" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByRole("link", { name: "Открыть очередь модерации" })).toBeVisible();
   await page.getByRole("link", { name: "Открыть очередь модерации" }).click();
   await expect(page).toHaveURL(/\/moderation$/);
@@ -722,6 +724,9 @@ test("moderator queue recovers from a load error and sends the selected type fil
   });
 
   await signIn(page, MODERATOR_PROFILE.email);
+  await page.getByRole("link", { name: "Настройки" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole("link", { name: "Открыть очередь модерации" })).toBeVisible();
   await page.getByRole("link", { name: "Открыть очередь модерации" }).click();
   await expect(page).toHaveURL(/\/moderation$/);
 
@@ -803,6 +808,9 @@ test("moderator approves a lost-pet report and filters the queue by its type", a
   );
 
   await signIn(page, MODERATOR_PROFILE.email);
+  await page.getByRole("link", { name: "Настройки" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole("link", { name: "Открыть очередь модерации" })).toBeVisible();
   await page.getByRole("link", { name: "Открыть очередь модерации" }).click();
   await expect(page).toHaveURL(/\/moderation$/);
 
@@ -899,6 +907,9 @@ test("moderator publishes a community post and filters the queue by its type", a
   );
 
   await signIn(page, MODERATOR_PROFILE.email);
+  await page.getByRole("link", { name: "Настройки" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole("link", { name: "Открыть очередь модерации" })).toBeVisible();
   await page.getByRole("link", { name: "Открыть очередь модерации" }).click();
   await expect(page).toHaveURL(/\/moderation$/);
 

@@ -44,6 +44,8 @@ function ThemeGlyph({ value }: { value: ThemePreference }) {
 export default function SettingsPage() {
   const { token, profile } = useAuth();
   const { theme, resolvedTheme, setTheme } = useTheme();
+  const canModerate = profile?.role === "MODERATOR" || profile?.role === "ADMIN";
+  const isAdmin = profile?.role === "ADMIN";
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -257,6 +259,50 @@ export default function SettingsPage() {
                   <span className="settings-row__title">Аккаунт и профиль</span>
                   <span className="settings-row__hint">
                     {profile?.email ?? "Публичный профиль, город, экспорт и удаление данных"}
+                  </span>
+                </span>
+                <span className="settings-row__chevron" aria-hidden="true">›</span>
+              </Link>
+            ) : null}
+            {canModerate ? (
+              <Link
+                className="settings-row"
+                href="/moderation"
+                aria-label="Открыть очередь модерации"
+              >
+                <span className="settings-row__icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 3.5 5 6v5.5c0 4.2 2.8 7.5 7 9 4.2-1.5 7-4.8 7-9V6l-7-2.5Z" />
+                    <path d="m9 12 2 2 4-4" />
+                  </svg>
+                </span>
+                <span className="settings-row__body">
+                  <span className="settings-row__title">Модерация</span>
+                  <span className="settings-row__hint">
+                    Очередь публикаций, отзывов, комментариев и фото
+                  </span>
+                </span>
+                <span className="settings-row__chevron" aria-hidden="true">›</span>
+              </Link>
+            ) : null}
+            {isAdmin ? (
+              <Link
+                className="settings-row"
+                href="/admin"
+                aria-label="Открыть админ-панель"
+              >
+                <span className="settings-row__icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+                    <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
+                    <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
+                    <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
+                  </svg>
+                </span>
+                <span className="settings-row__body">
+                  <span className="settings-row__title">Админ-панель</span>
+                  <span className="settings-row__hint">
+                    Пользователи, жалобы, апелляции, публикации и журнал
                   </span>
                 </span>
                 <span className="settings-row__chevron" aria-hidden="true">›</span>

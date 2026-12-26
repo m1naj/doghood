@@ -29,11 +29,14 @@ Playwright browsers are required once: `npx playwright install chromium`.
 - **Shell:** floating glass bottom dock (5 tabs, active pill, safe-area
   aware); max content width 560px; centered dock on desktop.
 - **Pages:** home dashboard (guest hero, reminders, discovery tiles), seamless
-  community feed (hairline-separated posts, full-bleed photo grid, subtle
-  reaction pills, rounded comments panel, compact action pills), modern own/
-  public profile with post grid, and token-driven restyling of all existing
-  screens via shared card/button/form/state components. No functionality was
-  removed; helper copy is clamped/hidden where non-essential.
+  community feed (hairline-separated posts, full-bleed photo grid, icon-only
+  heart/paw/comment controls with counts, three-dot `PostMenu` for delete,
+  report and block, rounded comments panel), modern own/public profile with
+  post grid, and token-driven restyling of all existing screens via shared
+  card/button/form/state components. Published own posts start with the text
+  (no «Опубликовано» badge/hint). Staff links for `/moderation` and `/admin`
+  live in `/settings` (gear), not in `/profile`. No functionality was removed;
+  helper copy is clamped/hidden where non-essential.
 - **Tests:** `tests/settings-theme.spec.ts` covers gear → settings, theme
   switch/persistence/computed color and password validation/error/success.
   Full Playwright suite: **194 passed** (mobile + desktop).

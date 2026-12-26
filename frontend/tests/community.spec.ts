@@ -241,9 +241,20 @@ test("owner reads the local feed, loads more posts, sees own statuses and delete
   const ownCards = mineSection.locator("article.post-card");
   await expect(ownCards).toHaveCount(3);
   const ownPublished = ownCards.filter({ hasText: "Моя опубликованная публикация" });
-  await expect(ownPublished).toContainText("Опубликовано");
-  await expect(ownPublished).toContainText("Опубликовано в ленте города Москва, 20 декабря 2026 г.");
-  await expect(ownPublished.getByRole("button", { name: "Удалить публикацию" })).toBeVisible();
+  // Published own posts start straight with the text: no "Опубликовано" badge
+  // or status hint, and actions live in the three-dot menu.
+  await expect(ownPublished).not.toContainText("Опубликовано");
+  await expect(ownPublished.locator(".post-card__body")).toContainText(
+    "Моя опубликованная публикация: утренняя прогулка у пруда с собакой.",
+  );
+  await expect(ownPublished.getByRole("button", { name: "Комментарии", exact: true })).toBeVisible();
+  await expect(ownPublished.getByRole("button", { name: /Поддержать/ })).toBeVisible();
+  await ownPublished.getByRole("button", { name: "Действия с публикацией" }).click();
+  await expect(
+    ownPublished.getByRole("menuitem", { name: "Удалить публикацию" }),
+  ).toBeVisible();
+  await expect(ownPublished.getByRole("menuitem", { name: "Пожаловаться" })).toHaveCount(0);
+  await ownPublished.getByRole("button", { name: "Действия с публикацией" }).click();
   const ownPending = ownCards.filter({ hasText: "Моя публикация на модерации" });
   await expect(ownPending).toContainText("На модерации");
   await expect(ownPending).toContainText(
@@ -256,8 +267,9 @@ test("owner reads the local feed, loads more posts, sees own statuses and delete
   await expect(ownRejected).toContainText("Не по теме города.");
   await expect(ownRejected.getByLabel("Текст апелляции")).toBeVisible();
 
-  // Deleting a published own post removes it from both the own list and feed.
-  await ownPublished.getByRole("button", { name: "Удалить публикацию" }).click();
+  // Deleting a published own post from the three-dot menu removes it from both lists.
+  await ownPublished.getByRole("button", { name: "Действия с публикацией" }).click();
+  await ownPublished.getByRole("menuitem", { name: "Удалить публикацию" }).click();
   await expect(page.getByText("Публикация удалена.")).toBeVisible();
   expect(deleteRequests).toEqual([`/api/v1/community/posts/${OWN_PUBLISHED.id}`]);
   await expect(ownCards).toHaveCount(2);

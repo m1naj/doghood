@@ -288,6 +288,8 @@ test("admin grants trusted status manually and revokes it even with verified pho
   });
 
   await signIn(page);
+  await page.getByRole("link", { name: "Настройки" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByRole("link", { name: "Открыть админ-панель" })).toBeVisible();
   await page.getByRole("link", { name: "Открыть админ-панель" }).click();
   await expect(page).toHaveURL(/\/admin$/);

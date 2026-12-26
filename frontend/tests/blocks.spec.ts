@@ -195,14 +195,23 @@ test("authorized user blocks a community author with confirmation, error handlin
   const otherCard = feedSection.locator("article.post-card").filter({ hasText: OTHER_POST.body });
   const thirdCard = feedSection.locator("article.post-card").filter({ hasText: THIRD_POST.body });
   await expect(otherCard).toBeVisible();
-  await expect(ownCard.getByRole("button", { name: "Заблокировать автора" })).toHaveCount(0);
-  await expect(ownCard.getByRole("button", { name: "Пожаловаться" })).toHaveCount(0);
-  await expect(otherCard.getByRole("button", { name: "Заблокировать автора" })).toBeVisible();
-  await expect(thirdCard.getByRole("button", { name: "Заблокировать автора" })).toBeVisible();
+  // Secondary actions live in each post's three-dot menu.
+  const ownMenuTrigger = ownCard.getByRole("button", { name: "Действия с публикацией" });
+  await ownMenuTrigger.click();
+  await expect(ownCard.getByRole("menuitem", { name: "Удалить публикацию" })).toBeVisible();
+  await expect(ownCard.getByRole("menuitem", { name: "Пожаловаться" })).toHaveCount(0);
+  await expect(ownCard.getByRole("menuitem", { name: "Заблокировать автора" })).toHaveCount(0);
+  await ownMenuTrigger.click();
+
+  await expect(otherCard.getByRole("button", { name: "Действия с публикацией" })).toBeVisible();
+  await expect(thirdCard.getByRole("button", { name: "Действия с публикацией" })).toBeVisible();
+  await expect(otherCard.getByRole("button", { name: "Заблокировать автора" })).toHaveCount(0);
+  await otherCard.getByRole("button", { name: "Действия с публикацией" }).click();
+  await expect(otherCard.getByRole("menuitem", { name: "Пожаловаться" })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   // Opening the confirmation and cancelling sends no request.
-  await otherCard.getByRole("button", { name: "Заблокировать автора" }).click();
+  await otherCard.getByRole("menuitem", { name: "Заблокировать автора" }).click();
   const confirm = otherCard.getByRole("group", {
     name: "Подтверждение блокировки автора",
   });
@@ -213,7 +222,8 @@ test("authorized user blocks a community author with confirmation, error handlin
   expect(blockAttempts).toBe(0);
 
   // Server error is shown inline; retry succeeds and reloads the feed without the author's posts.
-  await otherCard.getByRole("button", { name: "Заблокировать автора" }).click();
+  await otherCard.getByRole("button", { name: "Действия с публикацией" }).click();
+  await otherCard.getByRole("menuitem", { name: "Заблокировать автора" }).click();
   await confirm.getByRole("button", { name: "Заблокировать", exact: true }).click();
   await expect(
     confirm.getByText("Не удалось выполнить запрос. Попробуйте ещё раз."),
@@ -234,7 +244,10 @@ test("authorized user blocks a community author with confirmation, error handlin
   await expect(feedSection.getByText(OTHER_POST.body)).toHaveCount(0);
   await expect(feedSection.getByText(OWN_POST.body)).toBeVisible();
   await expect(feedSection.getByText(THIRD_POST.body)).toBeVisible();
-  await expect(feedSection.getByRole("button", { name: "Заблокировать автора" })).toHaveCount(1);
+  await expect(feedSection.getByRole("button", { name: "Заблокировать автора" })).toHaveCount(0);
+  await thirdCard.getByRole("button", { name: "Действия с публикацией" }).click();
+  await expect(thirdCard.getByRole("menuitem", { name: "Заблокировать автора" })).toBeVisible();
+  await thirdCard.getByRole("button", { name: "Действия с публикацией" }).click();
   expect(blockAttempts).toBe(2);
   expect(feedRequests.length).toBeGreaterThanOrEqual(2);
   await expectNoHorizontalOverflow(page);

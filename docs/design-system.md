@@ -71,8 +71,11 @@ public profile (`/u/{username}`, self only) and `/profile` (account editor).
    (topics × email/Push, device subscriptions, remove-all), preserving all
    existing functionality; guests are sent to `/login?next=/notifications`.
 4. **Аккаунт и профиль** — link to `/profile` (public profile editor, city,
-   Telegram phone/trusted status, export, family, moderation/admin, delete).
+   Telegram phone/trusted status, export, family, delete).
 5. **Заблокированные авторы** — link to `/blocks`.
+6. **Staff links (moved from `/profile`):** `MODERATOR`/`ADMIN` see
+   «Модерация» → `/moderation`; `ADMIN` also sees «Админ-панель» → `/admin`.
+   Regular users never see these rows; `/profile` no longer duplicates them.
 
 ## 4. Navigation and key screens
 
@@ -88,11 +91,17 @@ public profile (`/u/{username}`, self only) and `/profile` (account editor).
   собаки). All previous paths remain reachable and mobile/desktop tests pass.
 - **Feed (`/community`):** seamless Instagram/VK-style list: no card wrapper per
   post, hairline dividers, author chip + date, readable 15px body, edge-to-edge
-  photo grid (1 photo 4:5, multiple 1:1 tiles, 20px outer radius), subtle
-  reaction pills, inline comments panel with rounded composer, small pills for
-  «Пожаловаться»/«Заблокировать автора». «Мои публикации» and «Мои
-  комментарии» remain below in quieter sections so all moderation statuses,
-  delete/photo actions and appeal/report flows stay available.
+  photo grid (1 photo 4:5, multiple 1:1 tiles, 20px outer radius), inline
+  comments panel. Under each post there are only icons: heart (SUPPORT), paw
+  (PAW) with numeric counts and a comment bubble — no visible
+  «Поддержать»/«Лапа» labels. Secondary actions live in a three-dot menu at the
+  top-right of every post: own posts get «Удалить публикацию»; other authors'
+  posts get «Пожаловаться» and «Заблокировать автора», opening the report form
+  or block confirmation inline below the post. Published own posts in «Мои
+  публикации» show the text immediately (no «Опубликовано» badge or hint),
+  expose the same three-dot delete menu and, once published, the same reaction
+  and comment icons; pending/rejected posts keep their status, explanation and
+  appeal UI. «Мои комментарии» remains below with its existing actions.
 - **Public/own profile (`/u/{username}`):** gradient-tinted identity card,
   76px avatar, badges, bio, three-stat row, single column of pill actions,
   2/3-column post grid; own profile shows gear → `/settings`.
