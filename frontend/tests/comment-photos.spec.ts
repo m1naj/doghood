@@ -247,7 +247,7 @@ test("regular user attaches photos to a pending comment, validates, retries and 
     commentsPanel.getByText("Комментариев пока нет. Напишите первый комментарий."),
   ).toBeVisible();
 
-  const photoInput = commentsPanel.getByLabel("Фото к комментарию (необязательно, до 2)");
+  const photoInput = commentsPanel.getByLabel("Прикрепить фото к комментарию");
   const bodyInput = commentsPanel.getByLabel("Комментарий", { exact: true });
   const submit = commentsPanel.getByRole("button", { name: "Отправить комментарий" });
 
@@ -440,7 +440,7 @@ test("trusted author publishes a comment with photos immediately and feed commen
     .getByLabel("Комментарий", { exact: true })
     .fill("Доверенный комментарий с двумя фото.");
   await commentsPanel
-    .getByLabel("Фото к комментарию (необязательно, до 2)")
+    .getByLabel("Прикрепить фото к комментарию")
     .setInputFiles([
       { name: "trusted-a.png", mimeType: "image/png", buffer: PNG_BYTES },
       { name: "trusted-b.png", mimeType: "image/png", buffer: PNG_BYTES },

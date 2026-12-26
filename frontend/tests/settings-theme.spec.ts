@@ -55,7 +55,10 @@ async function json(route: Route, status: number, body?: unknown): Promise<void>
   });
 }
 
-async function mockOwnerSession(page: Page): Promise<void> {
+async function mockOwnerSession(
+  page: Page,
+  onMe?: (authorization: string | undefined) => void,
+): Promise<void> {
   await page.route("**/api/v1/auth/login", async (route) => {
     if (await preflight(route)) return;
     await json(route, 200, {
@@ -67,6 +70,7 @@ async function mockOwnerSession(page: Page): Promise<void> {
   });
   await page.route(/\/api\/v1\/me$/, async (route) => {
     if (await preflight(route)) return;
+    onMe?.(route.request().headers()["authorization"]);
     await json(route, 200, OWNER_PROFILE);
   });
 }
@@ -96,7 +100,8 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 test("owner opens settings from the profile gear, switches themes and the choice persists", async ({
   page,
 }) => {
-  await mockOwnerSession(page);
+  const meAuthHeaders: Array<string | undefined> = [];
+  await mockOwnerSession(page, (authorization) => meAuthHeaders.push(authorization));
   await signIn(page);
 
   await expect(
@@ -142,7 +147,8 @@ test("owner opens settings from the profile gear, switches themes and the choice
     .poll(() => page.evaluate(() => localStorage.getItem("doghood-theme")))
     .toBe("light");
 
-  // A reload keeps the selected light theme; settings are available without a session.
+  // A reload keeps both the selected light theme and the signed-in session
+  // (sessionStorage token revalidated via GET /api/v1/me).
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect(page.getByRole("button", { name: /Светлая/ })).toHaveAttribute(
@@ -150,6 +156,11 @@ test("owner opens settings from the profile gear, switches themes and the choice
     "true",
   );
   await expect(page.getByRole("heading", { level: 1, name: "Настройки" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Изменить пароль" })).toBeVisible();
+  await expect(
+    page.getByText("Войдите в аккаунт, чтобы сменить пароль."),
+  ).toHaveCount(0);
+  expect(meAuthHeaders).toContain("Bearer settings-e2e-token");
   await expectNoHorizontalOverflow(page);
 });
 

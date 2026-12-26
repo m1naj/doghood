@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
+import { PhotoAttachButton } from "@/components/PhotoAttachButton";
 import { PostPhotoGrid } from "@/components/PostPhotoGrid";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
@@ -289,21 +290,14 @@ export default function NewCommunityPostPage() {
             </div>
 
             <div className="form-field">
-              <label htmlFor="community-photos">Фото к публикации (необязательно, до 4)</label>
-              <input
-                ref={fileInputRef}
+              <PhotoAttachButton
                 id="community-photos"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                multiple
+                inputRef={fileInputRef}
+                label="Прикрепить фото к публикации"
+                count={selectedFiles.length}
                 disabled={submitting}
-                onChange={(event) => handleFilesChange(event.target.files)}
+                onChange={handleFilesChange}
               />
-              <p className="form-hint">
-                JPEG, PNG или WebP, до 4 файлов и не больше 10 МБ каждый. Сервер проверит
-                файлы антивирусом и удалит EXIF/GPS и комментарии перед приватным хранением.
-                {selectedFiles.length > 0 ? ` Выбрано: ${selectedFiles.length}.` : ""}
-              </p>
               {fileError ? (
                 <p className="form-error" role="alert">
                   {fileError}

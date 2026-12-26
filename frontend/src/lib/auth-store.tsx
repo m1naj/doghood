@@ -4,6 +4,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -31,18 +32,69 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+/** Session-scoped bearer token: survives reload/navigation in the tab, clears on tab close. */
+export const SESSION_TOKEN_KEY = "doghood-session-token";
+
+function readSessionToken(): string | null {
+  try {
+    const value = window.sessionStorage.getItem(SESSION_TOKEN_KEY);
+    return value && value.trim().length > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionToken(token: string): void {
+  try {
+    window.sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+  } catch {
+    // Storage may be unavailable (private mode); the in-memory session still works.
+  }
+}
+
+function clearSessionToken(): void {
+  try {
+    window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
 function unauthenticated(): ApiError {
   return new ApiError(0, "unauthenticated", "Войдите в аккаунт");
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  // The token deliberately lives only here: no localStorage, no cookie, no analytics.
   const [token, setToken] = useState<string | null>(null);
   const [profile, setProfile] = useState<OwnerProfile | null>(null);
 
   const setSession = useCallback((response: AuthResponse) => {
+    writeSessionToken(response.token);
     setToken(response.token);
     setProfile(response.profile);
+  }, []);
+
+  // Restore the tab session after a reload or hard navigation and validate it
+  // against /api/v1/me (expired/revoked tokens are discarded silently).
+  useEffect(() => {
+    let cancelled = false;
+    const saved = readSessionToken();
+    if (!saved) return;
+    api
+      .getMe(saved)
+      .then((restoredProfile) => {
+        if (cancelled || readSessionToken() !== saved) return;
+        setToken(saved);
+        setProfile(restoredProfile);
+      })
+      .catch(() => {
+        if (!cancelled && readSessionToken() === saved) {
+          clearSessionToken();
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const signIn = useCallback(async (email: string, password: string) => {
@@ -66,6 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (token) {
       await api.logout(token).catch(() => undefined);
     }
+    clearSessionToken();
     setToken(null);
     setProfile(null);
   }, [token]);
@@ -94,7 +147,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const deleteAccount = useCallback(async (password: string, confirmation: string) => {
     if (!token) throw unauthenticated();
     await api.deleteAccount(token, password, confirmation);
-    // The server has already revoked all sessions; drop the in-memory token too.
+    // The server has already revoked all sessions; drop the local session too.
+    clearSessionToken();
     setToken(null);
     setProfile(null);
   }, [token]);

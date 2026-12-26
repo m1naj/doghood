@@ -6,6 +6,7 @@ import { api, errorMessage, type Attachment, type CommunityComment } from "@/lib
 import { formatPlaceDate } from "@/lib/place-format";
 import { AuthorLink } from "@/components/AuthorLink";
 import { BlockAuthorAction } from "@/components/BlockAuthorAction";
+import { PhotoAttachButton } from "@/components/PhotoAttachButton";
 import { PostPhotoGrid } from "@/components/PostPhotoGrid";
 import { ReactionBar } from "@/components/ReactionBar";
 import { ReportForm } from "@/components/ReportForm";
@@ -419,21 +420,14 @@ export function CommunityComments({
                 </p>
               </div>
               <div className="form-field">
-                <label htmlFor={photoInputId}>Фото к комментарию (необязательно, до 2)</label>
-                <input
-                  ref={photoInputRef}
+                <PhotoAttachButton
                   id={photoInputId}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  multiple
+                  inputRef={photoInputRef}
+                  label="Прикрепить фото к комментарию"
+                  count={selectedPhotos.length}
                   disabled={busy}
-                  onChange={(event) => handlePhotoFiles(event.target.files)}
+                  onChange={handlePhotoFiles}
                 />
-                <p className="form-hint">
-                  JPEG, PNG или WebP, до 2 файлов и не больше 10 МБ каждый. Сервер проверит
-                  файлы антивирусом и удалит EXIF/GPS и комментарии перед приватным хранением.
-                  {selectedPhotos.length > 0 ? ` Выбрано: ${selectedPhotos.length}.` : ""}
-                </p>
                 {selectedPhotos.length > 0 ? (
                   <ul className="post-photo-files" aria-label="Выбранные фото к комментарию">
                     {selectedPhotos.map((file, index) => (

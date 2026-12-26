@@ -527,9 +527,12 @@ Verification returns the same `AuthResponse` as login (`token`, `tokenType`,
 `expiresAt`, `profile` with `emailVerified: true`). Use that `token` as
 `Authorization: Bearer <token>`. Logging in before confirmation returns
 `403 {"code":"email_not_verified", ...}` and issues no session. In the browser
-the token is kept only in React memory — no localStorage, no cookie. A page
-reload therefore signs the user out; this is an intentional slice-2 limitation
-until the product auth decision is made.
+the bearer token is kept in tab-scoped `sessionStorage["doghood-session-token"]`
+(no `localStorage`, no cookie, no analytics); it survives page reloads and hard
+navigations in the same tab and is validated on boot via `GET /api/v1/me`.
+Invalid/expired tokens are discarded silently; logout, account deletion and
+closing the tab clear it. To keep a tab logged in across closures the product
+would need an httpOnly-cookie session decision (still open).
 
 ### Email confirmation (P0-1)
 
@@ -2240,7 +2243,13 @@ until the product auth decision is made.
   empty to disable Telegram (`503 telegram_unavailable`). Production requires
   a bot from BotFather and registering the public HTTPS webhook with
   `setWebhook` (`url=https://<host>/api/v1/telegram/webhook`,
-  `secret_token=<DOG_TELEGRAM_WEBHOOK_SECRET>`). The bot token is sent only to
+  `secret_token=<DOG_TELEGRAM_WEBHOOK_SECRET>`). Helper:
+  `node scripts/ops/telegram-webhook.mjs info|set --url https://<host>/api/v1/telegram/webhook|delete`
+  reads the token/secret from `.env`/environment, never prints them, and shows
+  the current webhook URL host/pending updates/last error. The Bot API
+  `sendMessage` payload (`keyboard[0][0]` with `text="Поделиться номером"`,
+  `request_contact=true`, `resize_keyboard`, `one_time_keyboard`) is covered by
+  `TelegramBotApiClientTest` against a local HTTP stub. The bot token is sent only to
   the Bot API base URL and never logged; live checks replace the API with a
   local stub via `DOG_TELEGRAM_API_BASE_URL`.
 - **Frontend:** `/profile` «Телефон и доверенный автор» now calls the Telegram
@@ -3031,12 +3040,27 @@ until the product auth decision is made.
   (`SUPPORT`), paw (`PAW`) with numeric counts and a comment-bubble toggle —
   no visible «Поддержать»/«Лапа» text labels. Own published posts in «Мои
   публикации» also show the same reaction/comment icons.
-- **Docs/tests:** visual system, tokens, UX decisions and open design follow-ups
+- **Session/attachments/Telegram follow-up:** the bearer token is stored in
+  tab-scoped `sessionStorage["doghood-session-token"]` and revalidated via
+  `GET /api/v1/me` on boot, so reloads/hard navigations in the same tab keep the
+  user signed in (logout, deletion and tab close clear it; expired/revoked
+  tokens are dropped silently). Post/comment photo attachment uses a paperclip
+  icon (`PhotoAttachButton`) with the native file input visually hidden; the
+  verbose «Фото к комментарию…»/format-and-size hint copy was removed (selected
+  count/filenames and validation/upload errors remain). Telegram phone flow:
+  `TelegramBotApiClient` now throws a token-free error on non-2xx Bot API
+  responses, `TelegramBotApiClientTest` verifies the actual `sendMessage`
+  payload (`keyboard[0][0]` «Поделиться номером» + `request_contact=true`), and
+  `scripts/ops/telegram-webhook.mjs info|set|delete` helps register/inspect
+  the public HTTPS webhook (local backend previously created a deep link but
+  never received `/start <token>` because no public webhook was configured).
+- **Tests/audit:** visual system, tokens, UX decisions and open design follow-ups
   are in `docs/design-system.md`. Playwright adds
   `tests/settings-theme.spec.ts` (gear → settings, theme computed color and
   persistence after reload, password validation/error/success); full suite
   passed **194 tests** (mobile + desktop), frontend typecheck/lint/build clean,
-  backend full verify passed **133 tests** (includes password change). No
+  backend full verify passed **136 tests** (includes password change and
+  `TelegramBotApiClientTest`). No
   server-side permissions changed beyond the new password endpoint and rate
   limit rule.
 

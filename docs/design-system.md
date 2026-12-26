@@ -25,7 +25,7 @@ unchanged unless noted.
   of stacked cards, long helper copy is clamped or hidden where not essential,
   secondary destructive/reporting actions are small pills.
 
-## 2. Theme system
+## 2. Theme system and session persistence
 
 - **Tokens:** `frontend/src/design-system/tokens.css` defines every color,
   spacing, radius, typography, shadow and navigation token for light; the same
@@ -42,6 +42,11 @@ unchanged unless noted.
   choices apply immediately, cross-tab storage changes stay in sync, and the
   meta `theme-color` follows the resolved theme. OS/browser controls inherit
   `color-scheme` for native inputs/scrollbars.
+- **Session:** the bearer token is stored in tab-scoped
+  `sessionStorage["doghood-session-token"]` by `AuthProvider` and revalidated
+  with `GET /api/v1/me` after reload/hard navigation, so client-side and full
+  page transitions no longer drop the logged-in user (logout, deletion, expired
+  tokens and closing the tab clear it).
 - **Tests:** Playwright `tests/settings-theme.spec.ts` switches dark/light,
   checks `data-theme`, computed `--color-bg` (`#0b100e`), `localStorage`
   persistence across reload and mobile+desktop overflow; existing pages were
@@ -105,6 +110,12 @@ public profile (`/u/{username}`, self only) and `/profile` (account editor).
 - **Public/own profile (`/u/{username}`):** gradient-tinted identity card,
   76px avatar, badges, bio, three-stat row, single column of pill actions,
   2/3-column post grid; own profile shows gear → `/settings`.
+- **Photo attachment UI:** posts and comments use a compact paperclip icon
+  button (`PhotoAttachButton`) that opens the hidden native file picker; there
+  is no visible «Выбрать файл» control and no format/size helper paragraph
+  (`Фото к комментарию (необязательно, до 2)`, `JPEG, PNG или WebP…` are
+  removed). Selected files still show as compact filename chips/count, and
+  validation/upload/retry errors remain visible.
 - **Other pages:** every screen receives the new header, card, button, form,
   badge, pill and empty/error/loading language through shared tokens/CSS:
   map/places, lost pets, dogs catalogue, family, notifications, blocks,
@@ -113,8 +124,9 @@ public profile (`/u/{username}`, self only) and `/profile` (account editor).
 
 ## 5. Tests and verification
 
-- Backend `./mvnw -B verify`: **133 tests** (includes new
-  `ChangePasswordIntegrationTest`), 0 failures/errors.
+- Backend `./mvnw -B verify`: **136 tests** (includes
+  `ChangePasswordIntegrationTest` and `TelegramBotApiClientTest`), 0
+  failures/errors.
 - Frontend `npm run build`, `npm run typecheck`, `npm run lint`: clean.
 - Full Playwright: **194 tests passed** (mobile + desktop), including
   `settings-theme.spec.ts` (gear → settings, theme persistence, password

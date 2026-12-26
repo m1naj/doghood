@@ -157,6 +157,14 @@ code alone:
 5. **Media/AV operations:** production ClamAV (or provider) signature update
    monitoring, quarantine retention/purge policy and human media moderation
    staffing; these are documented as open in `launch-readiness.md`.
+6. **Telegram phone verification:** in local development the backend is not
+   reachable from Telegram servers; register a public HTTPS webhook before
+   testing the bot:
+   `node scripts/ops/telegram-webhook.mjs set --url https://<public-host>/api/v1/telegram/webhook`
+   (secret comes from `DOG_TELEGRAM_WEBHOOK_SECRET`; `info` shows pending
+   updates and the last delivery error without printing secrets). The
+   `request_contact` «Поделиться номером» button is sent only after Telegram
+   delivers `/start <token>` to the webhook.
 
 ## 5. Related checks
 

@@ -523,8 +523,9 @@ test("owner attaches photos on post creation, validates count and retries a fail
   await openMainTab(page, "Сообщество");
   await page.getByRole("link", { name: "Написать пост" }).click();
   await expect(page).toHaveURL(/\/community\/new$/);
-  const photoInput = page.getByLabel("Фото к публикации (необязательно, до 4)");
-  await expect(photoInput).toBeVisible();
+  const photoInput = page.getByLabel("Прикрепить фото к публикации");
+  await expect(photoInput).toBeAttached();
+  await expect(page.locator(".photo-attach__button")).toBeVisible();
   await expect(photoInput).toHaveAttribute("multiple", "");
 
   // Client-side limit rejects more than four selected files before creating a post.

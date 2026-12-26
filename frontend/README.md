@@ -36,7 +36,11 @@ Playwright browsers are required once: `npx playwright install chromium`.
   card/button/form/state components. Published own posts start with the text
   (no «Опубликовано» badge/hint). Staff links for `/moderation` and `/admin`
   live in `/settings` (gear), not in `/profile`. No functionality was removed;
-  helper copy is clamped/hidden where non-essential.
+  helper copy is clamped/hidden where non-essential. Follow-up pass added
+  tab-scoped `sessionStorage` session restore (reload/hard navigation keeps the
+  signed-in user after `/api/v1/me` validation), paperclip-only photo
+  attachment without format helper copy, and the Telegram webhook helper
+  script plus Bot API payload test.
 - **Tests:** `tests/settings-theme.spec.ts` covers gear → settings, theme
   switch/persistence/computed color and password validation/error/success.
   Full Playwright suite: **194 passed** (mobile + desktop).

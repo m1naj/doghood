@@ -44,6 +44,9 @@ Every Next.js response sends:
 - **Authentication:** email + password with BCrypt, email confirmation required
   before login, opaque bearer sessions with server-side expiry/revocation,
   unverified accounts cannot obtain a session; no token in localStorage/cookies.
+  The bearer token lives in tab-scoped `sessionStorage` (survives reload/hard
+  navigation in the same tab, revalidated via `GET /api/v1/me`; cleared on
+  logout, deletion and tab close).
 - **Authorization/IDOR:** server-side ownership checks and integration tests
   across dogs, health/attachments, household roles, lost pets, community
   posts/comments/photos/reactions, place suggestions/reviews/comments/photos,

@@ -450,8 +450,11 @@ replaces them. They do not override the product decisions above.
 ### Slice 2 assumptions
 
 - Sessions are opaque random tokens; only their SHA-256 hashes are stored.
-- The browser keeps the token in React memory only (no `localStorage`, cookie or
-  analytics). Reloading the page signs the user out.
+- The browser keeps the bearer token in tab-scoped
+  `sessionStorage["doghood-session-token"]` (no `localStorage`, cookie or
+  analytics). It survives reloads/hard navigations in the same tab and is
+  revalidated with `GET /api/v1/me`; logout, deletion and closing the tab clear
+  it. A persistent cross-restart session would need an httpOnly-cookie decision.
 - Logout revokes only the current session; there is no "log out everywhere" yet.
 - The city list is four featured test cities by default with search across all
   cities of Russia; launch city Новосибирск is decided, implementation changes

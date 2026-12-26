@@ -89,9 +89,19 @@ public class TelegramBotApiClient implements TelegramBotClient {
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(payload)))
                     .build();
-            httpClient.send(request, HttpResponse.BodyHandlers.discarding());
+            HttpResponse<String> response = httpClient.send(
+                    request,
+                    HttpResponse.BodyHandlers.ofString()
+            );
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                // Generic status only: never include URL/token/chat ids in errors or logs.
+                throw new IllegalStateException(
+                        "Telegram sendMessage failed with HTTP " + response.statusCode());
+            }
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
+        } catch (IllegalStateException exception) {
+            throw exception;
         } catch (Exception exception) {
             // Best-effort reply: the verification outcome is already persisted and
             // must not fail or expose Telegram/token details in logs.
