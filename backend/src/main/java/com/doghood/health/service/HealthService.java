@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -54,6 +55,26 @@ public class HealthService {
         Integer weightGrams = weightGramsFor(type, request.weightKg());
         String notes = normalizeOptional(request.notes());
 
+        String clinicName = normalizeOptional(request.clinicName());
+        String vetName = normalizeOptional(request.vetName());
+        String visitReason = normalizeOptional(request.visitReason());
+        String recommendations = normalizeOptional(request.recommendations());
+        String vaccineName = normalizeOptional(request.vaccineName());
+        validateTypeSpecificFields(
+                type,
+                request.eventDate(),
+                clinicName,
+                vetName,
+                visitReason,
+                recommendations,
+                request.costRub(),
+                vaccineName,
+                request.nextDueDate()
+        );
+        BigDecimal costRub = request.costRub() == null
+                ? null
+                : request.costRub().setScale(2, RoundingMode.HALF_UP);
+
         AttachmentDetails attachment = null;
         if (request.attachmentId() != null) {
             attachment = attachments.requireOwnedHealthAttachment(owner, dogId, request.attachmentId());
@@ -69,6 +90,13 @@ public class HealthService {
                 request.eventDate(),
                 notes,
                 weightGrams,
+                clinicName,
+                vetName,
+                visitReason,
+                recommendations,
+                costRub,
+                vaccineName,
+                request.nextDueDate(),
                 attachment == null ? null : attachment.id(),
                 owner.userId(),
                 Instant.now()
@@ -144,6 +172,34 @@ public class HealthService {
         return normalized.isEmpty() ? null : normalized;
     }
 
+    private void validateTypeSpecificFields(
+            HealthEventType type,
+            java.time.LocalDate eventDate,
+            String clinicName,
+            String vetName,
+            String visitReason,
+            String recommendations,
+            BigDecimal costRub,
+            String vaccineName,
+            java.time.LocalDate nextDueDate
+    ) {
+        boolean hasVisitFields = clinicName != null || vetName != null || visitReason != null
+                || recommendations != null || costRub != null;
+        if (hasVisitFields && type != HealthEventType.VISIT) {
+            throw new HealthEventValidationException();
+        }
+        boolean hasVaccineFields = vaccineName != null || nextDueDate != null;
+        if (hasVaccineFields && type != HealthEventType.VACCINATION) {
+            throw new HealthEventValidationException();
+        }
+        if (nextDueDate != null && nextDueDate.isBefore(eventDate)) {
+            throw new HealthEventValidationException();
+        }
+        if (costRub != null && costRub.signum() < 0) {
+            throw new HealthEventValidationException();
+        }
+    }
+
     private HealthEventResponse toResponse(HealthEvent event, AttachmentDetails attachment) {
         AttachmentResponse attachmentResponse =
                 attachment == null ? null : attachments.toResponse(attachment);
@@ -162,6 +218,13 @@ public class HealthService {
                 event.getEventDate(),
                 event.getNotes(),
                 weightKg,
+                event.getClinicName(),
+                event.getVetName(),
+                event.getVisitReason(),
+                event.getRecommendations(),
+                event.getCostRub(),
+                event.getVaccineName(),
+                event.getNextDueDate(),
                 attachmentResponse,
                 event.getCreatedAt()
         );

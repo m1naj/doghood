@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { DogMap } from "@/components/DogMap";
+import { DogMap, type DogMapLostPet } from "@/components/DogMap";
 import { PublicCityChooser } from "@/components/PublicCityChooser";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
@@ -106,6 +106,12 @@ export default function MapPage() {
   const [geocodeFormError, setGeocodeFormError] = useState<string | null>(null);
   const geocodeRequestSeq = useRef(0);
 
+  const [showLostPets, setShowLostPets] = useState(false);
+  const [lostPets, setLostPets] = useState<DogMapLostPet[]>([]);
+  const [lostPetsStatus, setLostPetsStatus] = useState<LoadStatus>("idle");
+  const [lostPetsError, setLostPetsError] = useState<string | null>(null);
+  const [lostPetsReloadKey, setLostPetsReloadKey] = useState(0);
+
   const [results, setResults] = useState<PlaceSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [searchStatus, setSearchStatus] = useState<SearchStatus>("idle");
@@ -135,6 +141,41 @@ export default function MapPage() {
       cancelled = true;
     };
   }, [token, needsOnboarding, categoriesReloadKey]);
+
+  useEffect(() => {
+    if (!showLostPets || !activeCityId) return;
+    let cancelled = false;
+    api
+      .getLostPetReports(token, { cityId: activeCityId, limit: 50, offset: 0 })
+      .then((response) => {
+        if (cancelled) return;
+        setLostPets(
+          response.items.flatMap((report) =>
+            report.approxLat !== null && report.approxLon !== null
+              ? [
+                  {
+                    id: report.id,
+                    reportType: report.reportType,
+                    petName: report.petName,
+                    approximateArea: report.approximateArea,
+                    lat: report.approxLat,
+                    lon: report.approxLon,
+                  },
+                ]
+              : [],
+          ),
+        );
+        setLostPetsStatus("ready");
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        setLostPetsError(errorMessage(cause));
+        setLostPetsStatus("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showLostPets, activeCityId, token, lostPetsReloadKey]);
 
   async function executeSearch(
     snapshot: SearchSnapshot,
@@ -418,6 +459,11 @@ export default function MapPage() {
           selectedCity={publicCity}
           onSelect={(nextCity) => {
             setPublicCity(nextCity);
+            if (showLostPets) {
+              setLostPets([]);
+              setLostPetsStatus("loading");
+              setLostPetsError(null);
+            }
             setAnchor(null);
             setActiveSearch(null);
             setResults([]);
@@ -582,10 +628,61 @@ export default function MapPage() {
               Карта OpenStreetMap
             </h2>
             <p className="form-hint">
-              Маркеры показывают точку поиска и найденные места. Нажмите на маркер, чтобы
-              открыть карточку места. Масштаб меняется кнопками карты; прокрутка страницы
-              не перехватывается.
+              Маркеры показывают точку поиска, найденные места и — по желанию — активные
+              объявления о потеряшках. Нажмите на маркер, чтобы открыть карточку. Масштаб
+              меняется кнопками карты; прокрутка страницы не перехватывается.
             </p>
+            <div className="map-lost-toggle">
+              <label className="checkbox-field">
+                <input
+                  type="checkbox"
+                  checked={showLostPets}
+                  onChange={(event) => {
+                    const checked = event.target.checked;
+                    setShowLostPets(checked);
+                    setLostPetsError(null);
+                    if (!checked) {
+                      setLostPets([]);
+                      setLostPetsStatus("idle");
+                    } else if (activeCityId) {
+                      setLostPets([]);
+                      setLostPetsStatus("loading");
+                    } else {
+                      setLostPetsStatus("idle");
+                    }
+                  }}
+                />
+                <span>Показать активные объявления о потеряшках</span>
+              </label>
+              {showLostPets && !activeCityId ? (
+                <p className="form-hint">Сначала выберите город.</p>
+              ) : null}
+              {showLostPets && activeCityId && lostPetsStatus === "loading" ? (
+                <p className="form-hint" role="status">Загружаем объявления…</p>
+              ) : null}
+              {showLostPets && activeCityId && lostPetsStatus === "error" ? (
+                <p className="form-error" role="alert">
+                  Не удалось загрузить объявления: {lostPetsError ?? "попробуйте ещё раз."}{" "}
+                  <button
+                    type="button"
+                    className="button button--secondary"
+                    onClick={() => {
+                      setLostPetsError(null);
+                      setLostPetsStatus("loading");
+                      setLostPetsReloadKey((key) => key + 1);
+                    }}
+                  >
+                    Повторить
+                  </button>
+                </p>
+              ) : null}
+              {showLostPets && activeCityId && lostPetsStatus === "ready" ? (
+                <p className="form-hint" role="status">
+                  На карте объявлений: {lostPets.length}. Показаны только объявления с
+                  приблизительными координатами; точное местоположение не публикуется.
+                </p>
+              ) : null}
+            </div>
           </div>
           <DogMap
             center={mapFocus}
@@ -597,6 +694,7 @@ export default function MapPage() {
               lat: place.lat,
               lon: place.lon,
             }))}
+            lostPets={showLostPets ? lostPets : []}
           />
           <p className="form-hint map-meta">
             Карта и поиск адресов: OpenStreetMap (ODbL).{" "}

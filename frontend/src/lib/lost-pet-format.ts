@@ -56,6 +56,20 @@ export function formatApproxCoordinates(lat: number | null, lon: number | null):
   return `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
 }
 
+/** Local date and time for the incident (stored as an instant on the server). */
+export function formatEventDateTime(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
 /** Rounds coordinates to two decimals in the browser before they are ever sent. */
 export function roundCoarseCoordinate(value: number): number {
   const rounded = Math.round(value * 100) / 100;

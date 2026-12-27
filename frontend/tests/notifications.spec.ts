@@ -77,6 +77,16 @@ async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Email").fill(PROFILE.email);
   await page.getByLabel("Пароль").fill("Sup3rSecret!");
   await page.getByRole("button", { name: "Войти" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  const profileLink = page.getByRole("link", { name: "Профиль", exact: true });
+  const profileLinkHref = await profileLink.getAttribute("href");
+  if (profileLinkHref === "/profile") {
+    await profileLink.click();
+  } else {
+    await page.getByRole("link", { name: "Настройки", exact: true }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await page.getByRole("link", { name: /Аккаунт и профиль/ }).click();
+  }
   await expect(page).toHaveURL(/\/profile$/);
 }
 

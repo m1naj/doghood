@@ -7,6 +7,8 @@ public enum RateLimitRule {
     LOGIN_EMAIL("login-email"),
     RESEND_IP("resend-ip"),
     RESEND_EMAIL("resend-email"),
+    PASSWORD_RESET_IP("password-reset-ip"),
+    PASSWORD_RESET_EMAIL("password-reset-email"),
     VERIFY_IP("verify-ip"),
     PUBLIC_READ("public-read"),
     PUBLIC_DOG_CARD("public-dog-card"),

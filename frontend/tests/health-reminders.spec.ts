@@ -112,6 +112,16 @@ async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Email").fill(OWNER_PROFILE.email);
   await page.getByLabel("Пароль").fill("Sup3rSecret!");
   await page.getByRole("button", { name: "Войти" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  const profileLink = page.getByRole("link", { name: "Профиль", exact: true });
+  const profileLinkHref = await profileLink.getAttribute("href");
+  if (profileLinkHref === "/profile") {
+    await profileLink.click();
+  } else {
+    await page.getByRole("link", { name: "Настройки", exact: true }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await page.getByRole("link", { name: /Аккаунт и профиль/ }).click();
+  }
   await expect(page).toHaveURL(/\/profile$/);
 }
 
@@ -133,7 +143,27 @@ test("owner keeps health journal with attachment and recurring reminders, home s
   const reminderId = "66666666-6666-4666-8666-666666666666";
   const eventId = "77777777-7777-4777-8777-777777777777";
 
+  const MEMBER_ID = "99999999-9999-4999-8999-999999999999";
   await mockLogin(page);
+  await page.route("**/api/v1/household", async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() !== "GET") {
+      await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+      return;
+    }
+    await json(route, 200, {
+      members: [
+        {
+          userId: MEMBER_ID,
+          email: "member@example.com",
+          role: "MEMBER",
+          joinedAt: "2026-12-20T10:00:00Z",
+        },
+      ],
+      invitations: [],
+      sharedWithMe: [],
+    });
+  });
   await page.route(`**/api/v1/dogs/${DOG_ID}`, async (route) => {
     if (await preflight(route)) return;
     if (route.request().method() === "GET") {
@@ -175,6 +205,13 @@ test("owner keeps health journal with attachment and recurring reminders, home s
         eventDate: input.eventDate,
         notes: input.notes ?? null,
         weightKg: input.weightKg ?? null,
+        clinicName: input.clinicName ?? null,
+        vetName: input.vetName ?? null,
+        visitReason: input.visitReason ?? null,
+        recommendations: input.recommendations ?? null,
+        costRub: input.costRub ?? null,
+        vaccineName: input.vaccineName ?? null,
+        nextDueDate: input.nextDueDate ?? null,
         attachment: input.attachmentId ? HEALTH_ATTACHMENT : null,
         createdAt: "2026-12-22T10:10:00Z",
       };
@@ -211,6 +248,11 @@ test("owner keeps health journal with attachment and recurring reminders, home s
         dueAt: "2099-01-31T06:00:00Z",
         timeZone: "Europe/Moscow",
         recurrence: reminderRequest.recurrence,
+        category: reminderRequest.category ?? "OTHER",
+        details: reminderRequest.details ?? null,
+        assigneeUserId: reminderRequest.assigneeUserId ?? null,
+        assigneeEmail:
+          reminderRequest.assigneeUserId === MEMBER_ID ? "member@example.com" : null,
         status: "ACTIVE",
         createdAt: "2026-12-22T10:20:00Z",
         updatedAt: "2026-12-22T10:20:00Z",
@@ -256,6 +298,8 @@ test("owner keeps health journal with attachment and recurring reminders, home s
 
   await page.getByLabel("Тип события").selectOption("VACCINATION");
   await page.getByLabel("Дата события").fill(todayLocalIso());
+  await page.getByLabel("Вакцина").fill("Нобивак DHPPi");
+  await page.getByLabel("Следующая прививка").fill("2099-12-20");
   await page.getByLabel("Заметка").fill("Плановая прививка");
   await page.getByLabel("Вложение").setInputFiles({
     name: "vaccine.pdf",
@@ -269,6 +313,10 @@ test("owner keeps health journal with attachment and recurring reminders, home s
   await expect(healthCard).toBeVisible();
   await expect(healthCard.getByText("Вакцинация")).toBeVisible();
   await expect(healthCard.getByText("Плановая прививка")).toBeVisible();
+  await expect(healthCard.getByText("Вакцина: Нобивак DHPPi")).toBeVisible();
+  await expect(healthCard.getByText(/Следующая прививка:/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Календарь вакцинаций" })).toBeVisible();
+  await expect(page.getByText(/Нобивак DHPPi —/)).toBeVisible();
   const attachmentLink = healthCard.getByRole("link", { name: /Открыть вложение/ });
   await expect(attachmentLink).toHaveAttribute("href", HEALTH_ATTACHMENT.downloadUrl);
   await expect(attachmentLink).toContainText("PDF");
@@ -288,6 +336,9 @@ test("owner keeps health journal with attachment and recurring reminders, home s
   await page.getByLabel("Название").fill("Обработка от клещей");
   await page.getByLabel("Дата и время").fill("2099-01-31T09:00");
   await page.getByLabel("Повторяемость").selectOption("MONTHLY");
+  await page.getByLabel("Категория заботы").selectOption("MEDICATION");
+  await page.getByLabel("Детали (необязательно)").fill("1 таблетка после еды");
+  await page.getByLabel("Ответственный (необязательно)").selectOption(MEMBER_ID);
   await page.getByRole("button", { name: "Создать напоминание" }).click();
 
   await expect(page.getByText("Напоминание создано")).toBeVisible();
@@ -296,12 +347,18 @@ test("owner keeps health journal with attachment and recurring reminders, home s
     title: "Обработка от клещей",
     dueLocal: "2099-01-31T09:00",
     recurrence: "MONTHLY",
+    category: "MEDICATION",
+    details: "1 таблетка после еды",
+    assigneeUserId: MEMBER_ID,
   });
 
   const reminderCard = page.locator("article.journal-card").filter({
     hasText: "Обработка от клещей",
   });
   await expect(reminderCard).toBeVisible();
+  await expect(reminderCard).toContainText("Лекарство");
+  await expect(reminderCard).toContainText("1 таблетка после еды");
+  await expect(reminderCard).toContainText("Ответственный: member@example.com");
   const dueLabel = reminderCard.locator(".journal-card__due");
   await expect(dueLabel).toContainText("31 января 2099");
   await expect(dueLabel).toContainText("09:00");
@@ -332,6 +389,19 @@ test("owner keeps health journal with attachment and recurring reminders, home s
   await homeCard.click();
   await expect(page).toHaveURL(new RegExp(`/dog/${DOG_ID}/reminders$`));
   await expect(page.locator(".journal-card__due")).toContainText("28 февраля 2099");
+
+  // Shared care calendar aggregates reminders across dogs and can complete them.
+  await page.getByRole("link", { name: "Общий календарь заботы" }).click();
+  await expect(page).toHaveURL(/\/care$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Календарь заботы");
+  const careCard = page.locator("article.journal-card").filter({ hasText: "Обработка от клещей" });
+  await expect(careCard).toBeVisible();
+  await expect(careCard).toContainText("Лекарство");
+  await expect(careCard).toContainText("Ответственный: member@example.com");
+  await careCard.getByRole("button", { name: "Отметить выполнение" }).click();
+  await expect(page.getByText("Выполнение отмечено, следующее срабатывание перенесено.")).toBeVisible();
+  await page.getByLabel("Категория").selectOption("GROOMING");
+  await expect(page.getByText("В этой категории задач нет")).toBeVisible();
 
   const overflow = await page.evaluate(() => {
     const viewportWidth = window.innerWidth;

@@ -15,6 +15,7 @@ import {
 import { useAuth } from "@/lib/auth-store";
 import {
   formatApproxCoordinates,
+  formatEventDateTime,
   lostPetTypeLabel,
 } from "@/lib/lost-pet-format";
 import {
@@ -368,6 +369,9 @@ export default function ModerationPage() {
                 const lostPetCoords = isLostPet && item.lostPet
                   ? formatApproxCoordinates(item.lostPet.approxLat, item.lostPet.approxLon)
                   : null;
+                const lostPetEventAt = isLostPet && item.lostPet
+                  ? formatEventDateTime(item.lostPet.eventAt)
+                  : null;
                 const slaText = moderationSlaText(item);
                 const rejectFormId = `reject-${item.type}-${item.id}`;
                 return (
@@ -535,6 +539,18 @@ export default function ModerationPage() {
                             ? `Координаты (округлены до ~1 км): ${lostPetCoords}`
                             : "Координаты не указаны"}
                         </p>
+                        {lostPetEventAt ? (
+                          <p className="moderation-card__meta">
+                            {item.lostPet.reportType === "LOST"
+                              ? "Пропала"
+                              : "Найдена"}
+                            : {lostPetEventAt}
+                          </p>
+                        ) : null}
+                        <p className="moderation-card__meta">
+                          Контакт для связи в объявлении:{" "}
+                          {item.lostPet.contact ?? "не указан (старое объявление)"}
+                        </p>
                         <p className="moderation-card__text">{item.lostPet.description}</p>
                         {item.lostPet.photo ? (
                           <div className="moderation-lost-pet-photo">
@@ -556,8 +572,9 @@ export default function ModerationPage() {
                         ) : null}
                         <p className="form-hint">
                           Одобрение опубликует объявление в ленте города на срок действия
-                          (по умолчанию 30 дней). Отклонение скроет его. Контакты автора в
-                          очередь не передаются.
+                          (по умолчанию 30 дней). Отклонение скроет его. Email и аккаунт
+                          автора в очередь не передаются; контакт из объявления станет
+                          виден в активной публикации.
                         </p>
                       </>
                     ) : null}

@@ -122,7 +122,8 @@ test("verify link shows loading, posts once and signs the user in toward onboard
       return;
     }
     verifyBodies.push(route.request().postDataJSON());
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    // Keep the loading state visible long enough under a fully parallel run.
+    await new Promise((resolve) => setTimeout(resolve, 2000));
     await json(route, 200, {
       token: "verified-session-token",
       tokenType: "Bearer",
@@ -165,6 +166,16 @@ test("verify link for an owner with finished onboarding goes straight to profile
   });
 
   await page.goto("/verify-email?token=returning-token-456");
+  await expect(page).toHaveURL(/\/$/);
+  const profileLink = page.getByRole("link", { name: "Профиль", exact: true });
+  const profileLinkHref = await profileLink.getAttribute("href");
+  if (profileLinkHref === "/profile") {
+    await profileLink.click();
+  } else {
+    await page.getByRole("link", { name: "Настройки", exact: true }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await page.getByRole("link", { name: /Аккаунт и профиль/ }).click();
+  }
   await expect(page).toHaveURL(/\/profile$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Профиль");
   await expect(page.getByText("verified-e2e@example.com")).toBeVisible();

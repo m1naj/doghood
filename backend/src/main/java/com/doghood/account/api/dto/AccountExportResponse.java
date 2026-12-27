@@ -19,6 +19,8 @@ public record AccountExportResponse(
         List<DogExport> dogs,
         List<AttachmentExport> attachments,
         List<HealthEventExport> healthEvents,
+        List<MedicalAlertExport> medicalAlerts,
+        List<GalleryPhotoExport> galleryPhotos,
         List<ReminderExport> reminders,
         List<PlaceSuggestionExport> placeSuggestions,
         List<PlaceReviewExport> placeReviews,
@@ -134,7 +136,35 @@ public record AccountExportResponse(
             LocalDate eventDate,
             String notes,
             BigDecimal weightKg,
+            String clinicName,
+            String vetName,
+            String visitReason,
+            String recommendations,
+            BigDecimal costRub,
+            String vaccineName,
+            LocalDate nextDueDate,
             UUID attachmentId,
+            Instant createdAt
+    ) {
+    }
+
+    public record MedicalAlertExport(
+            UUID id,
+            UUID dogId,
+            String kind,
+            String title,
+            String details,
+            String severity,
+            Instant createdAt
+    ) {
+    }
+
+    public record GalleryPhotoExport(
+            UUID id,
+            UUID dogId,
+            UUID attachmentId,
+            String caption,
+            LocalDate capturedOn,
             Instant createdAt
     ) {
     }
@@ -218,6 +248,8 @@ public record AccountExportResponse(
             String approximateArea,
             Double approxLat,
             Double approxLon,
+            Instant eventAt,
+            String contact,
             UUID cityId,
             String cityName,
             Instant createdAt,

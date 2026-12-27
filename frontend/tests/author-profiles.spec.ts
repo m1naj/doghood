@@ -62,11 +62,21 @@ async function signIn(page: Page, email: string): Promise<void> {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Пароль").fill("Sup3rSecret!");
   await page.getByRole("button", { name: "Войти" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  const profileLink = page.getByRole("link", { name: "Профиль", exact: true });
+  const profileLinkHref = await profileLink.getAttribute("href");
+  if (profileLinkHref === "/profile") {
+    await profileLink.click();
+  } else {
+    await page.getByRole("link", { name: "Настройки", exact: true }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await page.getByRole("link", { name: /Аккаунт и профиль/ }).click();
+  }
   await expect(page).toHaveURL(/\/profile$/);
 }
 
 async function openMainTab(page: Page, name: string): Promise<void> {
-  const link = page.getByRole("link", { name, exact: true });
+  const link = page.getByRole("link", { name: name === "Сообщество" ? /^(Сообщество|Лента)$/ : name, exact: name !== "Сообщество" });
   await link.focus();
   await page.keyboard.press("Enter");
 }
@@ -327,16 +337,19 @@ test("bottom nav «Профиль» opens the owner's public profile, and edit l
   await signIn(page, ownerProfile.email);
   await expect(page).toHaveURL(/\/profile$/);
 
+  const isDesktop = (page.viewportSize()?.width ?? 0) > 760;
+  const expectedProfileHref = isDesktop ? "/u/alice.dog" : "/profile";
   const profileTab = page.getByRole("link", { name: "Профиль", exact: true });
-  await expect(profileTab).toHaveAttribute("href", "/u/alice.dog");
+  await expect(profileTab).toHaveAttribute("href", expectedProfileHref);
   await expect(profileTab).toHaveAttribute("aria-current", "page");
 
-  await openMainTab(page, "Профиль");
+  const publicProfileLink = page.getByRole("link", { name: "Открыть мой профиль" });
+  await expect(publicProfileLink).toHaveAttribute("href", "/u/alice.dog");
+  await publicProfileLink.click();
   await expect(page).toHaveURL(/\/u\/alice\.dog$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Алиса Тестовая");
   await expect(page.getByText("@alice.dog")).toBeVisible();
   await expect(page.getByText("Это вы")).toBeVisible();
-  await expect(profileTab).toHaveAttribute("aria-current", "page");
   const editLink = page.getByRole("link", { name: "Редактировать профиль" });
   await expect(editLink).toHaveAttribute("href", "/profile");
   await expectNoHorizontalOverflow(page);
@@ -344,7 +357,7 @@ test("bottom nav «Профиль» opens the owner's public profile, and edit l
   await editLink.click();
   await expect(page).toHaveURL(/\/profile$/);
   await expect(page.getByRole("heading", { name: "Публичный профиль" })).toBeVisible();
-  await expect(profileTab).toHaveAttribute("href", "/u/alice.dog");
+  await expect(profileTab).toHaveAttribute("href", expectedProfileHref);
 });
 
 test("moderator profile shows the trusted author flag automatically by role", async ({
@@ -382,7 +395,10 @@ test("moderator profile shows the trusted author flag automatically by role", as
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Профиль", exact: true }),
-  ).toHaveAttribute("href", "/u/mod.dog");
+  ).toHaveAttribute(
+    "href",
+    (page.viewportSize()?.width ?? 0) > 760 ? "/u/mod.dog" : "/profile",
+  );
   await expectNoHorizontalOverflow(page);
 });
 

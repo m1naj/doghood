@@ -33,7 +33,7 @@ const SEX_FILTERS: Array<{ value: SexFilter; label: string }> = [
 function publicDogMeta(dog: PublicDogProfile): string {
   return [
     dog.breed ?? "Порода не указана",
-    SEX_LABELS[dog.sex] ?? SEX_LABELS.UNKNOWN,
+    dog.sex ? SEX_LABELS[dog.sex] ?? SEX_LABELS.UNKNOWN : SEX_LABELS.UNKNOWN,
     formatAgeMonths(dog.ageMonths),
   ]
     .filter(Boolean)

@@ -139,6 +139,7 @@ public class AccountErasureRepository {
         jdbc.update("DELETE FROM owner_profiles WHERE user_id = ?", userId);
         jdbc.update("DELETE FROM auth_sessions WHERE user_id = ?", userId);
         jdbc.update("DELETE FROM email_verification_tokens WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM password_reset_tokens WHERE user_id = ?", userId);
         jdbc.update("DELETE FROM email_outbox WHERE lower(recipient_email) = lower(?)", email);
 
         // Notifications (P1-3): preferences, push subscriptions and queued push payloads.

@@ -30,6 +30,30 @@ public record HealthEventRequest(
         @Digits(integer = 3, fraction = 2)
         BigDecimal weightKg,
 
-        UUID attachmentId
+        UUID attachmentId,
+
+        // Structured VISIT fields (rejected for other event types).
+        @Size(max = 160)
+        String clinicName,
+
+        @Size(max = 160)
+        String vetName,
+
+        @Size(max = 300)
+        String visitReason,
+
+        @Size(max = 2000)
+        String recommendations,
+
+        @DecimalMin("0.0")
+        @DecimalMax("99999999.99")
+        @Digits(integer = 8, fraction = 2)
+        BigDecimal costRub,
+
+        // Structured VACCINATION fields (rejected for other event types).
+        @Size(max = 160)
+        String vaccineName,
+
+        LocalDate nextDueDate
 ) {
 }

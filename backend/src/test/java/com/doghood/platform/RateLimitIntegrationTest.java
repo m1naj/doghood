@@ -58,6 +58,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "doghood.rate-limit.resend-ip.window=PT1H",
         "doghood.rate-limit.resend-email.limit=1",
         "doghood.rate-limit.resend-email.window=PT1H",
+        "doghood.rate-limit.password-reset-ip.limit=2",
+        "doghood.rate-limit.password-reset-ip.window=PT1H",
+        "doghood.rate-limit.password-reset-email.limit=1",
+        "doghood.rate-limit.password-reset-email.window=PT1H",
         "doghood.rate-limit.verify-ip.limit=2",
         "doghood.rate-limit.verify-ip.window=PT15M",
         "doghood.rate-limit.public-read.limit=2",
@@ -240,6 +244,44 @@ class RateLimitIntegrationTest {
     }
 
     @Test
+    void forgotPasswordIsLimitedByIpAndEmailAndResetUsesTheIpBucket() throws Exception {
+        String emailA = uniqueEmail("reset-a");
+        String emailB = uniqueEmail("reset-b");
+        String emailC = uniqueEmail("reset-c");
+        String emailD = uniqueEmail("reset-d");
+
+        assertThat(postJson("/api/v1/auth/forgot-password",
+                Map.of("email", emailA), null, "10.70.1.1").getResponse().getStatus())
+                .isEqualTo(202);
+        // Same email from another IP exceeds the per-email limit (1/hour).
+        expectRateLimited(postJson("/api/v1/auth/forgot-password",
+                Map.of("email", emailA), null, "10.70.1.2"), 1, 3600);
+        // Second distinct email from the first IP is still allowed.
+        assertThat(postJson("/api/v1/auth/forgot-password",
+                Map.of("email", emailB), null, "10.70.1.1").getResponse().getStatus())
+                .isEqualTo(202);
+        // Third attempt from the first IP exceeds the IP limit (2/hour).
+        expectRateLimited(postJson("/api/v1/auth/forgot-password",
+                Map.of("email", emailC), null, "10.70.1.1"), 2, 3600);
+        // Another IP with another email is independent.
+        assertThat(postJson("/api/v1/auth/forgot-password",
+                Map.of("email", emailD), null, "10.70.1.3").getResponse().getStatus())
+                .isEqualTo(202);
+
+        // The reset endpoint shares the same per-IP bucket: the first IP is already exhausted.
+        expectRateLimited(postJson("/api/v1/auth/reset-password",
+                Map.of("token", "any-token", "newPassword", "N3wSecret!Pass"),
+                null, "10.70.1.1"), 2, 3600);
+
+        List<String> keys = jdbcTemplate.queryForList(
+                "SELECT bucket_key FROM rate_limit_buckets WHERE bucket_key LIKE 'password-reset-%'",
+                String.class);
+        assertThat(keys).isNotEmpty();
+        assertThat(keys).allMatch(key -> key.matches("^password-reset-(ip|email):(ip|email):[0-9a-f]{64}$"));
+        assertThat(keys).noneMatch(key -> key.contains("example.com") || key.contains("10.70."));
+    }
+
+    @Test
     void publicReadIsLimitedPerIpAndPerAuthenticatedUser() throws Exception {
         String ip1 = "10.73.0.1";
         String ip2 = "10.73.0.2";
@@ -340,7 +382,9 @@ class RateLimitIntegrationTest {
                 "reportType", "LOST",
                 "petName", "Рекс",
                 "description", "Потерялся пёс около парка, очень ласковый и контактный.",
-                "approximateArea", "Район парка"
+                "approximateArea", "Район парка",
+                "eventAt", java.time.Instant.now().minusSeconds(3600).toString(),
+                "contact", "+7 913 000-00-01"
         );
         assertThat(postJson("/api/v1/lost-pet-reports", lostBody, owner.token(), null)
                 .getResponse().getStatus()).isEqualTo(201);

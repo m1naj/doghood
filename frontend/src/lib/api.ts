@@ -229,11 +229,36 @@ export type DogProfile = {
   birthDate: string | null;
   sex: DogSex;
   notes: string | null;
+  coatColor?: string | null;
+  distinctiveFeatures?: string | null;
+  microchip?: string | null;
+  publicContact?: string | null;
+  showBreed?: boolean;
+  showSex?: boolean;
+  showAge?: boolean;
+  showPhoto?: boolean;
+  showColor?: boolean;
+  showFeatures?: boolean;
+  showContact?: boolean;
   publicProfile: boolean;
   photo: Attachment | null;
   createdAt: string;
   updatedAt: string;
   accessRole: HouseholdRole;
+};
+
+export type DogPassportInput = {
+  coatColor?: string | null;
+  distinctiveFeatures?: string | null;
+  microchip?: string | null;
+  publicContact?: string | null;
+  showBreed?: boolean;
+  showSex?: boolean;
+  showAge?: boolean;
+  showPhoto?: boolean;
+  showColor?: boolean;
+  showFeatures?: boolean;
+  showContact?: boolean;
 };
 
 export type DogProfileInput = {
@@ -248,8 +273,11 @@ export type PublicDogProfile = {
   id: string;
   name: string;
   breed: string | null;
-  sex: DogSex;
+  sex: DogSex | null;
   ageMonths: number | null;
+  coatColor?: string | null;
+  distinctiveFeatures?: string | null;
+  contact?: string | null;
   photo: Attachment | null;
   author?: AuthorSummary | null;
 };
@@ -276,6 +304,13 @@ export type HealthEvent = {
   eventDate: string;
   notes: string | null;
   weightKg: number | null;
+  clinicName: string | null;
+  vetName: string | null;
+  visitReason: string | null;
+  recommendations: string | null;
+  costRub: number | null;
+  vaccineName: string | null;
+  nextDueDate: string | null;
   attachment: Attachment | null;
   createdAt: string;
 };
@@ -286,6 +321,47 @@ export type HealthEventInput = {
   notes?: string | null;
   weightKg?: number | null;
   attachmentId?: string | null;
+  clinicName?: string | null;
+  vetName?: string | null;
+  visitReason?: string | null;
+  recommendations?: string | null;
+  costRub?: number | null;
+  vaccineName?: string | null;
+  nextDueDate?: string | null;
+};
+
+export type GalleryPhoto = {
+  id: string;
+  dogId: string;
+  attachmentId: string;
+  caption: string | null;
+  capturedOn: string;
+  createdAt: string;
+  mimeType: string;
+  sizeBytes: number;
+  downloadUrl: string;
+  downloadUrlExpiresAt: string;
+};
+
+export type MedicalAlertKind = "ALLERGY" | "CONTRAINDICATION";
+
+export type MedicalAlertSeverity = "MILD" | "MODERATE" | "SEVERE" | "UNKNOWN";
+
+export type MedicalAlert = {
+  id: string;
+  dogId: string;
+  kind: MedicalAlertKind;
+  title: string;
+  details: string | null;
+  severity: MedicalAlertSeverity;
+  createdAt: string;
+};
+
+export type MedicalAlertInput = {
+  kind: MedicalAlertKind;
+  title: string;
+  details?: string | null;
+  severity?: MedicalAlertSeverity;
 };
 
 export type ReminderRecurrence =
@@ -296,6 +372,16 @@ export type ReminderRecurrence =
   | "YEARLY";
 
 export type ReminderStatus = "ACTIVE" | "COMPLETED";
+
+export type ReminderCategory =
+  | "CARE"
+  | "VACCINATION"
+  | "TREATMENT"
+  | "MEDICATION"
+  | "GROOMING"
+  | "WALK"
+  | "FEEDING"
+  | "OTHER";
 
 export type ReminderCompletion = {
   id: string;
@@ -312,6 +398,10 @@ export type Reminder = {
   dueAt: string;
   timeZone: string;
   recurrence: ReminderRecurrence;
+  category: ReminderCategory;
+  details: string | null;
+  assigneeUserId: string | null;
+  assigneeEmail: string | null;
   status: ReminderStatus;
   createdAt: string;
   updatedAt: string;
@@ -323,6 +413,9 @@ export type ReminderInput = {
   title: string;
   dueLocal: string;
   recurrence: ReminderRecurrence;
+  category?: ReminderCategory;
+  details?: string | null;
+  assigneeUserId?: string | null;
 };
 
 export type PlaceCategory = {
@@ -673,6 +766,8 @@ export type LostPetReport = {
   approximateArea: string;
   approxLat: number | null;
   approxLon: number | null;
+  eventAt: string | null;
+  contact: string | null;
   cityId: string;
   cityName: string;
   dog: LostPetDogPreview | null;
@@ -705,6 +800,8 @@ export type LostPetReportInput = {
   approximateArea: string;
   approxLat?: number;
   approxLon?: number;
+  eventAt: string;
+  contact: string;
 };
 
 export type ModerationLostPet = {
@@ -715,6 +812,8 @@ export type ModerationLostPet = {
   approximateArea: string;
   approxLat: number | null;
   approxLon: number | null;
+  eventAt: string | null;
+  contact: string | null;
   cityName: string;
   photo: Attachment | null;
 };
@@ -1205,6 +1304,20 @@ export const api = {
     });
   },
 
+  forgotPassword(email: string) {
+    return request<{ status: string }>("/api/v1/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  resetPassword(token: string, newPassword: string) {
+    return request<void>("/api/v1/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ token, newPassword }),
+    });
+  },
+
   login(email: string, password: string) {
     return request<AuthResponse>("/api/v1/auth/login", {
       method: "POST",
@@ -1444,6 +1557,17 @@ export const api = {
     );
   },
 
+  updateDogPassport(token: string, dogId: string, input: DogPassportInput) {
+    return request<DogProfile>(
+      `/api/v1/dogs/${dogId}/passport`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      },
+      token,
+    );
+  },
+
   uploadDogPhoto(token: string, dogId: string, file: File) {
     return request<DogProfile>(
       `/api/v1/dogs/${dogId}/photo`,
@@ -1457,6 +1581,39 @@ export const api = {
 
   deleteDogPhoto(token: string, dogId: string) {
     return request<void>(`/api/v1/dogs/${dogId}/photo`, { method: "DELETE" }, token);
+  },
+
+  getGalleryPhotos(token: string, dogId: string) {
+    return request<GalleryPhoto[]>(
+      `/api/v1/dogs/${dogId}/gallery`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  uploadGalleryPhoto(
+    token: string,
+    dogId: string,
+    file: File,
+    caption: string,
+    capturedOn: string,
+  ) {
+    const form = uploadForm(file);
+    if (caption.trim()) form.append("caption", caption.trim());
+    if (capturedOn) form.append("capturedOn", capturedOn);
+    return request<GalleryPhoto>(
+      `/api/v1/dogs/${dogId}/gallery`,
+      { method: "POST", body: form },
+      token,
+    );
+  },
+
+  deleteGalleryPhoto(token: string, dogId: string, photoId: string) {
+    return request<void>(
+      `/api/v1/dogs/${dogId}/gallery/${photoId}`,
+      { method: "DELETE" },
+      token,
+    );
   },
 
   getPublicDog(token: string | null | undefined, dogId: string) {
@@ -1519,6 +1676,33 @@ export const api = {
   deleteHealthEvent(token: string, dogId: string, eventId: string) {
     return request<void>(
       `/api/v1/dogs/${dogId}/health-events/${eventId}`,
+      { method: "DELETE" },
+      token,
+    );
+  },
+
+  getMedicalAlerts(token: string, dogId: string) {
+    return request<MedicalAlert[]>(
+      `/api/v1/dogs/${dogId}/medical-alerts`,
+      { method: "GET" },
+      token,
+    );
+  },
+
+  createMedicalAlert(token: string, dogId: string, input: MedicalAlertInput) {
+    return request<MedicalAlert>(
+      `/api/v1/dogs/${dogId}/medical-alerts`,
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+      token,
+    );
+  },
+
+  deleteMedicalAlert(token: string, dogId: string, alertId: string) {
+    return request<void>(
+      `/api/v1/dogs/${dogId}/medical-alerts/${alertId}`,
       { method: "DELETE" },
       token,
     );
@@ -1796,11 +1980,12 @@ export const api = {
 
   getLostPetReports(
     token?: string | null,
-    params?: { type?: LostPetReportType; cityId?: string; limit?: number; offset?: number },
+    params?: { type?: LostPetReportType; cityId?: string; q?: string; limit?: number; offset?: number },
   ) {
     const query = new URLSearchParams();
     if (params?.type) query.set("type", params.type);
     if (params?.cityId) query.set("cityId", params.cityId);
+    if (params?.q) query.set("q", params.q);
     if (params?.limit !== undefined) query.set("limit", String(params.limit));
     if (params?.offset !== undefined) query.set("offset", String(params.offset));
     const suffix = query.toString() ? `?${query.toString()}` : "";

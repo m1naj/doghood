@@ -148,7 +148,7 @@ public class AttachmentService implements DogPhotoGateway {
         }
 
         DetectedFile detected = detect(bytes);
-        if (purpose == AttachmentPurpose.PROFILE_PHOTO
+        if ((purpose == AttachmentPurpose.PROFILE_PHOTO || purpose == AttachmentPurpose.GALLERY)
                 && !detected.mimeType().startsWith("image/")) {
             throw new UnsupportedFileTypeException();
         }
@@ -233,6 +233,33 @@ public class AttachmentService implements DogPhotoGateway {
         }
         return attachments.findAllByIdInAndDogIdAndPurpose(
                         attachmentIds, dogId, AttachmentPurpose.HEALTH_EVENT
+                ).stream()
+                .collect(Collectors.toMap(Attachment::getId, this::toDetails));
+    }
+
+    /**
+     * Stores a private gallery image through the same signature/antivirus/
+     * metadata pipeline as health attachments and profile photos.
+     */
+    @Transactional
+    public AttachmentDetails storeGalleryPhoto(
+            AuthenticatedUser owner,
+            UUID dogId,
+            MultipartFile file
+    ) {
+        return store(owner, dogId, AttachmentPurpose.GALLERY, file);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<UUID, AttachmentDetails> findGalleryAttachments(
+            UUID dogId,
+            Collection<UUID> attachmentIds
+    ) {
+        if (attachmentIds.isEmpty()) {
+            return Map.of();
+        }
+        return attachments.findAllByIdInAndDogIdAndPurpose(
+                        attachmentIds, dogId, AttachmentPurpose.GALLERY
                 ).stream()
                 .collect(Collectors.toMap(Attachment::getId, this::toDetails));
     }

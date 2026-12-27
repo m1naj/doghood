@@ -1,0 +1,77 @@
+# Production-shaped reference stack for a single small VM / staging environment.
+# PostgreSQL, S3, SMTP and DNS/TLS are external provider services; put real
+# values in deploy/.env.production (never commit it). Requires APP_DOMAIN in
+# the shell or in a root .env file, e.g. APP_DOMAIN=app.example.com.
+#
+#   docker compose -f docker-compose.prod.example.yml --env-file deploy/.env.production up -d --build
+#
+# This file passed the repository smoke checks only after a real staging run;
+# it is not a claim that external providers are configured.
+
+name: doghood-prod
+
+services:
+  api:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    env_file:
+      - ./deploy/.env.production
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      DOG_FILES_ANTIVIRUS_CLAMAV_HOST: clamav
+      DOG_FILES_ANTIVIRUS_CLAMAV_PORT: 3310
+    depends_on:
+      - clamav
+    expose:
+      - "8080"
+    networks:
+      - internal
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_BASE_URL: "https://${APP_DOMAIN:?APP_DOMAIN is required}"
+        NEXT_PUBLIC_MAP_TILE_URL: "${NEXT_PUBLIC_MAP_TILE_URL:-https://tile.openstreetmap.org/{z}/{x}/{y}.png}"
+        NEXT_PUBLIC_ROUTE_URL_TEMPLATE: "${NEXT_PUBLIC_ROUTE_URL_TEMPLATE:-}"
+    restart: unless-stopped
+    expose:
+      - "3000"
+    networks:
+      - internal
+
+  clamav:
+    image: clamav/clamav:stable-debian
+    restart: unless-stopped
+    volumes:
+      - clamav-db:/var/lib/clamav
+    networks:
+      - internal
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      APP_DOMAIN: "${APP_DOMAIN:?APP_DOMAIN is required}"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - api
+      - web
+    networks:
+      - internal
+
+networks:
+  internal:
+
+volumes:
+  clamav-db:
+  caddy-data:
+  caddy-config:

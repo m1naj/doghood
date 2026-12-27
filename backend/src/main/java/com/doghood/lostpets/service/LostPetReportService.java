@@ -160,7 +160,15 @@ public class LostPetReportService {
             approxLon = roundCoarse(approxLon);
         }
 
+        Instant eventAt = request.eventAt();
+        if (eventAt == null) {
+            throw new LostPetReportValidationException();
+        }
         Instant now = Instant.now();
+        if (eventAt.isAfter(now)) {
+            throw new LostPetReportValidationException();
+        }
+        String contact = requiredContact(request.contact());
         LostPetReport report = new LostPetReport(
                 UUID.randomUUID(),
                 author.userId(),
@@ -172,6 +180,8 @@ public class LostPetReportService {
                 area,
                 approxLat,
                 approxLon,
+                eventAt,
+                contact,
                 now
         );
         boolean trusted = trust.isTrusted(author.userId());
@@ -182,7 +192,7 @@ public class LostPetReportService {
         if (trusted) {
             notifications.notifyLostPetPublished(report);
         }
-        return toResponses(List.of(report), now).get(0);
+        return toResponses(List.of(report), now, true).get(0);
     }
 
     /**
@@ -194,11 +204,13 @@ public class LostPetReportService {
             AuthenticatedUser viewer,
             String cityIdRaw,
             String typeRaw,
+            String qRaw,
             String limitRaw,
             String offsetRaw
     ) {
         City city = resolveFeedCity(viewer, cityIdRaw);
         LostPetReportType type = parseTypeFilter(typeRaw);
+        String pattern = parseSearchPattern(qRaw);
         int limit = parseLimit(limitRaw);
         int offset = parseOffset(offsetRaw);
         Instant now = Instant.now();
@@ -212,16 +224,26 @@ public class LostPetReportService {
         List<UUID> excludedAuthors = hidden.isEmpty() ? NO_HIDDEN_AUTHORS : new ArrayList<>(hidden);
         List<LostPetReport> rows;
         long total;
-        if (type == null) {
+        if (type == null && pattern == null) {
             rows = reports.findVisibleFeed(
                     city.getId(), LostPetReportStatus.ACTIVE, now, excludedAuthors, window);
             total = reports.countVisibleFeed(
                     city.getId(), LostPetReportStatus.ACTIVE, now, excludedAuthors);
-        } else {
+        } else if (type != null && pattern == null) {
             rows = reports.findVisibleFeedByType(
                     city.getId(), LostPetReportStatus.ACTIVE, type, now, excludedAuthors, window);
             total = reports.countVisibleFeedByType(
                     city.getId(), LostPetReportStatus.ACTIVE, type, now, excludedAuthors);
+        } else if (type == null) {
+            rows = reports.findVisibleFeedByQuery(
+                    city.getId(), LostPetReportStatus.ACTIVE, now, excludedAuthors, pattern, window);
+            total = reports.countVisibleFeedByQuery(
+                    city.getId(), LostPetReportStatus.ACTIVE, now, excludedAuthors, pattern);
+        } else {
+            rows = reports.findVisibleFeedByTypeAndQuery(
+                    city.getId(), LostPetReportStatus.ACTIVE, type, now, excludedAuthors, pattern, window);
+            total = reports.countVisibleFeedByTypeAndQuery(
+                    city.getId(), LostPetReportStatus.ACTIVE, type, now, excludedAuthors, pattern);
         }
 
         List<LostPetReport> page = rows.stream().skip(offset).limit(limit).toList();
@@ -231,7 +253,8 @@ public class LostPetReportService {
     @Transactional(readOnly = true)
     public List<LostPetReportResponse> listMine(AuthenticatedUser author) {
         Instant now = Instant.now();
-        return toResponses(reports.findAllByAuthorIdOrderByCreatedAtDescIdDesc(author.userId()), now);
+        return toResponses(
+                reports.findAllByAuthorIdOrderByCreatedAtDescIdDesc(author.userId()), now, true);
     }
 
     /**
@@ -258,7 +281,7 @@ public class LostPetReportService {
             throw new LostPetReportNotActiveException();
         }
         report.close(now);
-        return toResponses(List.of(report), now).get(0);
+        return toResponses(List.of(report), now, true).get(0);
     }
 
     /** One-time +30-day (configurable) extension of an active non-expired report. */
@@ -276,7 +299,7 @@ public class LostPetReportService {
         }
         report.extend(now, Math.toIntExact(extensionDays));
         reports.saveAndFlush(report);
-        return toResponses(List.of(report), now).get(0);
+        return toResponses(List.of(report), now, true).get(0);
     }
 
     /**
@@ -294,7 +317,7 @@ public class LostPetReportService {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         report.photoChanged(now);
         reports.saveAndFlush(report);
-        return toResponses(List.of(report), now).get(0);
+        return toResponses(List.of(report), now, true).get(0);
     }
 
     @Transactional
@@ -345,6 +368,8 @@ public class LostPetReportService {
                     report.getApproximateArea(),
                     report.getApproxLat(),
                     report.getApproxLon(),
+                    report.getEventAt(),
+                    report.getContact(),
                     cityNames.getOrDefault(report.getCityId(), "Город не указан"),
                     report.getCreatedAt(),
                     photoByReport.get(report.getId())
@@ -471,6 +496,18 @@ public class LostPetReportService {
     }
 
     private List<LostPetReportResponse> toResponses(List<LostPetReport> rows, Instant now) {
+        return toResponses(rows, now, false);
+    }
+
+    /**
+     * @param includeInactiveContact true for the author's own views and moderation;
+     *        public responses expose a contact only while the report is active.
+     */
+    private List<LostPetReportResponse> toResponses(
+            List<LostPetReport> rows,
+            Instant now,
+            boolean includeInactiveContact
+    ) {
         if (rows.isEmpty()) {
             return List.of();
         }
@@ -499,15 +536,22 @@ public class LostPetReportService {
                             preview.name(), preview.breed(), preview.sex(), photo);
                 }
             }
+            LostPetReportStatus effectiveStatus = report.effectiveStatus(now);
+            String visibleContact = includeInactiveContact
+                    || effectiveStatus == LostPetReportStatus.ACTIVE
+                    ? report.getContact()
+                    : null;
             result.add(new LostPetReportResponse(
                     report.getId(),
                     report.getReportType(),
-                    report.effectiveStatus(now),
+                    effectiveStatus,
                     report.getPetName(),
                     report.getDescription(),
                     report.getApproximateArea(),
                     report.getApproxLat(),
                     report.getApproxLon(),
+                    report.getEventAt(),
+                    visibleContact,
                     report.getCityId(),
                     cityNames.getOrDefault(report.getCityId(), "Город не указан"),
                     dogPreview,
@@ -558,6 +602,24 @@ public class LostPetReportService {
         }
     }
 
+    private static String parseSearchPattern(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String query = raw.trim();
+        if (query.length() < 2 || query.length() > 80) {
+            throw new InvalidLostPetFilterException();
+        }
+        return "%" + escapeLike(query.toLowerCase(Locale.ROOT)) + "%";
+    }
+
+    private static String escapeLike(String value) {
+        return value
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+    }
+
     private static int parseLimit(String raw) {
         if (raw == null) {
             return DEFAULT_LIMIT;
@@ -602,6 +664,19 @@ public class LostPetReportService {
         }
         String value = raw.trim();
         return value.isEmpty() ? null : value;
+    }
+
+    private static String requiredContact(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        if (value.length() < 2 || value.length() > 160) {
+            throw new LostPetReportValidationException();
+        }
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) {
+                throw new LostPetReportValidationException();
+            }
+        }
+        return value;
     }
 
     /** Rounds to two decimal places (roughly a 1 km grid); never stores exact coordinates. */

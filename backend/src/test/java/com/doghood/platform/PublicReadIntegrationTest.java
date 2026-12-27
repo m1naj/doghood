@@ -256,7 +256,9 @@ class PublicReadIntegrationTest {
                 "description", "Потерялся пёс около парка, очень ласковый и контактный.",
                 "approximateArea", "Район парка",
                 "approxLat", 55.123456,
-                "approxLon", 82.923456
+                "approxLon", 82.923456,
+                "eventAt", java.time.Instant.now().minusSeconds(3600).toString(),
+                "contact", "+7 913 000-00-01"
         ), owner.token());
         assertThat(report1.getResponse().getStatus()).isEqualTo(201);
         String report1Id = readJson(report1).get("id").asText();
@@ -264,7 +266,9 @@ class PublicReadIntegrationTest {
                 "reportType", "FOUND",
                 "petName", "Найдёныш",
                 "description", "Найдена собака в ошейнике, ищем хозяев.",
-                "approximateArea", "У метро"
+                "approximateArea", "У метро",
+                "eventAt", java.time.Instant.now().minusSeconds(3600).toString(),
+                "contact", "+7 913 000-00-01"
         ), owner.token());
         assertThat(pendingReport.getResponse().getStatus()).isEqualTo(201);
         String pendingReportId = readJson(pendingReport).get("id").asText();

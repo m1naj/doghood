@@ -543,6 +543,24 @@ export default function DogDetailPage({ params }: { params: Promise<{ id: string
         </div>
       )}
 
+      <div className="card">
+        <h2 className="section-title">Паспорт и публичная карточка</h2>
+        <p className="form-hint">
+          Дополнительные сведения для ветеринара, микрочип, печатный паспорт и
+          настройка того, какие поля видны в публичной карточке.
+        </p>
+        <div className="section-actions">
+          <Link className="button button--secondary" href={`/dog/${dog.id}/passport`}>
+            Открыть паспорт
+          </Link>
+          {dog.publicProfile ? (
+            <Link className="button button--secondary" href={`/dogs/${dog.id}`}>
+              Публичная карточка
+            </Link>
+          ) : null}
+        </div>
+      </div>
+
       {isOwner ? (
       <div className="danger-zone card">
         <h2 className="danger-zone__title">Удаление профиля</h2>

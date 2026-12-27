@@ -225,7 +225,9 @@ class TrustedPublisherIntegrationTest {
                 "reportType", "LOST",
                 "petName", "Бим",
                 "description", "Доверенный автор: потерялся Бим около парка, очень ласковый.",
-                "approximateArea", "Район парка"
+                "approximateArea", "Район парка",
+                "eventAt", java.time.Instant.now().minusSeconds(3600).toString(),
+                "contact", "+7 913 000-00-01"
         ), trusted);
         assertThat(trustedReport.getResponse().getStatus()).isEqualTo(201);
         JsonNode trustedReportJson = readJson(trustedReport);
@@ -239,7 +241,9 @@ class TrustedPublisherIntegrationTest {
                 "reportType", "FOUND",
                 "petName", "Найда",
                 "description", "Обычный автор: найдена собака около метро, спокойная.",
-                "approximateArea", "Район метро"
+                "approximateArea", "Район метро",
+                "eventAt", java.time.Instant.now().minusSeconds(3600).toString(),
+                "contact", "+7 913 000-00-01"
         ), regular);
         assertThat(regularReport.getResponse().getStatus()).isEqualTo(201);
         String regularReportId = readJson(regularReport).get("id").asText();

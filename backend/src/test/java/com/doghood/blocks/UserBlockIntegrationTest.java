@@ -386,7 +386,9 @@ class UserBlockIntegrationTest {
                 "reportType", type,
                 "petName", petName,
                 "description", description,
-                "approximateArea", "Район парка"
+                "approximateArea", "Район парка",
+                "eventAt", java.time.Instant.now().minusSeconds(3600).toString(),
+                "contact", "+7 913 000-00-01"
         ), author);
         assertThat(created.getResponse().getStatus()).isEqualTo(201);
         return readJson(created).get("id").asText();

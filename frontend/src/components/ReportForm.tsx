@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import {
   api,
@@ -137,7 +138,8 @@ export function ReportForm({
         />
       </div>
       <p className="form-hint">
-        Жалоба уйдёт администратору. Для причины «Другая причина» комментарий обязателен.
+        Жалоба уйдёт администратору. Для причины «Другая причина» комментарий обязателен.{" "}
+        <Link href="/rules">Правила площадки</Link>.
       </p>
       {error ? (
         <p className="form-error" role="alert">

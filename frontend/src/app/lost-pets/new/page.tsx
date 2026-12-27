@@ -25,6 +25,11 @@ function parseCoordinate(raw: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
+function localDateTimeInput(date: Date): string {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
 export default function NewLostPetReportPage() {
   const { token, profile } = useAuth();
   const needsOnboarding = Boolean(token && profile && (!profile.onboardingCompleted || !profile.city));
@@ -41,6 +46,8 @@ export default function NewLostPetReportPage() {
   const [petName, setPetName] = useState("");
   const [description, setDescription] = useState("");
   const [approximateArea, setApproximateArea] = useState("");
+  const [eventAtLocal, setEventAtLocal] = useState(() => localDateTimeInput(new Date()));
+  const [contact, setContact] = useState("");
   const [approxLat, setApproxLat] = useState("");
   const [approxLon, setApproxLon] = useState("");
   const [photoFile, setPhotoFile] = useState<File | null>(null);
@@ -163,6 +170,8 @@ export default function NewLostPetReportPage() {
     setPetName("");
     setDescription("");
     setApproximateArea("");
+    setEventAtLocal(localDateTimeInput(new Date()));
+    setContact("");
     setApproxLat("");
     setApproxLon("");
     setGeoState("idle");
@@ -232,6 +241,23 @@ export default function NewLostPetReportPage() {
       setSubmitError(null);
       return;
     }
+    const parsedEventAt = new Date(eventAtLocal);
+    if (!eventAtLocal || Number.isNaN(parsedEventAt.getTime())) {
+      setFormError("Укажите дату и время события.");
+      setSubmitError(null);
+      return;
+    }
+    if (parsedEventAt.getTime() > Date.now()) {
+      setFormError("Дата и время события не могут быть в будущем.");
+      setSubmitError(null);
+      return;
+    }
+    const trimmedContact = contact.trim();
+    if (trimmedContact.length < 2 || trimmedContact.length > 160) {
+      setFormError("Укажите контакт для связи — от 2 до 160 символов.");
+      setSubmitError(null);
+      return;
+    }
     const latRaw = approxLat.trim();
     const lonRaw = approxLon.trim();
     if ((latRaw !== "") !== (lonRaw !== "")) {
@@ -270,6 +296,8 @@ export default function NewLostPetReportPage() {
       reportType,
       description: trimmedDescription,
       approximateArea: trimmedArea,
+      eventAt: parsedEventAt.toISOString(),
+      contact: trimmedContact,
       ...(linkedDogId ? { dogId: linkedDogId } : null),
       ...(!linkedDogId && petName.trim() ? { petName: petName.trim() } : null),
       ...(lat !== null && lon !== null ? { approxLat: lat, approxLon: lon } : null),
@@ -316,17 +344,20 @@ export default function NewLostPetReportPage() {
               <>
                 Вы доверенный автор: объявление будет привязано к городу{" "}
                 <strong>{cityName}</strong> и сразу появится в ленте, без проверки
-                модератором. Не публикуйте точный адрес проживания и личные контакты —
-                достаточно приблизительного района.
+                модератором. Контакт для связи будет виден другим пользователям, пока
+                объявление активно. Не указывайте точный адрес проживания — достаточно
+                приблизительного района.
               </>
             ) : (
               <>
                 Объявление будет привязано к городу <strong>{cityName}</strong> и после
-                проверки модератором появится в ленте для всех пользователей города. Не
-                публикуйте точный адрес проживания и личные контакты — достаточно
-                приблизительного района.
+                проверки модератором появится в ленте для всех пользователей города.
+                Контакт для связи будет виден другим пользователям, пока объявление
+                активно, и скроется после закрытия или истечения срока. Не указывайте
+                точный адрес проживания — достаточно приблизительного района.
               </>
-            )}
+            )}{" "}
+            <Link href="/rules">Правила подачи объявлений</Link>.
           </p>
           <Link className="button button--secondary" href="/lost-pets">
             К объявлениям
@@ -342,7 +373,7 @@ export default function NewLostPetReportPage() {
             </h2>
             <p className="form-hint">
               {created.status === "ACTIVE"
-                ? `Доверенный автор: объявление сразу появилось в ленте города ${cityName} и будет действовать до указанной даты окончания.`
+                ? `Доверенный автор: объявление сразу появилось в ленте города ${cityName} и будет действовать до указанной даты окончания. Контакт для связи виден в объявлении, пока оно активно.`
                 : `После одобрения модератором оно появится в ленте города ${cityName} для всех пользователей города и будет действовать до указанной в объявлении даты окончания. Сейчас оно видно только вам в разделе «Мои объявления».`}
             </p>
             {created.photo ? (
@@ -370,8 +401,8 @@ export default function NewLostPetReportPage() {
           <form className="suggest-form card" onSubmit={handleSubmit} noValidate>
             <h2 className="section-title">Новое объявление</h2>
             <p className="form-hint">
-              Поля со звёздочкой не отмечены: обязательны тип объявления, описание и
-              приблизительный район. Координаты и кличка — по желанию.
+              Обязательны тип объявления, описание, дата и время события, приблизительный
+              район и контакт для связи. Координаты, кличка и фото — по желанию.
             </p>
 
             <fieldset className="lost-pet-type-fieldset">
@@ -489,11 +520,11 @@ export default function NewLostPetReportPage() {
                 id="lost-pet-description"
                 value={description}
                 maxLength={2000}
-                placeholder="Приметы собаки, окрас, ошейник, обстоятельства и как с вами связаться через приложение"
+                placeholder="Приметы собаки, окрас, ошейник, обстоятельства пропажи или находки"
                 onChange={(event) => setDescription(event.target.value)}
               />
               <p className="form-hint">
-                От 10 до 2000 символов. Не указывайте личные данные и точный адрес.
+                От 10 до 2000 символов. Не указывайте паспортные данные и точный адрес.
               </p>
             </div>
 
@@ -509,6 +540,51 @@ export default function NewLostPetReportPage() {
               />
               <p className="form-hint">
                 От 2 до 200 символов. Этого достаточно, чтобы объявление было полезным.
+              </p>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="lost-pet-event-at">
+                {reportType === "LOST"
+                  ? "Когда собака пропала"
+                  : "Когда собака найдена"}
+              </label>
+              <input
+                id="lost-pet-event-at"
+                name="eventAt"
+                type="datetime-local"
+                value={eventAtLocal}
+                max={localDateTimeInput(new Date())}
+                onChange={(event) => {
+                  setEventAtLocal(event.target.value);
+                  setFormError(null);
+                }}
+                required
+              />
+              <p className="form-hint">
+                Укажите примерное местное время события — не позже текущего момента.
+              </p>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="lost-pet-contact">Контакт для связи</label>
+              <input
+                id="lost-pet-contact"
+                name="contact"
+                type="text"
+                value={contact}
+                maxLength={160}
+                placeholder="Например: +7 913 000-00-00 или @telegram"
+                onChange={(event) => {
+                  setContact(event.target.value);
+                  setFormError(null);
+                }}
+                required
+              />
+              <p className="form-hint">
+                От 2 до 160 символов. Контакт увидят пользователи в активном объявлении;
+                после закрытия или истечения срока он скрывается из публичной ленты.
+                Указывайте только тот способ связи, который готовы показать.
               </p>
             </div>
 

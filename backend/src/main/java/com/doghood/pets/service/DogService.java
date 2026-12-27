@@ -12,6 +12,7 @@ import com.doghood.owner.api.dto.AuthorSummaryResponse;
 import com.doghood.owner.domain.OwnerProfile;
 import com.doghood.owner.repo.OwnerProfileRepository;
 import com.doghood.owner.service.AuthorDirectoryService;
+import com.doghood.pets.api.dto.DogPassportRequest;
 import com.doghood.pets.api.dto.DogPhotoResponse;
 import com.doghood.pets.api.dto.DogProfileRequest;
 import com.doghood.pets.api.dto.DogResponse;
@@ -19,6 +20,7 @@ import com.doghood.pets.api.dto.DogVisibilityRequest;
 import com.doghood.pets.api.dto.PublicDogPageResponse;
 import com.doghood.pets.api.dto.PublicDogResponse;
 import com.doghood.pets.api.exception.DogNotFoundException;
+import com.doghood.pets.api.exception.DogPassportValidationException;
 import com.doghood.pets.api.exception.InvalidPublicDogFilterException;
 import com.doghood.pets.domain.Dog;
 import com.doghood.pets.domain.DogSex;
@@ -162,6 +164,70 @@ public class DogService {
     }
 
     @Transactional
+    public DogResponse updatePassport(
+            AuthenticatedUser caller,
+            UUID dogId,
+            DogPassportRequest request
+    ) {
+        DogAccess dogAccess = access.requireOwnerAccess(caller, dogId);
+        Dog dog = dogs.findById(dogId).orElseThrow(DogNotFoundException::new);
+
+        // Absent/null string fields keep their current value; a blank string
+        // clears the field. This keeps partial PATCH toggles from wiping
+        // unrelated passport data.
+        String coatColor = request.coatColor() == null
+                ? dog.getCoatColor() : normalizeOptional(request.coatColor());
+        String features = request.distinctiveFeatures() == null
+                ? dog.getDistinctiveFeatures() : normalizeOptional(request.distinctiveFeatures());
+        String microchip = request.microchip() == null
+                ? dog.getMicrochip() : normalizeOptional(request.microchip());
+        String publicContact = request.publicContact() == null
+                ? dog.getPublicContact() : normalizeOptional(request.publicContact());
+        if ((coatColor != null && coatColor.length() > 80)
+                || (features != null && features.length() > 500)
+                || (microchip != null && microchip.length() > 64)
+                || (publicContact != null && publicContact.length() < 2)
+                || (publicContact != null && publicContact.length() > 160)) {
+            throw new DogPassportValidationException();
+        }
+
+        boolean showBreed = request.showBreed() == null
+                ? dog.isPublicShowBreed() : request.showBreed();
+        boolean showSex = request.showSex() == null
+                ? dog.isPublicShowSex() : request.showSex();
+        boolean showAge = request.showAge() == null
+                ? dog.isPublicShowAge() : request.showAge();
+        boolean showPhoto = request.showPhoto() == null
+                ? dog.isPublicShowPhoto() : request.showPhoto();
+        boolean showColor = request.showColor() == null
+                ? dog.isPublicShowColor() : request.showColor();
+        boolean showFeatures = request.showFeatures() == null
+                ? dog.isPublicShowFeatures() : request.showFeatures();
+        boolean showContact = request.showContact() == null
+                ? dog.isPublicShowContact() : request.showContact();
+        if (showContact && (publicContact == null || publicContact.length() < 2)) {
+            throw new DogPassportValidationException();
+        }
+
+        dog.updatePassport(
+                coatColor,
+                features,
+                microchip,
+                publicContact,
+                showBreed,
+                showSex,
+                showAge,
+                showPhoto,
+                showColor,
+                showFeatures,
+                showContact,
+                Instant.now()
+        );
+        dogs.saveAndFlush(dog);
+        return toResponse(dog, loadPhoto(caller, dog), dogAccess.role().name());
+    }
+
+    @Transactional
     public DogResponse uploadPhoto(AuthenticatedUser caller, UUID dogId, MultipartFile file) {
         DogAccess dogAccess = access.requireWriteAccess(caller, dogId);
         Dog dog = dogs.findById(dogId).orElseThrow(DogNotFoundException::new);
@@ -273,15 +339,18 @@ public class DogService {
     }
 
     private PublicDogResponse toPublicResponse(Dog dog, AuthorSummaryResponse author) {
-        DogPhotoResponse photo = dog.getPhotoAttachmentId() == null
+        DogPhotoResponse photo = !dog.isPublicShowPhoto() || dog.getPhotoAttachmentId() == null
                 ? null
                 : photos.findPublicDogPhoto(dog.getId(), dog.getPhotoAttachmentId());
         return new PublicDogResponse(
                 dog.getId(),
                 dog.getName(),
-                dog.getBreed(),
-                dog.getSex().name(),
-                ageMonths(dog.getBirthDate()),
+                dog.isPublicShowBreed() ? dog.getBreed() : null,
+                dog.isPublicShowSex() ? dog.getSex().name() : null,
+                dog.isPublicShowAge() ? ageMonths(dog.getBirthDate()) : null,
+                dog.isPublicShowColor() ? dog.getCoatColor() : null,
+                dog.isPublicShowFeatures() ? dog.getDistinctiveFeatures() : null,
+                dog.isPublicShowContact() ? dog.getPublicContact() : null,
                 photo,
                 author
         );
@@ -414,6 +483,17 @@ public class DogService {
                 dog.getBirthDate(),
                 dog.getSex().name(),
                 dog.getNotes(),
+                dog.getCoatColor(),
+                dog.getDistinctiveFeatures(),
+                dog.getMicrochip(),
+                dog.getPublicContact(),
+                dog.isPublicShowBreed(),
+                dog.isPublicShowSex(),
+                dog.isPublicShowAge(),
+                dog.isPublicShowPhoto(),
+                dog.isPublicShowColor(),
+                dog.isPublicShowFeatures(),
+                dog.isPublicShowContact(),
                 dog.isPublicProfile(),
                 photo,
                 dog.getCreatedAt(),

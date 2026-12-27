@@ -611,7 +611,9 @@ class AccountLifecycleIntegrationTest {
                                 "reportType", "FOUND",
                                 "petName", "Найденный пёс",
                                 "description", "Найден пёс в ошейнике возле парка, ищем хозяев.",
-                                "approximateArea", "Район парка"
+                                "approximateArea", "Район парка",
+                                "eventAt", java.time.Instant.now().minusSeconds(3600).toString(),
+                                "contact", "+7 913 000-00-01"
                         ))))
                 .andExpect(status().isCreated())
                 .andReturn();

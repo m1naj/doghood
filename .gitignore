@@ -13,7 +13,9 @@ backend/target/
 # environment
 .env
 .env.local
+.env.production
 .env.*.local
+deploy/.env.production
 !**/.env.example
 
 # tests

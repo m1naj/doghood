@@ -598,6 +598,8 @@ class LostPetImprovementsIntegrationTest {
         if (lon != null) {
             body.put("approxLon", lon);
         }
+        body.put("eventAt", java.time.Instant.now().minusSeconds(3600).toString());
+        body.put("contact", "+7 913 000-00-01");
         MvcResult result = postJson("/api/v1/lost-pet-reports", body, bearer);
         assertThat(result.getResponse().getStatus()).isEqualTo(201);
         return readJson(result).get("id").asText();

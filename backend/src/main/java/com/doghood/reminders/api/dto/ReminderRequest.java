@@ -20,6 +20,14 @@ public record ReminderRequest(
         LocalDateTime dueLocal,
 
         @Pattern(regexp = "^(NONE|DAILY|WEEKLY|MONTHLY|YEARLY)$")
-        String recurrence
+        String recurrence,
+
+        @Pattern(regexp = "^(CARE|VACCINATION|TREATMENT|MEDICATION|GROOMING|WALK|FEEDING|OTHER)$")
+        String category,
+
+        @Size(max = 500)
+        String details,
+
+        UUID assigneeUserId
 ) {
 }

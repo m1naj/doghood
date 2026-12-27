@@ -34,6 +34,27 @@ public class HealthEvent {
     @Column(name = "weight_grams", updatable = false)
     private Integer weightGrams;
 
+    @Column(name = "clinic_name", length = 160, updatable = false)
+    private String clinicName;
+
+    @Column(name = "vet_name", length = 160, updatable = false)
+    private String vetName;
+
+    @Column(name = "visit_reason", length = 300, updatable = false)
+    private String visitReason;
+
+    @Column(length = 2000, updatable = false)
+    private String recommendations;
+
+    @Column(name = "cost_rub", precision = 10, scale = 2, updatable = false)
+    private java.math.BigDecimal costRub;
+
+    @Column(name = "vaccine_name", length = 160, updatable = false)
+    private String vaccineName;
+
+    @Column(name = "next_due_date", updatable = false)
+    private LocalDate nextDueDate;
+
     @Column(name = "attachment_id", updatable = false)
     private UUID attachmentId;
 
@@ -53,6 +74,13 @@ public class HealthEvent {
             LocalDate eventDate,
             String notes,
             Integer weightGrams,
+            String clinicName,
+            String vetName,
+            String visitReason,
+            String recommendations,
+            java.math.BigDecimal costRub,
+            String vaccineName,
+            LocalDate nextDueDate,
             UUID attachmentId,
             UUID createdBy,
             Instant createdAt
@@ -63,6 +91,13 @@ public class HealthEvent {
         this.eventDate = eventDate;
         this.notes = notes;
         this.weightGrams = weightGrams;
+        this.clinicName = clinicName;
+        this.vetName = vetName;
+        this.visitReason = visitReason;
+        this.recommendations = recommendations;
+        this.costRub = costRub;
+        this.vaccineName = vaccineName;
+        this.nextDueDate = nextDueDate;
         this.attachmentId = attachmentId;
         this.createdBy = createdBy;
         this.createdAt = createdAt;
@@ -90,6 +125,34 @@ public class HealthEvent {
 
     public Integer getWeightGrams() {
         return weightGrams;
+    }
+
+    public String getClinicName() {
+        return clinicName;
+    }
+
+    public String getVetName() {
+        return vetName;
+    }
+
+    public String getVisitReason() {
+        return visitReason;
+    }
+
+    public String getRecommendations() {
+        return recommendations;
+    }
+
+    public java.math.BigDecimal getCostRub() {
+        return costRub;
+    }
+
+    public String getVaccineName() {
+        return vaccineName;
+    }
+
+    public LocalDate getNextDueDate() {
+        return nextDueDate;
     }
 
     public UUID getAttachmentId() {

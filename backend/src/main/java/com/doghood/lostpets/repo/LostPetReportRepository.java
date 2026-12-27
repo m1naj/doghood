@@ -84,4 +84,90 @@ public interface LostPetReportRepository extends JpaRepository<LostPetReport, UU
             @Param("now") Instant now,
             @Param("excludedAuthorIds") List<UUID> excludedAuthorIds
     );
+
+    @Query("""
+            select report from LostPetReport report
+            where report.cityId = :cityId
+              and report.status = :status
+              and report.expiresAt > :now
+              and report.authorId not in :excludedAuthorIds
+              and (
+                lower(coalesce(report.petName, '')) like :pattern escape '\\'
+                or lower(report.description) like :pattern escape '\\'
+                or lower(report.approximateArea) like :pattern escape '\\'
+              )
+            """)
+    List<LostPetReport> findVisibleFeedByQuery(
+            @Param("cityId") UUID cityId,
+            @Param("status") LostPetReportStatus status,
+            @Param("now") Instant now,
+            @Param("excludedAuthorIds") List<UUID> excludedAuthorIds,
+            @Param("pattern") String pattern,
+            Pageable pageable
+    );
+
+    @Query("""
+            select count(report) from LostPetReport report
+            where report.cityId = :cityId
+              and report.status = :status
+              and report.expiresAt > :now
+              and report.authorId not in :excludedAuthorIds
+              and (
+                lower(coalesce(report.petName, '')) like :pattern escape '\\'
+                or lower(report.description) like :pattern escape '\\'
+                or lower(report.approximateArea) like :pattern escape '\\'
+              )
+            """)
+    long countVisibleFeedByQuery(
+            @Param("cityId") UUID cityId,
+            @Param("status") LostPetReportStatus status,
+            @Param("now") Instant now,
+            @Param("excludedAuthorIds") List<UUID> excludedAuthorIds,
+            @Param("pattern") String pattern
+    );
+
+    @Query("""
+            select report from LostPetReport report
+            where report.cityId = :cityId
+              and report.status = :status
+              and report.reportType = :reportType
+              and report.expiresAt > :now
+              and report.authorId not in :excludedAuthorIds
+              and (
+                lower(coalesce(report.petName, '')) like :pattern escape '\\'
+                or lower(report.description) like :pattern escape '\\'
+                or lower(report.approximateArea) like :pattern escape '\\'
+              )
+            """)
+    List<LostPetReport> findVisibleFeedByTypeAndQuery(
+            @Param("cityId") UUID cityId,
+            @Param("status") LostPetReportStatus status,
+            @Param("reportType") LostPetReportType reportType,
+            @Param("now") Instant now,
+            @Param("excludedAuthorIds") List<UUID> excludedAuthorIds,
+            @Param("pattern") String pattern,
+            Pageable pageable
+    );
+
+    @Query("""
+            select count(report) from LostPetReport report
+            where report.cityId = :cityId
+              and report.status = :status
+              and report.reportType = :reportType
+              and report.expiresAt > :now
+              and report.authorId not in :excludedAuthorIds
+              and (
+                lower(coalesce(report.petName, '')) like :pattern escape '\\'
+                or lower(report.description) like :pattern escape '\\'
+                or lower(report.approximateArea) like :pattern escape '\\'
+              )
+            """)
+    long countVisibleFeedByTypeAndQuery(
+            @Param("cityId") UUID cityId,
+            @Param("status") LostPetReportStatus status,
+            @Param("reportType") LostPetReportType reportType,
+            @Param("now") Instant now,
+            @Param("excludedAuthorIds") List<UUID> excludedAuthorIds,
+            @Param("pattern") String pattern
+    );
 }

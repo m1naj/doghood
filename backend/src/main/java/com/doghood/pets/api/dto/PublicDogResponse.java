@@ -6,9 +6,10 @@ import java.util.UUID;
 
 /**
  * Card shown to any visitor while the owner has enabled {@code publicProfile}.
- * Notes, exact birth date and private owner identity (account id/email) are
- * never exposed; the optional public author summary links to the owner's
- * public profile and is omitted for hidden/disabled/deleted accounts.
+ * Notes, exact birth date, microchip and private owner identity (account
+ * id/email) are never exposed. Every optional field is omitted (null) unless
+ * the owner enabled its explicit public visibility toggle; the public author
+ * summary is omitted for hidden/disabled/deleted accounts.
  */
 public record PublicDogResponse(
         UUID id,
@@ -16,6 +17,9 @@ public record PublicDogResponse(
         String breed,
         String sex,
         Integer ageMonths,
+        String coatColor,
+        String distinctiveFeatures,
+        String contact,
         DogPhotoResponse photo,
         AuthorSummaryResponse author
 ) {

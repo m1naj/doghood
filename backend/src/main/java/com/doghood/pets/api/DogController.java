@@ -1,6 +1,7 @@
 package com.doghood.pets.api;
 
 import com.doghood.common.security.AuthenticatedUser;
+import com.doghood.pets.api.dto.DogPassportRequest;
 import com.doghood.pets.api.dto.DogProfileRequest;
 import com.doghood.pets.api.dto.DogResponse;
 import com.doghood.pets.api.dto.DogVisibilityRequest;
@@ -75,6 +76,15 @@ public class DogController {
             @Valid @RequestBody DogVisibilityRequest request
     ) {
         return dogs.updateVisibility(owner, id, request);
+    }
+
+    @PatchMapping("/dogs/{id}/passport")
+    public DogResponse updatePassport(
+            @AuthenticationPrincipal AuthenticatedUser owner,
+            @PathVariable UUID id,
+            @Valid @RequestBody DogPassportRequest request
+    ) {
+        return dogs.updatePassport(owner, id, request);
     }
 
     @PutMapping(

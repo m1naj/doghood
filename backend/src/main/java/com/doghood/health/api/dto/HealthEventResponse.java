@@ -14,6 +14,13 @@ public record HealthEventResponse(
         LocalDate eventDate,
         String notes,
         BigDecimal weightKg,
+        String clinicName,
+        String vetName,
+        String visitReason,
+        String recommendations,
+        BigDecimal costRub,
+        String vaccineName,
+        LocalDate nextDueDate,
         AttachmentResponse attachment,
         Instant createdAt
 ) {

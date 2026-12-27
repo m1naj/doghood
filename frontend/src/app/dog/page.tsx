@@ -124,6 +124,9 @@ export default function DogPage() {
       </div>
 
       <div className="section-actions">
+        <Link className="button button--secondary" href="/care">
+          Календарь заботы
+        </Link>
         <Link className="button button--primary" href="/dog/new">
           Добавить ещё одну собаку
         </Link>

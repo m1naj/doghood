@@ -44,10 +44,12 @@ public interface DogRepository extends JpaRepository<Dog, UUID> {
                   WHERE (ub.blocker_id = CAST(:viewerId AS uuid) AND ub.blocked_id = d.owner_id)
                      OR (ub.blocker_id = d.owner_id AND ub.blocked_id = CAST(:viewerId AS uuid))
               ))
-              AND (CAST(:sex AS varchar) IS NULL OR d.sex = CAST(:sex AS varchar))
+              AND (CAST(:sex AS varchar) IS NULL
+                   OR (d.public_show_sex = true AND d.sex = CAST(:sex AS varchar)))
               AND (CAST(:pattern AS text) IS NULL
                    OR d.name ILIKE CAST(:pattern AS text) ESCAPE '\\'
-                   OR coalesce(d.breed, '') ILIKE CAST(:pattern AS text) ESCAPE '\\')
+                   OR (d.public_show_breed = true
+                       AND coalesce(d.breed, '') ILIKE CAST(:pattern AS text) ESCAPE '\\'))
             ORDER BY d.name ASC, d.id ASC
             LIMIT :limit OFFSET :offset
             """, nativeQuery = true)
@@ -74,10 +76,12 @@ public interface DogRepository extends JpaRepository<Dog, UUID> {
                   WHERE (ub.blocker_id = CAST(:viewerId AS uuid) AND ub.blocked_id = d.owner_id)
                      OR (ub.blocker_id = d.owner_id AND ub.blocked_id = CAST(:viewerId AS uuid))
               ))
-              AND (CAST(:sex AS varchar) IS NULL OR d.sex = CAST(:sex AS varchar))
+              AND (CAST(:sex AS varchar) IS NULL
+                   OR (d.public_show_sex = true AND d.sex = CAST(:sex AS varchar)))
               AND (CAST(:pattern AS text) IS NULL
                    OR d.name ILIKE CAST(:pattern AS text) ESCAPE '\\'
-                   OR coalesce(d.breed, '') ILIKE CAST(:pattern AS text) ESCAPE '\\')
+                   OR (d.public_show_breed = true
+                       AND coalesce(d.breed, '') ILIKE CAST(:pattern AS text) ESCAPE '\\'))
             """, nativeQuery = true)
     long countPublicCards(
             @Param("cityId") UUID cityId,

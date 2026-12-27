@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { AppealSection } from "@/components/AppealSection";
 import { AuthorLink } from "@/components/AuthorLink";
 import { BlockAuthorAction } from "@/components/BlockAuthorAction";
@@ -23,6 +23,7 @@ import { useAuth } from "@/lib/auth-store";
 import {
   dogSexLabel,
   formatApproxCoordinates,
+  formatEventDateTime,
   lostPetStatusBadgeClass,
   lostPetStatusLabel,
   lostPetTypeBadgeClass,
@@ -37,6 +38,7 @@ const PAGE_SIZE = 10;
 
 function ReportFacts({ report }: { report: LostPetReport }) {
   const coords = formatApproxCoordinates(report.approxLat, report.approxLon);
+  const eventAt = formatEventDateTime(report.eventAt);
   return (
     <div className="lost-pet-card__facts">
       {report.dog ? (
@@ -95,6 +97,18 @@ function ReportFacts({ report }: { report: LostPetReport }) {
           <dt>Город</dt>
           <dd>{report.cityName}</dd>
         </div>
+        {eventAt ? (
+          <div className="lost-pet-facts__row">
+            <dt>{report.reportType === "LOST" ? "Пропала" : "Найдена"}</dt>
+            <dd>{eventAt}</dd>
+          </div>
+        ) : null}
+        {report.contact ? (
+          <div className="lost-pet-facts__row">
+            <dt>Контакт для связи</dt>
+            <dd className="lost-pet-contact">{report.contact}</dd>
+          </div>
+        ) : null}
         {coords ? (
           <div className="lost-pet-facts__row">
             <dt>Координаты (округлены до ~1 км)</dt>
@@ -149,6 +163,9 @@ export default function LostPetsPage() {
   const cityName = activeCity?.name ?? "города";
 
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("ALL");
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedQuery, setAppliedQuery] = useState("");
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [feedItems, setFeedItems] = useState<LostPetReport[]>([]);
   const [feedTotal, setFeedTotal] = useState(0);
   const [feedFetched, setFeedFetched] = useState(0);
@@ -195,6 +212,7 @@ export default function LostPetsPage() {
       .getLostPetReports(token, {
         type: typeFilter === "ALL" ? undefined : typeFilter,
         cityId: activeCityId,
+        q: appliedQuery || undefined,
         limit: PAGE_SIZE,
         offset: 0,
       })
@@ -214,7 +232,7 @@ export default function LostPetsPage() {
     return () => {
       cancelled = true;
     };
-  }, [token, canLoad, activeCityId, typeFilter, feedReloadKey]);
+  }, [token, canLoad, activeCityId, typeFilter, appliedQuery, feedReloadKey]);
 
   useEffect(() => {
     if (!token || !canLoad) return;
@@ -286,6 +304,35 @@ export default function LostPetsPage() {
     setFeedReloadKey((key) => key + 1);
   }
 
+  function applySearch(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    const query = searchInput.trim().replace(/\s+/g, " ");
+    if (query.length === 1) {
+      setSearchError("Введите минимум 2 символа для поиска.");
+      return;
+    }
+    if (query.length > 80) {
+      setSearchError("Поисковый запрос не длиннее 80 символов.");
+      return;
+    }
+    setSearchError(null);
+    setLoadedQuery(query);
+  }
+
+  function setLoadedQuery(query: string): void {
+    if (query === appliedQuery) {
+      retryFeed();
+      return;
+    }
+    setAppliedQuery(query);
+  }
+
+  function resetSearch(): void {
+    setSearchInput("");
+    setSearchError(null);
+    setLoadedQuery("");
+  }
+
   function handleAuthorBlocked(message: string): void {
     setNotice(message);
     retryFeed();
@@ -304,6 +351,7 @@ export default function LostPetsPage() {
       const response = await api.getLostPetReports(authToken, {
         type: typeFilter === "ALL" ? undefined : typeFilter,
         cityId: activeCityId ?? undefined,
+        q: appliedQuery || undefined,
         limit: PAGE_SIZE,
         offset: feedFetched,
       });
@@ -441,19 +489,57 @@ export default function LostPetsPage() {
                 Город: {cityName}. Показываются только одобренные и неистёкшие объявления.
               </p>
             </div>
-            <div className="form-field lost-pet-feed__filter">
-              <label htmlFor="lost-pet-type">Тип объявления</label>
-              <select
-                id="lost-pet-type"
-                value={typeFilter}
-                onChange={(event) => changeTypeFilter(event.target.value as TypeFilter)}
-              >
-                <option value="ALL">Все объявления</option>
-                <option value="LOST">Пропала собака</option>
-                <option value="FOUND">Найдена собака</option>
-              </select>
+            <div className="lost-pet-feed__tools">
+              <form className="lost-pet-search" onSubmit={applySearch} role="search">
+                <div className="form-field lost-pet-search__field">
+                  <label htmlFor="lost-pet-search">Поиск по объявлениям</label>
+                  <input
+                    id="lost-pet-search"
+                    name="q"
+                    type="search"
+                    value={searchInput}
+                    maxLength={80}
+                    placeholder="Кличка, описание или район"
+                    onChange={(event) => {
+                      setSearchInput(event.target.value);
+                      setSearchError(null);
+                    }}
+                  />
+                </div>
+                <button className="button button--secondary" type="submit">
+                  Найти
+                </button>
+                {appliedQuery ? (
+                  <button className="button button--secondary" type="button" onClick={resetSearch}>
+                    Сбросить
+                  </button>
+                ) : null}
+              </form>
+              <div className="form-field lost-pet-feed__filter">
+                <label htmlFor="lost-pet-type">Тип объявления</label>
+                <select
+                  id="lost-pet-type"
+                  value={typeFilter}
+                  onChange={(event) => changeTypeFilter(event.target.value as TypeFilter)}
+                >
+                  <option value="ALL">Все объявления</option>
+                  <option value="LOST">Пропала собака</option>
+                  <option value="FOUND">Найдена собака</option>
+                </select>
+              </div>
             </div>
           </div>
+          {searchError ? (
+            <p className="form-error" role="alert">
+              {searchError}
+            </p>
+          ) : null}
+          {appliedQuery ? (
+            <p className="form-hint" role="status">
+              Поиск: «{appliedQuery}». Показаны только активные объявления города, где
+              совпали кличка, описание или район.
+            </p>
+          ) : null}
 
           {!canLoad ? (
             <StatePanel
@@ -491,9 +577,11 @@ export default function LostPetsPage() {
               kind="empty"
               title="Активных объявлений нет"
               description={
-                typeFilter === "ALL"
-                  ? "В выбранном городе сейчас нет активных объявлений о пропавших или найденных собаках. Если у вас потерялась собака, подайте объявление."
-                  : "Сейчас нет активных объявлений этого типа. Попробуйте выбрать другой тип или загляните позже."
+                appliedQuery
+                  ? "По этому запросу активных объявлений не найдено. Измените запрос, тип объявления или сбросьте поиск."
+                  : typeFilter === "ALL"
+                    ? "В выбранном городе сейчас нет активных объявлений о пропавших или найденных собаках. Если у вас потерялась собака, подайте объявление."
+                    : "Сейчас нет активных объявлений этого типа. Попробуйте выбрать другой тип или загляните позже."
               }
             />
           ) : null}

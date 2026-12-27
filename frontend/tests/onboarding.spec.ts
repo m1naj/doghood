@@ -258,6 +258,16 @@ test("owner changes city later from profile with error, retry, empty and success
   await page.getByLabel("Email").fill("e2e@example.com");
   await page.getByLabel("Пароль").fill("Sup3rSecret!");
   await page.getByRole("button", { name: "Войти" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  const profileLink = page.getByRole("link", { name: "Профиль", exact: true });
+  const profileLinkHref = await profileLink.getAttribute("href");
+  if (profileLinkHref === "/profile") {
+    await profileLink.click();
+  } else {
+    await page.getByRole("link", { name: "Настройки", exact: true }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await page.getByRole("link", { name: /Аккаунт и профиль/ }).click();
+  }
   await expect(page).toHaveURL(/\/profile$/);
   await expect(page.getByText("Москва", { exact: true })).toBeVisible();
 

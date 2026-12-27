@@ -189,6 +189,114 @@ test("guest finds an address via the proxy, chooses a result and sees OSM place 
   await expectNoHorizontalOverflow(page);
 });
 
+test("map can show active lost-pet markers with approximate coordinates and recover from errors", async ({
+  page,
+}) => {
+  let fail = true;
+  let calls = 0;
+  await mockBase(page);
+  await page.route(/\/api\/v1\/lost-pet-reports(\?.*)?$/, async (route) => {
+    if (await preflight(route)) return;
+    if (route.request().method() !== "GET") {
+      await json(route, 405, { code: "method_not_allowed", message: "Method not allowed" });
+      return;
+    }
+    calls += 1;
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get("cityId")).toBe(CITY.id);
+    expect(url.searchParams.get("limit")).toBe("50");
+    if (fail) {
+      await json(route, 500, { code: "internal_error", message: "Internal error" });
+      return;
+    }
+    await json(route, 200, {
+      items: [
+        {
+          id: "lost-map-1",
+          reportType: "LOST",
+          status: "ACTIVE",
+          petName: "Бим",
+          description: "Потерялся пёс около парка, очень ласковый.",
+          approximateArea: "Район парка",
+          approxLat: 55.03,
+          approxLon: 82.92,
+          eventAt: "2026-12-27T08:00:00Z",
+          contact: "+7 913 000-00-01",
+          cityId: CITY.id,
+          cityName: CITY.name,
+          dog: null,
+          photo: null,
+          author: null,
+          createdAt: "2026-12-27T08:05:00Z",
+          updatedAt: "2026-12-27T08:05:00Z",
+          publishedAt: "2026-12-27T08:10:00Z",
+          expiresAt: "2027-01-26T08:10:00Z",
+          closedAt: null,
+          extendedAt: null,
+          moderatedAt: "2026-12-27T08:10:00Z",
+          rejectionReason: null,
+          rejectionComment: null,
+          autoPublished: false,
+        },
+        {
+          id: "lost-map-2",
+          reportType: "FOUND",
+          status: "ACTIVE",
+          petName: null,
+          description: "Найдена собака без координат, только текстовый ориентир.",
+          approximateArea: "Район без координат",
+          approxLat: null,
+          approxLon: null,
+          eventAt: "2026-12-27T08:00:00Z",
+          contact: "@finder",
+          cityId: CITY.id,
+          cityName: CITY.name,
+          dog: null,
+          photo: null,
+          author: null,
+          createdAt: "2026-12-27T08:05:00Z",
+          updatedAt: "2026-12-27T08:05:00Z",
+          publishedAt: "2026-12-27T08:10:00Z",
+          expiresAt: "2027-01-26T08:10:00Z",
+          closedAt: null,
+          extendedAt: null,
+          moderatedAt: "2026-12-27T08:10:00Z",
+          rejectionReason: null,
+          rejectionComment: null,
+          autoPublished: false,
+        },
+      ],
+      total: 2,
+      limit: 50,
+      offset: 0,
+    });
+  });
+
+  await page.goto("/map");
+  await selectCity(page);
+  const mapRegion = page.getByRole("region", {
+    name: "Карта OpenStreetMap: точка поиска и найденные места",
+  });
+  await expect(mapRegion).toHaveClass(/leaflet-container/);
+  const initialPaths = await mapRegion.locator(".leaflet-overlay-pane path").count();
+  expect(calls).toBe(0);
+
+  await page.getByLabel("Показать активные объявления о потеряшках").check();
+  await expect(page.getByText(/Не удалось загрузить объявления:/)).toBeVisible();
+  expect(calls).toBe(1);
+
+  fail = false;
+  await page.getByRole("button", { name: "Повторить" }).click();
+  await expect(
+    page.getByText("На карте объявлений: 1. Показаны только объявления с приблизительными координатами"),
+  ).toBeVisible();
+  expect(calls).toBe(2);
+  await expect
+    .poll(() => mapRegion.locator(".leaflet-overlay-pane path").count())
+    .toBeGreaterThan(initialPaths);
+  await expectNoHorizontalOverflow(page);
+});
+
 test("address search explains unavailable and empty results and can be retried", async ({
   page,
 }) => {

@@ -203,11 +203,39 @@ class LostPetReportsIntegrationTest {
                 reportBody("LOST", null, "Пёс", "Описание достаточной длины для проверки.", "Район", 91.0, 37.7),
                 reportBody("LOST", null, "Пёс", "Описание достаточной длины для проверки.", "Район", 55.7, 181.0)
         );
+        Map<String, Object> missingContact = reportBody(
+                "LOST", null, "Пёс", "Описание достаточной длины для проверки.", "Район", null, null);
+        missingContact.remove("contact");
+        invalidBodies = new java.util.ArrayList<>(invalidBodies);
+        invalidBodies.add(missingContact);
+        Map<String, Object> futureEvent = reportBody(
+                "LOST", null, "Пёс", "Описание достаточной длины для проверки.", "Район", null, null);
+        futureEvent.put("eventAt", Instant.now().plus(1, ChronoUnit.DAYS).toString());
+        invalidBodies.add(futureEvent);
+        Map<String, Object> blankContact = reportBody(
+                "LOST", null, "Пёс", "Описание достаточной длины для проверки.", "Район", null, null);
+        blankContact.put("contact", "   ");
+        invalidBodies.add(blankContact);
+        Map<String, Object> controlContact = reportBody(
+                "LOST", null, "Пёс", "Описание достаточной длины для проверки.", "Район", null, null);
+        controlContact.put("contact", "+7 913\n000");
+        invalidBodies.add(controlContact);
         for (Map<String, Object> invalid : invalidBodies) {
             mockMvc.perform(post("/api/v1/lost-pet-reports")
                             .header(AUTH, owner1)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(invalid)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("validation_error"));
+        }
+        for (String missingField : List.of("contact", "eventAt")) {
+            Map<String, Object> missing = reportBody(
+                    "LOST", null, "Пёс", "Описание достаточной длины для проверки.", "Район", null, null);
+            missing.remove(missingField);
+            mockMvc.perform(post("/api/v1/lost-pet-reports")
+                            .header(AUTH, owner1)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(missing)))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("validation_error"));
         }
@@ -238,6 +266,8 @@ class LostPetReportsIntegrationTest {
                 .andExpect(jsonPath("$.approximateArea").value("Район Сокол, у парка"))
                 .andExpect(jsonPath("$.approxLat").value(55.12))
                 .andExpect(jsonPath("$.approxLon").value(37.65))
+                .andExpect(jsonPath("$.eventAt").isNotEmpty())
+                .andExpect(jsonPath("$.contact").value("+7 913 000-00-01"))
                 .andExpect(jsonPath("$.cityId").value(MOSCOW_CITY_ID))
                 .andExpect(jsonPath("$.cityName").value("Москва"))
                 .andExpect(jsonPath("$.dog.name").value("Бим"))
@@ -275,7 +305,9 @@ class LostPetReportsIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].id").value(report1Id))
-                .andExpect(jsonPath("$[0].status").value("NEEDS_REVIEW"));
+                .andExpect(jsonPath("$[0].status").value("NEEDS_REVIEW"))
+                .andExpect(jsonPath("$[0].eventAt").isNotEmpty())
+                .andExpect(jsonPath("$[0].contact").value("+7 913 000-00-01"));
         mockMvc.perform(get("/api/v1/lost-pet-reports/mine").header(AUTH, owner2))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
@@ -376,6 +408,8 @@ class LostPetReportsIntegrationTest {
                 .andExpect(jsonPath("$.expiresAt").value(decidedAt.plus(30, ChronoUnit.DAYS).toString()))
                 .andExpect(jsonPath("$.moderatedAt").value(decidedAt.toString()))
                 .andExpect(jsonPath("$.approxLat").value(55.12))
+                .andExpect(jsonPath("$.eventAt").isNotEmpty())
+                .andExpect(jsonPath("$.contact").value("+7 913 000-00-01"))
                 .andExpect(jsonPath("$.dog.name").value("Бим"))
                 .andExpect(jsonPath("$.dog.photo.downloadUrl").isNotEmpty())
                 .andReturn();
@@ -389,7 +423,9 @@ class LostPetReportsIntegrationTest {
                 .andExpect(jsonPath("$.offset").value(0))
                 .andExpect(jsonPath("$.items[0].id").value(report1Id))
                 .andExpect(jsonPath("$.items[0].status").value("ACTIVE"))
-                .andExpect(jsonPath("$.items[0].cityName").value("Москва"));
+                .andExpect(jsonPath("$.items[0].cityName").value("Москва"))
+                .andExpect(jsonPath("$.items[0].eventAt").isNotEmpty())
+                .andExpect(jsonPath("$.items[0].contact").value("+7 913 000-00-01"));
         mockMvc.perform(get("/api/v1/lost-pet-reports")
                         .header(AUTH, owner2)
                         .param("type", "lost"))
@@ -415,6 +451,39 @@ class LostPetReportsIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.items.length()").value(0));
+        mockMvc.perform(get("/api/v1/lost-pet-reports")
+                        .header(AUTH, owner2)
+                        .param("q", "Бим"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(report1Id));
+        mockMvc.perform(get("/api/v1/lost-pet-reports")
+                        .header(AUTH, owner2)
+                        .param("q", "красном"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1));
+        mockMvc.perform(get("/api/v1/lost-pet-reports")
+                        .header(AUTH, owner2)
+                        .param("q", "Сокол"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1));
+        mockMvc.perform(get("/api/v1/lost-pet-reports")
+                        .header(AUTH, owner2)
+                        .param("q", "%%"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0));
+        mockMvc.perform(get("/api/v1/lost-pet-reports")
+                        .header(AUTH, owner2)
+                        .param("q", "нет такого текста"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0));
+        for (String badQuery : List.of("x", "я".repeat(81))) {
+            mockMvc.perform(get("/api/v1/lost-pet-reports")
+                            .header(AUTH, owner2)
+                            .param("q", badQuery))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("invalid_filter"));
+        }
 
         // Feed is local: another city does not see Moscow reports.
         String novosibirsk = registerAndOnboardTo("lost-novosib@example.com", "Новосиб");
@@ -519,6 +588,25 @@ class LostPetReportsIntegrationTest {
                 .andExpect(jsonPath("$.total").value(2))
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].id").value(report3Id));
+        mockMvc.perform(get("/api/v1/lost-pet-reports")
+                        .header(AUTH, owner2)
+                        .param("q", "Северный"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(report3Id));
+        mockMvc.perform(get("/api/v1/lost-pet-reports")
+                        .header(AUTH, owner2)
+                        .param("type", "FOUND")
+                        .param("q", "Северный"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0));
+        mockMvc.perform(get("/api/v1/lost-pet-reports")
+                        .header(AUTH, owner2)
+                        .param("type", "LOST")
+                        .param("q", "Бим"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(report1Id));
 
         mockMvc.perform(post("/api/v1/lost-pet-reports/" + report3Id + "/close").header(AUTH, owner2))
                 .andExpect(status().isNotFound())
@@ -537,7 +625,11 @@ class LostPetReportsIntegrationTest {
         mockMvc.perform(get("/api/v1/lost-pet-reports/" + report3Id).header(AUTH, owner2))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CLOSED"))
-                .andExpect(jsonPath("$.closedAt").isNotEmpty());
+                .andExpect(jsonPath("$.closedAt").isNotEmpty())
+                .andExpect(jsonPath("$.contact").value(nullValue()));
+        mockMvc.perform(get("/api/v1/lost-pet-reports/mine").header(AUTH, owner1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + report3Id + "')].contact").value(hasItem("+7 913 000-00-01")));
 
         // Expiry hides the report from the active feed but keeps an explicit EXPIRED detail.
         MvcResult fourth = mockMvc.perform(post("/api/v1/lost-pet-reports")
@@ -664,6 +756,8 @@ class LostPetReportsIntegrationTest {
         if (approxLon != null) {
             body.put("approxLon", approxLon);
         }
+        body.put("eventAt", Instant.now().minus(1, ChronoUnit.HOURS).toString());
+        body.put("contact", "+7 913 000-00-01");
         return body;
     }
 

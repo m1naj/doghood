@@ -46,6 +46,12 @@ public class LostPetReport {
     @Column(name = "approx_lon")
     private Double approxLon;
 
+    @Column(name = "event_at")
+    private Instant eventAt;
+
+    @Column(length = 160)
+    private String contact;
+
     @Column(nullable = false, length = 16)
     @Enumerated(EnumType.STRING)
     private LostPetReportStatus status;
@@ -98,6 +104,8 @@ public class LostPetReport {
             String approximateArea,
             Double approxLat,
             Double approxLon,
+            Instant eventAt,
+            String contact,
             Instant now
     ) {
         this.id = id;
@@ -110,6 +118,8 @@ public class LostPetReport {
         this.approximateArea = approximateArea;
         this.approxLat = approxLat;
         this.approxLon = approxLon;
+        this.eventAt = eventAt;
+        this.contact = contact;
         this.status = LostPetReportStatus.NEEDS_REVIEW;
         this.createdAt = now;
         this.updatedAt = now;
@@ -153,6 +163,14 @@ public class LostPetReport {
 
     public Double getApproxLon() {
         return approxLon;
+    }
+
+    public Instant getEventAt() {
+        return eventAt;
+    }
+
+    public String getContact() {
+        return contact;
     }
 
     public LostPetReportStatus getStatus() {

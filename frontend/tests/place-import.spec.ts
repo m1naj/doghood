@@ -171,7 +171,7 @@ async function mockEmptyReports(page: Page): Promise<void> {
 async function openMainTab(page: Page, name: string): Promise<void> {
   // Keyboard activation avoids the Next.js dev-tools badge overlapping the
   // bottom-left navigation item in mobile development mode.
-  const link = page.getByRole("link", { name, exact: true });
+  const link = page.getByRole("link", { name: name === "Сообщество" ? /^(Сообщество|Лента)$/ : name, exact: name !== "Сообщество" });
   await link.focus();
   await page.keyboard.press("Enter");
 }
@@ -280,6 +280,16 @@ test("admin validates, retries and imports synthetic place candidates, then mode
   );
 
   await signIn(page, ADMIN_PROFILE.email);
+  await expect(page).toHaveURL(/\/$/);
+  const profileLink = page.getByRole("link", { name: "Профиль", exact: true });
+  const profileLinkHref = await profileLink.getAttribute("href");
+  if (profileLinkHref === "/profile") {
+    await profileLink.click();
+  } else {
+    await page.getByRole("link", { name: "Настройки", exact: true }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await page.getByRole("link", { name: /Аккаунт и профиль/ }).click();
+  }
   await expect(page).toHaveURL(/\/profile$/);
   await page.getByRole("link", { name: "Настройки" }).click();
   await expect(page).toHaveURL(/\/settings$/);

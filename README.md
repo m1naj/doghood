@@ -40,6 +40,71 @@ language across every page; see `docs/design-system.md`). See
 Product decisions that are not made yet are listed in
 [docs/open-questions.md](docs/open-questions.md).
 
+## Sale-readiness work (2026-12-27)
+
+See `docs/ROADMAP.md`, `docs/IMPLEMENTATION_LOG.md`, `docs/SALE_READINESS.md`,
+`docs/PRODUCT_AUDIT.md` and `docs/KNOWN_LIMITATIONS.md` for the full register
+and status. Completed in this stage:
+
+- **P0-01 lost/found completion** — migration `V33` adds required `eventAt`
+  (not in the future) and `contact` (2–160 chars) to new reports; the public
+  contact is exposed only while the report is active and hidden after
+  close/expiry (still visible to the author and moderators); `q` searches
+  active city reports by pet name, description or approximate area (2–80
+  chars, escaped `%`/`_`/`\`, combines with `type`); form, feed search,
+  moderation and account export updated.
+- **P0-02 public rules** — `/rules` (version 27.12.2026) plus links from
+  reports, post/lost-pet/place forms and settings.
+- **P0-04 password recovery** — migration `V34`
+  (`password_reset_tokens`, SHA-256 only, single-use TTL 30 min by default),
+  `POST /api/v1/auth/forgot-password` (generic `202`, no email enumeration,
+  IP+email limits) and `POST /api/v1/auth/reset-password` (revokes all
+  sessions, rejects reusing the current password, `204`); pages
+  `/forgot-password` and `/reset-password`; settings
+  `DOG_AUTH_PASSWORD_RESET_TTL` / `DOG_AUTH_PASSWORD_RESET_URL_BASE`.
+- **P0-03 pilot place candidates** — `docs/pilot/` contains 60 OSM/ODbL
+  candidates for Novosibirsk (22 dog areas, 8 parks, 10 clinics, 11 pet
+  shops, 9 groomers) as an import request for the existing ADMIN import
+  endpoint plus a review CSV; not published, manual moderation and ODbL
+  review required. Dog-friendly cafes/hotels were not invented (no OSM tags).
+- **P0-05 production packaging** — `backend/Dockerfile`,
+  `frontend/Dockerfile` (Next standalone), `.dockerignore`,
+  `docker-compose.prod.example.yml`, `deploy/Caddyfile`,
+  `scripts/ops/smoke.mjs`; env examples include `APP_DOMAIN` and
+  `NEXT_PUBLIC_*`. Images build locally; real staging/providers remain P0-06.
+- **P0-08 SBOM/licences** — CycloneDX SBOM on `verify` (CI artifact),
+  `npm audit --audit-level=high` in CI, `docs/licenses.md`,
+  `THIRD_PARTY_NOTICES.md`, `docs/ownership-and-assets.md`.
+- **P1-01 care calendar and shared care** — migration `V35` adds reminder
+  `category` (`CARE`/`VACCINATION`/`TREATMENT`/`MEDICATION`/`GROOMING`/`WALK`/
+  `FEEDING`/`OTHER`), `details` and optional household `assignee_user_id`
+  (owner or household member only, server-checked); `/care` aggregates
+  reminders across all accessible dogs, filters by category and completes
+  tasks; `/dog/{id}/reminders` creates/assigns them.
+- **P1-02 structured vet visits and vaccinations** — migration `V36` adds
+  `VISIT` fields (clinic, vet, reason, recommendations, cost) and
+  `VACCINATION` fields (vaccine name, next due date) with type/date/cost
+  checks; `/dog/{id}/health` shows dynamic fields and a vaccination calendar;
+  JSON export includes the fields.
+- **Legal desk review** — `docs/legal/COMPLIANCE_REVIEW_REPORT.md` checks the
+  current drafts/code against 152-ФЗ, 149-ФЗ and IP/licence risks. It is an
+  engineering/legal desk review, **not a legal opinion**; operator details,
+  RKN notices, separate consents, public-data consent, localisation/cross-border
+  and retention remain blockers before public launch. Provider list for P0-06:
+  `docs/PRODUCTION_PROVIDERS.md`.
+- **P1-06 lost-pet map layer** — `/map` checkbox loads active city reports
+  with approximate coordinates and shows LOST/FOUND markers with popups to
+  `/lost-pets` (reports without coordinates are not mapped); loading/error/
+  retry/count states.
+- **P1-08 offline fallback** — `/offline` page cached by service worker
+  `doghood-shell-v3`; failed navigations return it instead of stale data.
+- **Docs** — legal drafts (`docs/legal/`, DRAFT for a lawyer), commercial
+  drafts (`docs/sale/`), pilot dataset (`docs/pilot/`), QA/device/
+  accessibility/monitoring checklist (`docs/qa-accessibility-monitoring.md`),
+  licences/ownership and handover documents. Production providers, legal
+  approval, real pilot and remaining P1 items are still open and are not
+  claimed as done.
+
 ## Product decisions and priorities (recorded 2026-12-22)
 
 The product owner answered questions #1–#18; the full decision log and

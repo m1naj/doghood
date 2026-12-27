@@ -21,10 +21,20 @@ export type DogMapPlace = {
   lon: number;
 };
 
+export type DogMapLostPet = {
+  id: string;
+  reportType: "LOST" | "FOUND";
+  petName: string | null;
+  approximateArea: string;
+  lat: number;
+  lon: number;
+};
+
 type DogMapProps = {
   center: DogMapPoint | null;
   anchor: DogMapPoint | null;
   results: DogMapPlace[];
+  lostPets?: DogMapLostPet[];
 };
 
 function configuredTileUrl(): string {
@@ -39,13 +49,13 @@ function tooltipElement(text: string): HTMLElement {
   return span;
 }
 
-export function DogMap({ center, anchor, results }: DogMapProps) {
+export function DogMap({ center, anchor, results, lostPets = [] }: DogMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const centerLat = center?.lat ?? null;
   const centerLon = center?.lon ?? null;
   const anchorLat = anchor?.lat ?? null;
   const anchorLon = anchor?.lon ?? null;
-  const propsRef = useRef({ centerLat, centerLon, anchorLat, anchorLon, results });
+  const propsRef = useRef({ centerLat, centerLon, anchorLat, anchorLon, results, lostPets });
   const syncRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -53,6 +63,7 @@ export function DogMap({ center, anchor, results }: DogMapProps) {
     let map: LeafletMap | null = null;
     let resultLayer: LayerGroup | null = null;
     let anchorLayer: LayerGroup | null = null;
+    let lostPetLayer: LayerGroup | null = null;
 
     void (async () => {
       const L = (await import("leaflet")).default;
@@ -73,13 +84,16 @@ export function DogMap({ center, anchor, results }: DogMapProps) {
 
       resultLayer = L.layerGroup().addTo(map);
       anchorLayer = L.layerGroup().addTo(map);
+      lostPetLayer = L.layerGroup().addTo(map);
       const activeMap = map;
       const activeResults = resultLayer;
       const activeAnchor = anchorLayer;
+      const activeLostPets = lostPetLayer;
 
       const sync = () => {
         activeResults.clearLayers();
         activeAnchor.clearLayers();
+        activeLostPets.clearLayers();
         const current = propsRef.current;
         const bounds: Array<[number, number]> = [];
 
@@ -120,6 +134,29 @@ export function DogMap({ center, anchor, results }: DogMapProps) {
           bounds.push([place.lat, place.lon]);
         }
 
+        for (const report of current.lostPets) {
+          const marker = L.circleMarker([report.lat, report.lon], {
+            radius: 9,
+            color: "#7f1d1d",
+            weight: 2,
+            fillColor: report.reportType === "LOST" ? "#dc2626" : "#0f766e",
+            fillOpacity: 0.9,
+          });
+          const popup = document.createElement("div");
+          const link = document.createElement("a");
+          link.href = "/lost-pets";
+          const kind = report.reportType === "LOST" ? "Пропала собака" : "Найдена собака";
+          link.textContent = `${kind}${report.petName ? `: ${report.petName}` : ""}`;
+          popup.appendChild(link);
+          const area = document.createElement("div");
+          area.textContent = report.approximateArea;
+          popup.appendChild(area);
+          marker.bindPopup(popup);
+          marker.bindTooltip(tooltipElement(link.textContent), { direction: "top" });
+          marker.addTo(activeLostPets);
+          bounds.push([report.lat, report.lon]);
+        }
+
         if (bounds.length >= 2) {
           activeMap.fitBounds(L.latLngBounds(bounds), {
             padding: [32, 32],
@@ -147,9 +184,9 @@ export function DogMap({ center, anchor, results }: DogMapProps) {
   }, []);
 
   useEffect(() => {
-    propsRef.current = { centerLat, centerLon, anchorLat, anchorLon, results };
+    propsRef.current = { centerLat, centerLon, anchorLat, anchorLon, results, lostPets };
     syncRef.current?.();
-  }, [centerLat, centerLon, anchorLat, anchorLon, results]);
+  }, [centerLat, centerLon, anchorLat, anchorLon, results, lostPets]);
 
   return (
     <div

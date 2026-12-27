@@ -1,6 +1,7 @@
 import type {
   DogSex,
   HealthEventType,
+  ReminderCategory,
   ReminderRecurrence,
   ReminderStatus,
 } from "@/lib/api";
@@ -44,6 +45,28 @@ export const REMINDER_STATUS_LABELS: Record<ReminderStatus, string> = {
   COMPLETED: "Выполнено",
 };
 
+export const REMINDER_CATEGORY_LABELS: Record<ReminderCategory, string> = {
+  CARE: "Уход",
+  VACCINATION: "Вакцинация",
+  TREATMENT: "Обработка",
+  MEDICATION: "Лекарство",
+  GROOMING: "Груминг",
+  WALK: "Прогулка",
+  FEEDING: "Кормление",
+  OTHER: "Другое",
+};
+
+export const REMINDER_CATEGORIES: ReminderCategory[] = [
+  "CARE",
+  "VACCINATION",
+  "TREATMENT",
+  "MEDICATION",
+  "GROOMING",
+  "WALK",
+  "FEEDING",
+  "OTHER",
+];
+
 export const SEX_LABELS: Record<DogSex, string> = {
   MALE: "Мальчик",
   FEMALE: "Девочка",
@@ -62,6 +85,10 @@ export function recurrenceLabel(recurrence: ReminderRecurrence): string {
 
 export function reminderStatusLabel(status: ReminderStatus): string {
   return REMINDER_STATUS_LABELS[status] ?? status;
+}
+
+export function reminderCategoryLabel(category: ReminderCategory | undefined): string {
+  return category ? REMINDER_CATEGORY_LABELS[category] ?? category : "Другое";
 }
 
 /** Formats a server calendar date without shifting it across time zones. */

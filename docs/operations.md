@@ -166,6 +166,39 @@ code alone:
    `request_contact` «Поделиться номером» button is sent only after Telegram
    delivers `/start <token>` to the webhook.
 
+## 4a. Production-shaped Docker stack and smoke (P0-05)
+
+The repository now contains an example single-VM/staging topology:
+
+- `backend/Dockerfile` (Maven build, Temurin 21 runtime, non-root user);
+- `frontend/Dockerfile` (Next.js standalone output, non-root user);
+- `docker-compose.prod.example.yml` (API, web, ClamAV, Caddy HTTPS proxy);
+  PostgreSQL, S3, SMTP, Telegram, VAPID, monitoring and DNS remain external
+  provider services configured through environment variables;
+- `deploy/Caddyfile` routes `/api/*` to the API and everything else to the web
+  app; `SERVER_FORWARD_HEADERS_STRATEGY=framework` is set for the internal proxy;
+- `scripts/ops/smoke.mjs` checks `/api/v1/health`, the Novosibirsk launch city,
+  place categories, privacy of `GET /api/v1/admin/launch-readiness`, `/login`
+  (including security headers) and `/rules`.
+
+Example (use a real secret file outside git; `.env.production` and
+`deploy/.env.production` are ignored):
+
+```bash
+cp .env.production.example deploy/.env.production
+# edit deploy/.env.production: APP_DOMAIN, provider credentials, HTTPS URLs
+docker compose --env-file deploy/.env.production \
+  -f docker-compose.prod.example.yml up -d --build
+node scripts/ops/smoke.mjs --api https://app.your-domain.example --web https://app.your-domain.example
+```
+
+`docker compose ... config` and local image builds were verified; **the stack
+has not been run against real providers/domain yet (P0-06)**. Do not call
+production ready until the real SMTP/Push/Telegram/geocoder/restore checks and
+the smoke pass on staging. Caddy terminates TLS; keep the API/web ports private
+and use `SPRING_PROFILES_ACTIVE=prod` so the readiness guard fails fast on
+placeholders/defaults.
+
 ## 5. Related checks
 
 - Backend configuration guard and readiness report: README P3-3 /

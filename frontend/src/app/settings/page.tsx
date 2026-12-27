@@ -308,6 +308,21 @@ export default function SettingsPage() {
                 <span className="settings-row__chevron" aria-hidden="true">›</span>
               </Link>
             ) : null}
+            <Link className="settings-row" href="/rules">
+              <span className="settings-row__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M7 4h10a1.5 1.5 0 0 1 1.5 1.5V20l-6.5-3-6.5 3V5.5A1.5 1.5 0 0 1 7 4Z" />
+                  <path d="M9 8.5h6M9 12h6" />
+                </svg>
+              </span>
+              <span className="settings-row__body">
+                <span className="settings-row__title">Правила площадки</span>
+                <span className="settings-row__hint">
+                  Публикации, потеряшки, модерация, жалобы и блокировки
+                </span>
+              </span>
+              <span className="settings-row__chevron" aria-hidden="true">›</span>
+            </Link>
             <Link className="settings-row" href="/blocks">
               <span className="settings-row__icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">

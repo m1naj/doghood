@@ -49,10 +49,11 @@ public class LostPetReportController {
             @AuthenticationPrincipal AuthenticatedUser viewer,
             @RequestParam(required = false) String cityId,
             @RequestParam(required = false) String type,
+            @RequestParam(required = false) String q,
             @RequestParam(required = false) String limit,
             @RequestParam(required = false) String offset
     ) {
-        return reports.feed(viewer, cityId, type, limit, offset);
+        return reports.feed(viewer, cityId, type, q, limit, offset);
     }
 
     @GetMapping("/mine")

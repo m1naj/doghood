@@ -96,11 +96,21 @@ async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Email").fill(PROFILE.email);
   await page.getByLabel("Пароль").fill("Sup3rSecret!");
   await page.getByRole("button", { name: "Войти" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  const profileLink = page.getByRole("link", { name: "Профиль", exact: true });
+  const profileLinkHref = await profileLink.getAttribute("href");
+  if (profileLinkHref === "/profile") {
+    await profileLink.click();
+  } else {
+    await page.getByRole("link", { name: "Настройки", exact: true }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await page.getByRole("link", { name: /Аккаунт и профиль/ }).click();
+  }
   await expect(page).toHaveURL(/\/profile$/);
 }
 
 async function openLostPetsFromCommunity(page: Page): Promise<void> {
-  const link = page.getByRole("link", { name: "Сообщество", exact: true });
+  const link = page.getByRole("link", { name: /^(Сообщество|Лента)$/ });
   await link.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/community$/);
@@ -342,6 +352,7 @@ test("creating a FOUND report uploads an optional photo and reports upload failu
     .getByLabel("Описание")
     .fill("Найден рыжий пёс в ошейнике возле детской площадки, очень ласковый.");
   await page.getByLabel("Приблизительный район и ориентир").fill("Двор у детской площадки");
+  await page.getByLabel("Контакт для связи").fill("+7 913 555-00-01");
   await page.getByLabel("Фото (необязательно)").setInputFiles({
     name: "found-dog.jpg",
     mimeType: "image/jpeg",
@@ -356,12 +367,14 @@ test("creating a FOUND report uploads an optional photo and reports upload failu
     page.getByText("Фото прикреплено: оно проверено антивирусом, а метаданные EXIF/GPS удалены."),
   ).toBeVisible();
   expect(createBodies).toHaveLength(1);
-  expect(createBodies[0]).toEqual({
+  expect(createBodies[0]).toMatchObject({
     reportType: "FOUND",
     petName: "Найденный пёс",
     description: "Найден рыжий пёс в ошейнике возле детской площадки, очень ласковый.",
     approximateArea: "Двор у детской площадки",
+    contact: "+7 913 555-00-01",
   });
+  expect(typeof createBodies[0].eventAt).toBe("string");
   expect(photoUploads).toEqual(["lost-p14-created-1"]);
 
   // Second attempt: report is created, but infected photo upload fails clearly and report is kept.
@@ -371,6 +384,7 @@ test("creating a FOUND report uploads an optional photo and reports upload failu
     .getByLabel("Описание")
     .fill("Найден ещё один пёс с голубым ошейником возле магазина.");
   await page.getByLabel("Приблизительный район и ориентир").fill("Магазин на углу");
+  await page.getByLabel("Контакт для связи").fill("+7 913 555-00-02");
   failNextPhoto = true;
   await page.getByLabel("Фото (необязательно)").setInputFiles({
     name: "infected.jpg",

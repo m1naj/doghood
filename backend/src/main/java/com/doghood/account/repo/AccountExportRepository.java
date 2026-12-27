@@ -96,7 +96,35 @@ public class AccountExportRepository {
             LocalDate eventDate,
             String notes,
             Integer weightGrams,
+            String clinicName,
+            String vetName,
+            String visitReason,
+            String recommendations,
+            java.math.BigDecimal costRub,
+            String vaccineName,
+            LocalDate nextDueDate,
             UUID attachmentId,
+            Instant createdAt
+    ) {
+    }
+
+    public record MedicalAlertRow(
+            UUID id,
+            UUID dogId,
+            String kind,
+            String title,
+            String details,
+            String severity,
+            Instant createdAt
+    ) {
+    }
+
+    public record GalleryPhotoRow(
+            UUID id,
+            UUID dogId,
+            UUID attachmentId,
+            String caption,
+            LocalDate capturedOn,
             Instant createdAt
     ) {
     }
@@ -180,6 +208,8 @@ public class AccountExportRepository {
             String approximateArea,
             Double approxLat,
             Double approxLon,
+            Instant eventAt,
+            String contact,
             UUID cityId,
             String cityName,
             Instant createdAt,
@@ -328,6 +358,8 @@ public class AccountExportRepository {
             List<DogRow> dogs,
             List<AttachmentRow> attachments,
             List<HealthEventRow> healthEvents,
+            List<MedicalAlertRow> medicalAlerts,
+            List<GalleryPhotoRow> galleryPhotos,
             List<ReminderRow> reminders,
             List<CompletionRow> completions,
             List<SuggestionRow> suggestions,
@@ -450,6 +482,8 @@ public class AccountExportRepository {
 
         List<HealthEventRow> healthEvents = jdbc.query("""
                 SELECT h.id, h.dog_id, h.event_type, h.event_date, h.notes, h.weight_grams,
+                       h.clinic_name, h.vet_name, h.visit_reason, h.recommendations,
+                       h.cost_rub, h.vaccine_name, h.next_due_date,
                        h.attachment_id, h.created_at
                 FROM health_events h JOIN dogs d ON d.id = h.dog_id
                 WHERE d.owner_id = ? ORDER BY h.created_at ASC, h.id ASC
@@ -460,7 +494,41 @@ public class AccountExportRepository {
                 row.getObject("event_date", LocalDate.class),
                 row.getString("notes"),
                 nullableInteger(row, "weight_grams"),
+                row.getString("clinic_name"),
+                row.getString("vet_name"),
+                row.getString("visit_reason"),
+                row.getString("recommendations"),
+                row.getBigDecimal("cost_rub"),
+                row.getString("vaccine_name"),
+                row.getObject("next_due_date", LocalDate.class),
                 uuid(row, "attachment_id"),
+                instant(row, "created_at")
+        ), userId);
+
+        List<MedicalAlertRow> medicalAlerts = jdbc.query("""
+                SELECT a.id, a.dog_id, a.kind, a.title, a.details, a.severity, a.created_at
+                FROM dog_medical_alerts a JOIN dogs d ON d.id = a.dog_id
+                WHERE d.owner_id = ? ORDER BY a.created_at ASC, a.id ASC
+                """, (row, rowNum) -> new MedicalAlertRow(
+                uuid(row, "id"),
+                uuid(row, "dog_id"),
+                row.getString("kind"),
+                row.getString("title"),
+                row.getString("details"),
+                row.getString("severity"),
+                instant(row, "created_at")
+        ), userId);
+
+        List<GalleryPhotoRow> galleryPhotos = jdbc.query("""
+                SELECT g.id, g.dog_id, g.attachment_id, g.caption, g.captured_on, g.created_at
+                FROM dog_gallery_photos g JOIN dogs d ON d.id = g.dog_id
+                WHERE d.owner_id = ? ORDER BY g.created_at ASC, g.id ASC
+                """, (row, rowNum) -> new GalleryPhotoRow(
+                uuid(row, "id"),
+                uuid(row, "dog_id"),
+                uuid(row, "attachment_id"),
+                row.getString("caption"),
+                row.getObject("captured_on", LocalDate.class),
                 instant(row, "created_at")
         ), userId);
 
@@ -562,7 +630,8 @@ public class AccountExportRepository {
 
         List<LostPetRow> lostPets = jdbc.query("""
                 SELECT l.id, l.dog_id, l.report_type, l.status, l.pet_name, l.description,
-                       l.approximate_area, l.approx_lat, l.approx_lon, l.city_id, c.name AS city_name,
+                       l.approximate_area, l.approx_lat, l.approx_lon, l.event_at, l.contact,
+                       l.city_id, c.name AS city_name,
                        l.created_at, l.updated_at, l.published_at, l.expires_at, l.closed_at, l.extended_at,
                        l.moderated_at, l.rejection_reason, l.rejection_comment
                 FROM lost_pet_reports l JOIN cities c ON c.id = l.city_id
@@ -577,6 +646,8 @@ public class AccountExportRepository {
                 row.getString("approximate_area"),
                 nullableDouble(row, "approx_lat"),
                 nullableDouble(row, "approx_lon"),
+                instant(row, "event_at"),
+                row.getString("contact"),
                 uuid(row, "city_id"),
                 row.getString("city_name"),
                 instant(row, "created_at"),
@@ -773,6 +844,8 @@ public class AccountExportRepository {
                 dogs,
                 attachments,
                 healthEvents,
+                medicalAlerts,
+                galleryPhotos,
                 reminders,
                 completions,
                 suggestions,

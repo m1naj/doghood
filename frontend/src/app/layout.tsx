@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { AppSidebar } from "@/components/AppSidebar";
+import { AppTopbar } from "@/components/AppTopbar";
 import { BottomNav } from "@/components/BottomNav";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
 import { AuthProvider } from "@/lib/auth-store";
@@ -8,6 +10,7 @@ import "./globals.css";
 import "../design-system/tokens.css";
 import "../design-system/ui.css";
 import "../design-system/redesign.css";
+import "../design-system/prototype.css";
 
 const themeBootScript = `(function(){try{var t=localStorage.getItem('doghood-theme');var p=t==='light'||t==='dark'||t==='system'?t:'system';var d=p==='dark'||(p==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);var e=document.documentElement;e.dataset.theme=d?'dark':'light';e.dataset.themePreference=p;e.style.colorScheme=d?'dark':'light';}catch(e){}})();`;
 
@@ -39,7 +42,14 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
         <ThemeProvider>
           <AuthProvider>
             <div className="app-shell">
-              <main className="app-main">{children}</main>
+              <AppTopbar />
+              <div className="app-frame">
+                <AppSidebar />
+                <main className="app-main">{children}</main>
+              </div>
+              <footer className="footer-note" aria-hidden="true">
+                Doghood — спокойный цифровой дом для собаки и её семьи
+              </footer>
               <BottomNav />
             </div>
           </AuthProvider>

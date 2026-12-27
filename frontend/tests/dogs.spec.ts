@@ -115,6 +115,16 @@ test("owner creates a dog profile and sees it", async ({ page }) => {
   // Registration only leads to the email confirmation step; the emailed link signs in.
   await expect(page).toHaveURL(/\/verify-email\?email=dog-owner-e2e%40example\.com&sent=1$/);
   await page.goto("/verify-email?token=dog-verify-token");
+  await expect(page).toHaveURL(/\/$/);
+  const profileLink = page.getByRole("link", { name: "Профиль", exact: true });
+  const profileLinkHref = await profileLink.getAttribute("href");
+  if (profileLinkHref === "/profile") {
+    await profileLink.click();
+  } else {
+    await page.getByRole("link", { name: "Настройки", exact: true }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await page.getByRole("link", { name: /Аккаунт и профиль/ }).click();
+  }
   await expect(page).toHaveURL(/\/profile$/);
   await page.getByRole("link", { name: "Собака" }).click();
 

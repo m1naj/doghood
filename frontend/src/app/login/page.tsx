@@ -32,7 +32,7 @@ export default function LoginPage() {
       if (!response.profile.onboardingCompleted) {
         router.push("/onboarding");
       } else {
-        router.push(safeNext ?? "/profile");
+        router.push(safeNext ?? "/");
       }
     } catch (cause) {
       setError(errorMessage(cause));
@@ -72,6 +72,9 @@ export default function LoginPage() {
               required
             />
           </div>
+          <p className="form-hint">
+            <Link href="/forgot-password">Забыли пароль?</Link>
+          </p>
 
           {error ? <p className="form-error" role="alert">{error}</p> : null}
           {unverifiedEmail ? (

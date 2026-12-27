@@ -199,6 +199,8 @@ public class AccountExportService {
                 data.dogs().stream().map(this::toDog).toList(),
                 attachments,
                 data.healthEvents().stream().map(this::toHealthEvent).toList(),
+                data.medicalAlerts().stream().map(this::toMedicalAlert).toList(),
+                data.galleryPhotos().stream().map(this::toGalleryPhoto).toList(),
                 data.reminders().stream()
                         .map(row -> toReminder(row, completionsByReminder.getOrDefault(row.id(), List.of())))
                         .toList(),
@@ -323,7 +325,41 @@ public class AccountExportService {
                 row.eventDate(),
                 row.notes(),
                 weightKg,
+                row.clinicName(),
+                row.vetName(),
+                row.visitReason(),
+                row.recommendations(),
+                row.costRub(),
+                row.vaccineName(),
+                row.nextDueDate(),
                 row.attachmentId(),
+                row.createdAt()
+        );
+    }
+
+    private com.doghood.account.api.dto.AccountExportResponse.MedicalAlertExport toMedicalAlert(
+            com.doghood.account.repo.AccountExportRepository.MedicalAlertRow row
+    ) {
+        return new com.doghood.account.api.dto.AccountExportResponse.MedicalAlertExport(
+                row.id(),
+                row.dogId(),
+                row.kind(),
+                row.title(),
+                row.details(),
+                row.severity(),
+                row.createdAt()
+        );
+    }
+
+    private com.doghood.account.api.dto.AccountExportResponse.GalleryPhotoExport toGalleryPhoto(
+            com.doghood.account.repo.AccountExportRepository.GalleryPhotoRow row
+    ) {
+        return new com.doghood.account.api.dto.AccountExportResponse.GalleryPhotoExport(
+                row.id(),
+                row.dogId(),
+                row.attachmentId(),
+                row.caption(),
+                row.capturedOn(),
                 row.createdAt()
         );
     }
@@ -405,6 +441,8 @@ public class AccountExportService {
                 row.approximateArea(),
                 row.approxLat(),
                 row.approxLon(),
+                row.eventAt(),
+                row.contact(),
                 row.cityId(),
                 row.cityName(),
                 row.createdAt(),

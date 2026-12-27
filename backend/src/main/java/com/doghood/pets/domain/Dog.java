@@ -41,6 +41,39 @@ public class Dog {
     @Column(length = 1000)
     private String notes;
 
+    @Column(name = "coat_color", length = 80)
+    private String coatColor;
+
+    @Column(name = "distinctive_features", length = 500)
+    private String distinctiveFeatures;
+
+    @Column(length = 64)
+    private String microchip;
+
+    @Column(name = "public_contact", length = 160)
+    private String publicContact;
+
+    @Column(name = "public_show_breed", nullable = false)
+    private boolean publicShowBreed = true;
+
+    @Column(name = "public_show_sex", nullable = false)
+    private boolean publicShowSex = true;
+
+    @Column(name = "public_show_age", nullable = false)
+    private boolean publicShowAge = true;
+
+    @Column(name = "public_show_photo", nullable = false)
+    private boolean publicShowPhoto = true;
+
+    @Column(name = "public_show_color", nullable = false)
+    private boolean publicShowColor = false;
+
+    @Column(name = "public_show_features", nullable = false)
+    private boolean publicShowFeatures = false;
+
+    @Column(name = "public_show_contact", nullable = false)
+    private boolean publicShowContact = false;
+
     @Column(name = "public_profile", nullable = false)
     private boolean publicProfile;
 
@@ -102,6 +135,35 @@ public class Dog {
         this.updatedAt = now;
     }
 
+    /** Owner-only passport extension and per-field public card toggles. */
+    public void updatePassport(
+            String coatColor,
+            String distinctiveFeatures,
+            String microchip,
+            String publicContact,
+            boolean publicShowBreed,
+            boolean publicShowSex,
+            boolean publicShowAge,
+            boolean publicShowPhoto,
+            boolean publicShowColor,
+            boolean publicShowFeatures,
+            boolean publicShowContact,
+            Instant now
+    ) {
+        this.coatColor = coatColor;
+        this.distinctiveFeatures = distinctiveFeatures;
+        this.microchip = microchip;
+        this.publicContact = publicContact;
+        this.publicShowBreed = publicShowBreed;
+        this.publicShowSex = publicShowSex;
+        this.publicShowAge = publicShowAge;
+        this.publicShowPhoto = publicShowPhoto;
+        this.publicShowColor = publicShowColor;
+        this.publicShowFeatures = publicShowFeatures;
+        this.publicShowContact = publicShowContact;
+        this.updatedAt = now;
+    }
+
     @PreUpdate
     void touch() {
         if (updatedAt == null) {
@@ -143,6 +205,50 @@ public class Dog {
 
     public boolean isPublicProfile() {
         return publicProfile;
+    }
+
+    public String getCoatColor() {
+        return coatColor;
+    }
+
+    public String getDistinctiveFeatures() {
+        return distinctiveFeatures;
+    }
+
+    public String getMicrochip() {
+        return microchip;
+    }
+
+    public String getPublicContact() {
+        return publicContact;
+    }
+
+    public boolean isPublicShowBreed() {
+        return publicShowBreed;
+    }
+
+    public boolean isPublicShowSex() {
+        return publicShowSex;
+    }
+
+    public boolean isPublicShowAge() {
+        return publicShowAge;
+    }
+
+    public boolean isPublicShowPhoto() {
+        return publicShowPhoto;
+    }
+
+    public boolean isPublicShowColor() {
+        return publicShowColor;
+    }
+
+    public boolean isPublicShowFeatures() {
+        return publicShowFeatures;
+    }
+
+    public boolean isPublicShowContact() {
+        return publicShowContact;
     }
 
     public Instant getCreatedAt() {

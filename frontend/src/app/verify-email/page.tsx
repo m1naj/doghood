@@ -180,7 +180,7 @@ function VerifyEmailContent() {
       .then((response) => {
         setState("verified");
         router.replace(
-          response.profile.onboardingCompleted ? "/profile" : "/onboarding",
+          response.profile.onboardingCompleted ? "/" : "/onboarding",
         );
       })
       .catch((cause) => {

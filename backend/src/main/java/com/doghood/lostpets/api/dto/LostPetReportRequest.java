@@ -3,8 +3,10 @@ package com.doghood.lostpets.api.dto;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import java.time.Instant;
 import java.util.UUID;
 
 public record LostPetReportRequest(
@@ -31,6 +33,13 @@ public record LostPetReportRequest(
 
         @DecimalMin("-180.0")
         @DecimalMax("180.0")
-        Double approxLon
+        Double approxLon,
+
+        @NotNull
+        Instant eventAt,
+
+        @NotBlank
+        @Size(min = 2, max = 160)
+        String contact
 ) {
 }

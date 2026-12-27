@@ -144,3 +144,33 @@ public profile (`/u/{username}`, self only) and `/profile` (account editor).
   `prefers-reduced-motion`.
 - A blocking CSP must be designed together with the theme boot script, service
   worker and OSM tiles (see `security-release-audit.md`).
+
+## 7. D2 prototype alignment (27.12.2026)
+
+The current interface follows `docs/doghood-prototype.html`: topbar with brand
+and theme toggle, desktop sidebar with grouped navigation (220 px sticky rail)
+and mobile-only glass bottom dock, 760 px desktop content column (560 px on
+mobile), 24 px cards with soft shadow, eyebrow screen headers, gradient home
+hero, tile grids, compact divided row lists, rounded 14 px buttons, 13 px
+inputs on the page background and chip-style tabs.
+
+Key implementation points:
+
+- `frontend/src/app/layout.tsx` loads `design-system/prototype.css` after the
+  existing token/ui/redesign layers and renders `AppTopbar`, `AppSidebar`,
+  `BottomNav` and the footer note.
+- `AppTopbar` (brand + desktop «Настройки» button + theme toggle) and
+  `AppSidebar` (groups «Основное», «Мои сервисы», «Ещё») are client components;
+  both hide themselves on `/login`, `/register` and `/onboarding`.
+- `Screen` renders an uppercase eyebrow above every page title, mapped from
+  the route (optional `eyebrow` prop overrides it).
+- `BottomNav` is hidden on desktop and shown as the floating dock on mobile;
+  the sidebar carries `aria-label="Основная навигация"` on desktop so the shell
+  keeps one visible navigation landmark per viewport.
+- Sidebar «Профиль» uses the same own-public-profile link as the mobile tab
+  (`/u/{username}` for onboarded users, `/profile` otherwise); the mobile
+  profile gear keeps its «Настройки» link while the desktop sidebar owns the
+  single desktop «Настройки» link.
+- No backend or permission behavior changed. Functional tests remained green:
+  full Playwright run — **214/214 passed** (mobile + desktop) after the visual
+  layer update.

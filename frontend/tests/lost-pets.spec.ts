@@ -66,6 +66,8 @@ const OWN_ACTIVE = {
   approximateArea: "Район Сокол, у парка",
   approxLat: 55.12,
   approxLon: 37.65,
+  eventAt: "2026-12-20T09:00:00Z",
+  contact: "+7 913 000-00-01",
   cityId: CITY.id,
   cityName: "Москва",
   dog: { name: "Бим", breed: "Метис", sex: "MALE", photo: DOG_PHOTO },
@@ -86,6 +88,8 @@ const FOUND_REPORT = {
   approximateArea: "Двор у детской площадки",
   approxLat: null,
   approxLon: null,
+  eventAt: "2026-12-21T10:30:00Z",
+  contact: "@finders_telegram",
   cityId: CITY.id,
   cityName: "Москва",
   dog: null,
@@ -106,6 +110,8 @@ const THIRD_REPORT = {
   approximateArea: "Район Северный",
   approxLat: 55.7,
   approxLon: 37.6,
+  eventAt: "2026-12-20T13:00:00Z",
+  contact: "+7 913 000-00-03",
   cityId: CITY.id,
   cityName: "Москва",
   dog: null,
@@ -214,13 +220,23 @@ async function signIn(page: Page, email: string): Promise<void> {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Пароль").fill("Sup3rSecret!");
   await page.getByRole("button", { name: "Войти" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  const profileLink = page.getByRole("link", { name: "Профиль", exact: true });
+  const profileLinkHref = await profileLink.getAttribute("href");
+  if (profileLinkHref === "/profile") {
+    await profileLink.click();
+  } else {
+    await page.getByRole("link", { name: "Настройки", exact: true }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await page.getByRole("link", { name: /Аккаунт и профиль/ }).click();
+  }
   await expect(page).toHaveURL(/\/profile$/);
 }
 
 async function openMainTab(page: Page, name: string): Promise<void> {
   // Keyboard activation avoids the Next.js dev-tools badge overlapping the
   // bottom-left navigation item in mobile development mode.
-  const link = page.getByRole("link", { name, exact: true });
+  const link = page.getByRole("link", { name: name === "Сообщество" ? /^(Сообщество|Лента)$/ : name, exact: name !== "Сообщество" });
   await link.focus();
   await page.keyboard.press("Enter");
 }
@@ -265,10 +281,17 @@ test("owner browses the local lost-pet feed, closes an active report and filters
     const url = new URL(route.request().url());
     feedRequests.push(url);
     const type = url.searchParams.get("type");
+    const query = (url.searchParams.get("q") ?? "").trim().toLowerCase();
     const limit = Number(url.searchParams.get("limit") ?? "20");
     const offset = Number(url.searchParams.get("offset") ?? "0");
     const visible = feedBase.filter(
-      (item) => !closedIds.has(item.id) && (!type || item.reportType === type),
+      (item) =>
+        !closedIds.has(item.id) &&
+        (!type || item.reportType === type) &&
+        (!query ||
+          [item.petName, item.description, item.approximateArea].some((value) =>
+            (value ?? "").toLowerCase().includes(query),
+          )),
     );
     await json(route, 200, {
       items: visible.slice(offset, offset + limit),
@@ -335,6 +358,8 @@ test("owner browses the local lost-pet feed, closes an active report and filters
   await expect(bimCard).toContainText("Приблизительная зона");
   await expect(bimCard).toContainText("Район Сокол, у парка");
   await expect(bimCard).toContainText("55.12, 37.65");
+  await expect(bimCard).toContainText("Контакт для связи");
+  await expect(bimCard).toContainText("+7 913 000-00-01");
   await expect(bimCard).toContainText("Метис · Кобель");
   await expect(bimCard).toContainText("Данные из профиля собаки, привязанного автором объявления.");
   await expect(bimCard.getByAltText("Фото собаки Бим")).toBeVisible();
@@ -415,6 +440,36 @@ test("owner browses the local lost-pet feed, closes an active report and filters
   );
   await expect(feedSection.locator("article.lost-pet-card")).toHaveCount(10);
   await expect(ownCards).toHaveCount(3);
+
+  // Text search is server-side and combines with the type filter; one-character
+  // queries are rejected before any request is sent.
+  await feedSection.getByLabel("Поиск по объявлениям").fill("Б");
+  await feedSection.getByRole("button", { name: "Найти" }).click();
+  await expect(feedSection.getByText("Введите минимум 2 символа для поиска.")).toBeVisible();
+  const requestsBeforeSearch = feedRequests.length;
+
+  await feedSection.getByLabel("Поиск по объявлениям").fill("  северный  ");
+  await feedSection.getByRole("button", { name: "Найти" }).click();
+  await expect
+    .poll(() => feedRequests.some((url) => url.searchParams.get("q") === "северный"))
+    .toBe(true);
+  const searchRequest = feedRequests.find((url) => url.searchParams.get("q") === "северный");
+  expect(searchRequest?.searchParams.get("offset")).toBe("0");
+  expect(feedRequests.length).toBeGreaterThan(requestsBeforeSearch);
+  await expect(feedSection.locator(".lost-pet-summary")).toHaveText(
+    "Найдено объявлений: 1. Показано: 1.",
+  );
+  await expect(feedSection.locator("article.lost-pet-card")).toContainText("Без фото");
+  await expect(feedSection.getByText(/Поиск: «северный»/)).toBeVisible();
+
+  await feedSection.getByLabel("Поиск по объявлениям").fill("нет такого объявления");
+  await feedSection.getByRole("button", { name: "Найти" }).click();
+  await expect(feedSection.getByText("По этому запросу активных объявлений не найдено.")).toBeVisible();
+  await feedSection.getByRole("button", { name: "Сбросить" }).click();
+  await expect(feedSection.locator(".lost-pet-summary")).toHaveText(
+    "Найдено объявлений: 10. Показано: 10.",
+  );
+  await expect(feedSection.locator("article.lost-pet-card")).toHaveCount(10);
   await expectNoHorizontalOverflow(page);
 });
 
@@ -467,6 +522,8 @@ test("owner creates a lost-pet report with validation, linked dog and rounded op
         approximateArea: body.approximateArea,
         approxLat: body.approxLat ?? null,
         approxLon: body.approxLon ?? null,
+        eventAt: body.eventAt ?? null,
+        contact: body.contact ?? null,
         cityId: CITY.id,
         cityName: CITY.name,
         dog: body.dogId
@@ -524,6 +581,8 @@ test("owner creates a lost-pet report with validation, linked dog and rounded op
     .getByLabel("Описание")
     .fill("Потерялся у метро, очень ласковый, в красном ошейнике.");
   await page.getByLabel("Приблизительный район и ориентир").fill("  Район Сокол, у парка  ");
+  await page.getByLabel("Когда собака пропала").fill("2026-12-20T10:30");
+  await page.getByLabel("Контакт для связи").fill("  +7 913 000-00-01  ");
   await page.getByLabel("Примерная широта").fill("55.1");
   await page.getByRole("button", { name: "Отправить на модерацию" }).click();
   await expect(
@@ -550,14 +609,17 @@ test("owner creates a lost-pet report with validation, linked dog and rounded op
     page.getByText(/появится в ленте города Москва для всех пользователей города/),
   ).toBeVisible();
   expect(createdBodies).toHaveLength(1);
-  expect(createdBodies[0]).toEqual({
+  expect(createdBodies[0]).toMatchObject({
     reportType: "LOST",
     description: "Потерялся у метро, очень ласковый, в красном ошейнике.",
     approximateArea: "Район Сокол, у парка",
     dogId: DOG_ID,
     approxLat: 55.12,
     approxLon: 37.65,
+    contact: "+7 913 000-00-01",
   });
+  expect(typeof createdBodies[0].eventAt).toBe("string");
+  expect(createdBodies[0].eventAt).not.toBe("");
   const sentText = JSON.stringify(createdBodies[0]);
   expect(sentText).not.toContain("55.123456");
   expect(sentText).not.toContain("37.654321");
@@ -704,6 +766,8 @@ test("lost-pet screens require login, recover from load errors and explain denie
   await page.getByLabel("Кличка (если известна)").fill("  Рыжий  ");
   await page.getByLabel("Описание").fill("Найден пёс возле остановки, ищем хозяина.");
   await page.getByLabel("Приблизительный район и ориентир").fill("Остановка у школы");
+  await page.getByLabel("Когда собака найдена").fill("2026-12-21T09:15");
+  await page.getByLabel("Контакт для связи").fill("@finders_telegram");
   await page.getByLabel("Примерная широта").fill("100");
   await page.getByLabel("Примерная долгота").fill("37");
   await page.getByRole("button", { name: "Отправить на модерацию" }).click();
@@ -717,14 +781,16 @@ test("lost-pet screens require login, recover from load errors and explain denie
   await expect(
     page.getByRole("heading", { name: "Объявление отправлено на модерацию" }),
   ).toBeVisible();
-  expect(createdBodies).toEqual([
-    {
-      reportType: "FOUND",
-      description: "Найден пёс возле остановки, ищем хозяина.",
-      approximateArea: "Остановка у школы",
-      petName: "Рыжий",
-    },
-  ]);
+  expect(createdBodies).toHaveLength(1);
+  expect(createdBodies[0]).toMatchObject({
+    reportType: "FOUND",
+    description: "Найден пёс возле остановки, ищем хозяина.",
+    approximateArea: "Остановка у школы",
+    petName: "Рыжий",
+    contact: "@finders_telegram",
+  });
+  expect(typeof createdBodies[0].eventAt).toBe("string");
+  expect(createdBodies[0].eventAt).not.toBe("");
   expect(Object.keys(createdBodies[0])).not.toContain("dogId");
   expect(Object.keys(createdBodies[0])).not.toContain("approxLat");
   await expectNoHorizontalOverflow(page);

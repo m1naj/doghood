@@ -44,6 +44,20 @@ decision log is in [open-questions.md](open-questions.md). Architecture impact:
   community feed, profile and shared component language across all pages
   (`docs/design-system.md`). Real place-base content and live production
   operations are tracked in `docs/launch-readiness.md`.
+- **Sale-readiness stage (2026-12-27):** `V33` adds lost/found `event_at` and
+  public-active `contact` plus `q` search over pet name/description/area;
+  `V34` adds hashed single-use `password_reset_tokens`,
+  `POST /api/v1/auth/forgot-password` (generic 202, IP+email limits) and
+  `POST /api/v1/auth/reset-password` (all sessions revoked); `V35` adds
+  reminder `category`/`details`/`assignee_user_id` for the `/care` calendar and
+  household assignment (owner or current household member only). The public
+  `/rules` page and links cover moderation/reporting/blocking rules. `/map`
+  has an opt-in lost-pet layer using approximate report coordinates;
+  `/offline` is cached by `sw.js` (`doghood-shell-v3`). Production packaging
+  (Dockerfiles, `docker-compose.prod.example.yml`, Caddy example, smoke
+  script), SBOM/licence registries and sale/legal drafts live alongside the
+  existing `docs/operations.md`, `docs/SALE_READINESS.md` and
+  `docs/PRODUCT_AUDIT.md`.
 - **Maps (P1):** OpenStreetMap tiles + compatible geocoder behind adapters, with
   attribution and a pre-launch coverage/cost/licence check; no vendor tied to the
   place domain model.

@@ -5,19 +5,23 @@ import com.doghood.identity.api.dto.ChangePasswordRequest;
 import com.doghood.identity.api.dto.LoginRequest;
 import com.doghood.identity.api.dto.RegisterRequest;
 import com.doghood.identity.api.dto.RegisterResponse;
+import com.doghood.identity.api.dto.ResetPasswordRequest;
 import com.doghood.identity.api.exception.AccountBlockedException;
 import com.doghood.identity.api.exception.DuplicateEmailException;
 import com.doghood.identity.api.exception.EmailNotVerifiedException;
 import com.doghood.identity.api.exception.InvalidCredentialsException;
 import com.doghood.identity.api.exception.InvalidCurrentPasswordException;
+import com.doghood.identity.api.exception.InvalidPasswordResetTokenException;
 import com.doghood.identity.api.exception.InvalidVerificationTokenException;
 import com.doghood.identity.api.exception.PasswordUnchangedException;
 import com.doghood.identity.domain.AppUser;
 import com.doghood.identity.domain.AuthSession;
 import com.doghood.identity.domain.EmailVerificationToken;
+import com.doghood.identity.domain.PasswordResetToken;
 import com.doghood.identity.repo.AppUserRepository;
 import com.doghood.identity.repo.AuthSessionRepository;
 import com.doghood.identity.repo.EmailVerificationTokenRepository;
+import com.doghood.identity.repo.PasswordResetTokenRepository;
 import com.doghood.notifications.email.EmailOutboxService;
 import com.doghood.owner.api.dto.OwnerProfileResponse;
 import com.doghood.owner.service.OwnerProfileService;
@@ -39,6 +43,7 @@ public class AuthService {
     private final AppUserRepository users;
     private final AuthSessionRepository sessions;
     private final EmailVerificationTokenRepository verificationTokens;
+    private final PasswordResetTokenRepository passwordResetTokens;
     private final PasswordEncoder passwordEncoder;
     private final TokenService tokens;
     private final OwnerProfileService profiles;
@@ -48,11 +53,14 @@ public class AuthService {
     private final Duration verificationTtl;
     private final Duration resendCooldown;
     private final String verificationUrlBase;
+    private final Duration passwordResetTtl;
+    private final String passwordResetUrlBase;
 
     public AuthService(
             AppUserRepository users,
             AuthSessionRepository sessions,
             EmailVerificationTokenRepository verificationTokens,
+            PasswordResetTokenRepository passwordResetTokens,
             PasswordEncoder passwordEncoder,
             TokenService tokens,
             OwnerProfileService profiles,
@@ -62,7 +70,10 @@ public class AuthService {
             @Value("${doghood.auth.verification-ttl:PT24H}") Duration verificationTtl,
             @Value("${doghood.auth.resend-cooldown:PT60S}") Duration resendCooldown,
             @Value("${doghood.auth.verification-url-base:http://localhost:3000/verify-email}")
-            String verificationUrlBase
+            String verificationUrlBase,
+            @Value("${doghood.auth.password-reset-ttl:PT30M}") Duration passwordResetTtl,
+            @Value("${doghood.auth.password-reset-url-base:http://localhost:3000/reset-password}")
+            String passwordResetUrlBase
     ) {
         if (verificationTtl.isZero() || verificationTtl.isNegative()) {
             throw new IllegalArgumentException("Verification TTL must be positive");
@@ -70,16 +81,22 @@ public class AuthService {
         if (resendCooldown.isNegative()) {
             throw new IllegalArgumentException("Resend cooldown must not be negative");
         }
-        String base = verificationUrlBase == null ? "" : verificationUrlBase.trim();
-        while (base.endsWith("/")) {
-            base = base.substring(0, base.length() - 1);
+        if (passwordResetTtl.isZero() || passwordResetTtl.isNegative()
+                || passwordResetTtl.compareTo(Duration.ofHours(24)) > 0) {
+            throw new IllegalArgumentException("Password reset TTL must be positive and at most 24 hours");
         }
+        String base = trimTrailingSlashes(verificationUrlBase);
         if (base.isEmpty()) {
             throw new IllegalArgumentException("Verification URL base must not be blank");
+        }
+        String resetBase = trimTrailingSlashes(passwordResetUrlBase);
+        if (resetBase.isEmpty()) {
+            throw new IllegalArgumentException("Password reset URL base must not be blank");
         }
         this.users = users;
         this.sessions = sessions;
         this.verificationTokens = verificationTokens;
+        this.passwordResetTokens = passwordResetTokens;
         this.passwordEncoder = passwordEncoder;
         this.tokens = tokens;
         this.profiles = profiles;
@@ -89,6 +106,8 @@ public class AuthService {
         this.verificationTtl = verificationTtl;
         this.resendCooldown = resendCooldown;
         this.verificationUrlBase = base;
+        this.passwordResetTtl = passwordResetTtl;
+        this.passwordResetUrlBase = resetBase;
     }
 
     @Transactional
@@ -153,6 +172,72 @@ public class AuthService {
             return;
         }
         issueVerificationEmail(user, now);
+    }
+
+    /**
+     * Always succeeds from the caller's perspective; sends a reset link only to
+     * an existing enabled, non-deleted account with a confirmed email. Older
+     * unused reset links are invalidated when a new one is issued.
+     */
+    @Transactional
+    public void requestPasswordReset(String rawEmail) {
+        String email = normalizeEmail(rawEmail);
+        AppUser user = users.findByEmail(email)
+                .filter(AppUser::isEnabled)
+                .filter(candidate -> !candidate.isDeleted())
+                .filter(AppUser::isEmailVerified)
+                .orElse(null);
+        if (user == null) {
+            return;
+        }
+        Instant now = Instant.now();
+        passwordResetTokens.invalidateUnused(user.getId(), now);
+        String rawToken = tokens.newToken();
+        passwordResetTokens.save(new PasswordResetToken(
+                UUID.randomUUID(),
+                user.getId(),
+                tokens.hash(rawToken),
+                now,
+                now.plus(passwordResetTtl)
+        ));
+        String link = passwordResetUrlBase + "?token=" + rawToken;
+        long minutes = Math.max(1, passwordResetTtl.toMinutes());
+        String body = "Здравствуйте!\n\n"
+                + "Мы получили запрос на восстановление пароля в Doghood. "
+                + "Чтобы задать новый пароль, откройте ссылку:\n"
+                + link + "\n\n"
+                + "Ссылка действует " + minutes + " мин. и может быть использована один раз. "
+                + "Если вы не запрашивали восстановление, просто проигнорируйте это письмо.\n";
+        emailOutbox.enqueue(user.getEmail(), "Восстановление пароля в Doghood", body);
+    }
+
+    /**
+     * Consumes a single-use reset token, changes the password and revokes every
+     * active session of the account.
+     */
+    @Transactional
+    public void resetPassword(ResetPasswordRequest request) {
+        String rawToken = request.token() == null ? "" : request.token().trim();
+        if (rawToken.isEmpty() || rawToken.length() > 512) {
+            throw new InvalidPasswordResetTokenException();
+        }
+        Instant now = Instant.now();
+        PasswordResetToken token = passwordResetTokens
+                .findByTokenHashForUpdate(tokens.hash(rawToken))
+                .filter(candidate -> candidate.isUsable(now))
+                .orElseThrow(InvalidPasswordResetTokenException::new);
+        AppUser user = users.findById(token.getUserId())
+                .filter(candidate -> !candidate.isDeleted() && candidate.isEnabled())
+                .orElseThrow(InvalidPasswordResetTokenException::new);
+        if (passwordEncoder.matches(request.newPassword(), user.getPasswordHash())) {
+            throw new PasswordUnchangedException();
+        }
+        token.markUsed(now);
+        passwordResetTokens.saveAndFlush(token);
+        passwordResetTokens.invalidateUnused(user.getId(), now);
+        user.changePassword(passwordEncoder.encode(request.newPassword()));
+        users.save(user);
+        sessions.revokeAllForUser(user.getId(), now);
     }
 
     @Transactional
@@ -244,5 +329,13 @@ public class AuthService {
 
     private String normalizeEmail(String email) {
         return email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String trimTrailingSlashes(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        while (value.endsWith("/")) {
+            value = value.substring(0, value.length() - 1);
+        }
+        return value;
     }
 }

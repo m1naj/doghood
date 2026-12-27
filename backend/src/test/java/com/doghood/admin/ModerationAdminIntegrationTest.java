@@ -908,7 +908,9 @@ class ModerationAdminIntegrationTest {
                                 "reportType", "FOUND",
                                 "petName", "Тестовый пёс",
                                 "description", description,
-                                "approximateArea", "Тестовая зона у дома"
+                                "approximateArea", "Тестовая зона у дома",
+                                "eventAt", java.time.Instant.now().minusSeconds(3600).toString(),
+                                "contact", "+7 913 000-00-01"
                         ))))
                 .andExpect(status().isCreated())
                 .andReturn();

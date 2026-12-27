@@ -23,6 +23,8 @@ public record LostPetReportResponse(
         String approximateArea,
         Double approxLat,
         Double approxLon,
+        Instant eventAt,
+        String contact,
         UUID cityId,
         String cityName,
         LostPetDogPreview dog,

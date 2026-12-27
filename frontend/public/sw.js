@@ -1,5 +1,6 @@
-const CACHE = "doghood-shell-v2";
-const SHELL = ["/", "/manifest.webmanifest", "/icon.svg"];
+const CACHE = "doghood-shell-v3";
+const OFFLINE_PAGE = "/offline";
+const SHELL = ["/", OFFLINE_PAGE, "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -24,7 +25,12 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
 
   if (request.mode === "navigate") {
-    event.respondWith(fetch(request).catch(() => caches.match("/")));
+    event.respondWith(
+      fetch(request).catch(async () => {
+        const offline = await caches.match(OFFLINE_PAGE);
+        return offline || caches.match("/");
+      }),
+    );
     return;
   }
 

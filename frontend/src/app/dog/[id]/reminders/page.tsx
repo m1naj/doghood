@@ -9,14 +9,18 @@ import {
   api,
   errorMessage,
   type DogProfile,
+  type HouseholdOverview,
   type Reminder,
+  type ReminderCategory,
   type ReminderRecurrence,
 } from "@/lib/api";
 import {
   RECURRENCES,
+  REMINDER_CATEGORIES,
   formatCompletedAt,
   formatReminderDue,
   recurrenceLabel,
+  reminderCategoryLabel,
   reminderStatusLabel,
 } from "@/lib/journal-format";
 import { useAuth } from "@/lib/auth-store";
@@ -36,12 +40,16 @@ export default function DogRemindersPage({ params }: { params: Promise<{ id: str
 
   const [dog, setDog] = useState<DogProfile | null>(null);
   const [reminders, setReminders] = useState<Reminder[]>([]);
+  const [household, setHousehold] = useState<HouseholdOverview | null>(null);
   const [status, setStatus] = useState<PageStatus>(token ? "loading" : "idle");
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [title, setTitle] = useState("");
   const [dueLocal, setDueLocal] = useState("");
   const [recurrence, setRecurrence] = useState<ReminderRecurrence>("NONE");
+  const [category, setCategory] = useState<ReminderCategory>("OTHER");
+  const [details, setDetails] = useState("");
+  const [assigneeUserId, setAssigneeUserId] = useState("");
   const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -50,6 +58,22 @@ export default function DogRemindersPage({ params }: { params: Promise<{ id: str
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    api
+      .getHousehold(token)
+      .then((overview) => {
+        if (!cancelled) setHousehold(overview);
+      })
+      .catch(() => {
+        if (!cancelled) setHousehold(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
 
   useEffect(() => {
     if (!token) return;
@@ -104,7 +128,7 @@ export default function DogRemindersPage({ params }: { params: Promise<{ id: str
   if (status === "loading") {
     return (
       <Screen title="Напоминания" subtitle="Расписание ухода за питомцем">
-        <StatePanel kind="loading" title="Загружаем напоминания" description="Подождите немного." />
+        <StatePanel kind="loading" title="Загружаем расписание" description="Подождите немного." />
       </Screen>
     );
   }
@@ -125,6 +149,7 @@ export default function DogRemindersPage({ params }: { params: Promise<{ id: str
   const cityTimeZone = profile?.city?.timeZone ?? null;
   const accessRole = dog.accessRole ?? "OWNER";
   const canEdit = accessRole === "OWNER" || accessRole === "FAMILY_ADMIN";
+  const assigneeOptions = accessRole === "OWNER" ? household?.members ?? [] : [];
 
   async function onCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -147,12 +172,18 @@ export default function DogRemindersPage({ params }: { params: Promise<{ id: str
         title: title.trim(),
         dueLocal,
         recurrence,
+        category,
+        details: details.trim() || null,
+        assigneeUserId: assigneeUserId || null,
       });
       const refreshed = await api.getReminders(accessToken, id);
       setReminders(sortReminders(refreshed));
       setTitle("");
       setDueLocal("");
       setRecurrence("NONE");
+      setCategory("OTHER");
+      setDetails("");
+      setAssigneeUserId("");
       setNotice("Напоминание создано");
     } catch (cause) {
       setFormError(errorMessage(cause));
@@ -279,6 +310,78 @@ export default function DogRemindersPage({ params }: { params: Promise<{ id: str
             </p>
           </div>
 
+          <div className="form-field">
+            <label htmlFor="reminder-category">Категория заботы</label>
+            <select
+              id="reminder-category"
+              name="category"
+              value={category}
+              onChange={(event) => {
+                setCategory(event.target.value as ReminderCategory);
+                setFormError(null);
+                setNotice(null);
+              }}
+              disabled={pending}
+            >
+              {REMINDER_CATEGORIES.map((item) => (
+                <option key={item} value={item}>
+                  {reminderCategoryLabel(item)}
+                </option>
+              ))}
+            </select>
+            <p className="form-hint">
+              Категория помогает собрать вакцинации, лекарства, прогулки и кормление в
+              едином календаре заботы.
+            </p>
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="reminder-details">Детали (необязательно)</label>
+            <textarea
+              id="reminder-details"
+              name="details"
+              rows={2}
+              value={details}
+              maxLength={500}
+              placeholder="Например: 1 таблетка после еды или номер кабинета"
+              onChange={(event) => {
+                setDetails(event.target.value);
+                setFormError(null);
+                setNotice(null);
+              }}
+              disabled={pending}
+            />
+            <p className="form-hint">До 500 символов. Видно всем, у кого есть доступ к собаке.</p>
+          </div>
+
+          {assigneeOptions.length > 0 ? (
+            <div className="form-field">
+              <label htmlFor="reminder-assignee">Ответственный (необязательно)</label>
+              <select
+                id="reminder-assignee"
+                name="assigneeUserId"
+                value={assigneeUserId}
+                onChange={(event) => {
+                  setAssigneeUserId(event.target.value);
+                  setFormError(null);
+                  setNotice(null);
+                }}
+                disabled={pending}
+              >
+                <option value="">Без ответственного — задача семьи</option>
+                {assigneeOptions.map((member) => (
+                  <option key={member.userId} value={member.userId}>
+                    {member.email}
+                  </option>
+                ))}
+              </select>
+              <p className="form-hint">
+                Назначить можно только участника вашей семьи. Любой участник по-прежнему
+                может отметить задачу выполненной.
+              </p>
+            </div>
+          ) : null}
+
           {formError ? (
             <p className="form-error" role="alert">
               {formError}
@@ -297,8 +400,8 @@ export default function DogRemindersPage({ params }: { params: Promise<{ id: str
           </div>
         </form>
         <p className="form-hint">
-          Уведомления на почту и push появятся в одном из следующих срезов. Сейчас
-          напоминания видны на главной и в этом списке.
+          Напоминания приходят на email и push по настройкам уведомлений, а также видны
+          на главной, в этом списке и в общем календаре заботы.
         </p>
       </div>
       ) : null}
@@ -336,12 +439,19 @@ export default function DogRemindersPage({ params }: { params: Promise<{ id: str
                   </span>
                 </div>
 
+                <p className="journal-card__meta">
+                  <span className="badge badge--muted">{reminderCategoryLabel(item.category)}</span>
+                </p>
                 <p className="journal-card__due">
                   {formatReminderDue(item.dueAt, item.timeZone)}
                 </p>
                 <p className="journal-card__meta">
                   {recurrenceLabel(item.recurrence)} · {item.timeZone}
                 </p>
+                {item.details ? <p className="journal-card__notes">{item.details}</p> : null}
+                {item.assigneeEmail ? (
+                  <p className="journal-card__meta">Ответственный: {item.assigneeEmail}</p>
+                ) : null}
 
                 {item.status === "ACTIVE" ? (
                   <div className="journal-card__actions">
@@ -418,6 +528,9 @@ export default function DogRemindersPage({ params }: { params: Promise<{ id: str
       </section>
 
       <div className="section-actions">
+        <Link className="button button--secondary" href="/care">
+          Общий календарь заботы
+        </Link>
         <Link className="button button--secondary" href={`/dog/${dog.id}/health`}>
           Перейти к журналу здоровья
         </Link>

@@ -33,6 +33,16 @@ public class Reminder {
     @Enumerated(EnumType.STRING)
     private ReminderRecurrence recurrence;
 
+    @Column(nullable = false, length = 24)
+    @Enumerated(EnumType.STRING)
+    private ReminderCategory category;
+
+    @Column(length = 500)
+    private String details;
+
+    @Column(name = "assignee_user_id")
+    private UUID assigneeUserId;
+
     @Column(nullable = false, length = 16)
     @Enumerated(EnumType.STRING)
     private ReminderStatus status;
@@ -56,6 +66,9 @@ public class Reminder {
             Instant dueAt,
             String timeZone,
             ReminderRecurrence recurrence,
+            ReminderCategory category,
+            String details,
+            UUID assigneeUserId,
             Instant now
     ) {
         this.id = id;
@@ -64,6 +77,9 @@ public class Reminder {
         this.dueAt = dueAt;
         this.timeZone = timeZone;
         this.recurrence = recurrence;
+        this.category = category == null ? ReminderCategory.OTHER : category;
+        this.details = details;
+        this.assigneeUserId = assigneeUserId;
         this.status = ReminderStatus.ACTIVE;
         this.createdAt = now;
         this.updatedAt = now;
@@ -118,6 +134,18 @@ public class Reminder {
 
     public ReminderRecurrence getRecurrence() {
         return recurrence;
+    }
+
+    public ReminderCategory getCategory() {
+        return category;
+    }
+
+    public String getDetails() {
+        return details;
+    }
+
+    public UUID getAssigneeUserId() {
+        return assigneeUserId;
     }
 
     public ReminderStatus getStatus() {

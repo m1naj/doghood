@@ -175,7 +175,9 @@ class AuthorLinksIntegrationTest {
                 "reportType", "LOST",
                 "petName", "Лина",
                 "description", "Пропала рыжая собака в ошейнике, очень ласковая, отзывается на кличку.",
-                "approximateArea", "Парк у дома, центральный вход"
+                "approximateArea", "Парк у дома, центральный вход",
+                "eventAt", java.time.Instant.now().minusSeconds(3600).toString(),
+                "contact", "+7 913 000-00-01"
         ), lostAuthor);
         assertThat(lostCreate.getResponse().getStatus()).isEqualTo(201);
         JsonNode createdLost = readJson(lostCreate);

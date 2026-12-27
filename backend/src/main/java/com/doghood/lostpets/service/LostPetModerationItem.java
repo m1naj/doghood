@@ -20,6 +20,8 @@ public record LostPetModerationItem(
         String approximateArea,
         Double approxLat,
         Double approxLon,
+        Instant eventAt,
+        String contact,
         String cityName,
         Instant createdAt,
         DogPhotoResponse photo

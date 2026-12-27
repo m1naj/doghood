@@ -12,6 +12,8 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Self-contained server bundle for the production Docker image.
+  output: "standalone",
   async headers() {
     return [
       {

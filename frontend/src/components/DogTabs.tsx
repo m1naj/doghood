@@ -2,13 +2,14 @@ import Link from "next/link";
 
 type DogTabsProps = {
   dogId: string;
-  active: "profile" | "health" | "reminders";
+  active: "profile" | "health" | "reminders" | "gallery";
 };
 
 const tabs = [
   { key: "profile", label: "Профиль", suffix: "" },
   { key: "health", label: "Здоровье", suffix: "/health" },
   { key: "reminders", label: "Напоминания", suffix: "/reminders" },
+  { key: "gallery", label: "Галерея", suffix: "/gallery" },
 ] as const;
 
 export function DogTabs({ dogId, active }: DogTabsProps) {

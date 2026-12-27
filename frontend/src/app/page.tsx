@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Screen } from "@/components/Screen";
 import { StatePanel } from "@/components/StatePanel";
-import { api, errorMessage, type Reminder } from "@/lib/api";
+import { api, errorMessage, type DogProfile, type Reminder } from "@/lib/api";
 import { formatReminderDue, recurrenceLabel } from "@/lib/journal-format";
 import { useAuth } from "@/lib/auth-store";
 
@@ -13,6 +13,7 @@ type HomeStatus = "idle" | "loading" | "ready" | "error";
 export default function HomePage() {
   const { token, profile } = useAuth();
   const [reminders, setReminders] = useState<Reminder[]>([]);
+  const [dogs, setDogs] = useState<DogProfile[]>([]);
   const [status, setStatus] = useState<HomeStatus>(token ? "loading" : "idle");
   const [error, setError] = useState<string | null>(null);
 
@@ -23,11 +24,11 @@ export default function HomePage() {
 
     let cancelled = false;
 
-    api
-      .getReminders(token)
-      .then((items) => {
+    Promise.all([api.getReminders(token), api.getDogs(token)])
+      .then(([items, loadedDogs]) => {
         if (cancelled) return;
         setReminders(items);
+        setDogs(loadedDogs);
         setStatus("ready");
       })
       .catch((cause: unknown) => {
@@ -44,45 +45,64 @@ export default function HomePage() {
   const activeReminders = reminders
     .filter((item) => item.status === "ACTIVE")
     .slice(0, 3);
+  const firstDogId = dogs[0]?.id ?? null;
+  const heroPrimaryHref = !token
+    ? "/login?next=/dog"
+    : firstDogId
+      ? `/dog/${firstDogId}`
+      : "/dog";
+  const heroSecondaryHref = "/map";
+  const heroSecondaryLabel = "Исследовать город";
 
   return (
     <Screen title="Добрый день" subtitle="Ваш день с питомцем">
       <div className="home-page">
-        {!token ? (
-          <>
-            <section className="home-hero card" aria-labelledby="home-hero-title">
-              <span className="home-hero__eyebrow">Doghood</span>
-              <h2 className="home-hero__title" id="home-hero-title">
-                Всё о собаке — в одном спокойном месте
-              </h2>
-              <p className="home-hero__text">
-                Здоровье, напоминания, прогулки и люди рядом. Войдите, чтобы открыть
-                профиль питомца и городскую ленту.
-              </p>
-              <div className="home-hero__actions">
-                <Link className="button button--primary" href="/login">
-                  Войти
+        <section className="home-hero card" aria-labelledby="home-hero-title">
+          <span className="home-hero__eyebrow">Doghood · ваш мир с собакой</span>
+          <h2 className="home-hero__title" id="home-hero-title">
+            Больше заботы.
+            <br />
+            Меньше суеты.
+          </h2>
+          <p className="home-hero__text">
+            Здоровье, напоминания, прогулки и люди рядом — всё важное в одном
+            спокойном месте.
+          </p>
+          <div className="home-hero__actions">
+            {token ? (
+              <>
+                <Link className="button button--primary" href={heroPrimaryHref}>
+                  Открыть профиль собаки
                 </Link>
-                <Link className="button button--secondary" href="/register">
-                  Создать аккаунт
+                <Link className="button button--secondary" href={heroSecondaryHref}>
+                  {heroSecondaryLabel}
                 </Link>
-              </div>
-            </section>
+              </>
+            ) : (
+              <Link className="button button--primary" href="/login">
+                Войти
+              </Link>
+            )}
+          </div>
+          <div className="hero-art" aria-hidden="true">
+            🐕
+          </div>
+        </section>
 
-            <section className="home-reminders card" aria-labelledby="nearest-reminders-title">
-              <div className="section-header">
-                <h2 className="section-title" id="nearest-reminders-title">
-                  Ближайшие напоминания
-                </h2>
-              </div>
-              <StatePanel
-                kind="empty"
-                title="Напоминаний пока нет"
-                description="Войдите, чтобы создать профиль собаки и собрать уход в одном месте."
-                action={{ href: "/login", label: "Войти" }}
-              />
-            </section>
-          </>
+        {!token ? (
+          <section className="home-reminders card" aria-labelledby="nearest-reminders-title">
+            <div className="section-header">
+              <h2 className="section-title" id="nearest-reminders-title">
+                Ближайшие напоминания
+              </h2>
+            </div>
+            <StatePanel
+              kind="empty"
+              title="Напоминаний пока нет"
+              description="Войдите, чтобы создать профиль собаки и собрать уход в одном месте."
+              action={{ href: "/login", label: "Войти" }}
+            />
+          </section>
         ) : needsOnboarding ? (
           <StatePanel
             kind="disabled"
@@ -105,17 +125,29 @@ export default function HomePage() {
               <h2 className="section-title" id="nearest-reminders-title">
                 Ближайшие напоминания
               </h2>
-              <Link className="section-link" href="/dog">
-                Моему питомцу
+              <Link className="section-link" href="/care">
+                Все события →
               </Link>
             </div>
             {activeReminders.length === 0 ? (
-              <StatePanel
-                kind="empty"
-                title="Напоминаний пока нет"
-                description="Добавьте профиль собаки и создайте первое напоминание — оно появится на этом экране."
-                action={{ href: "/dog", label: "Добавить первую собаку" }}
-              />
+              dogs.length === 0 ? (
+                <StatePanel
+                  kind="empty"
+                  title="Напоминаний пока нет"
+                  description="Добавьте профиль собаки и создайте первое напоминание — оно появится на этом экране."
+                  action={{ href: "/dog", label: "Добавить первую собаку" }}
+                />
+              ) : (
+                <StatePanel
+                  kind="empty"
+                  title="Напоминаний пока нет"
+                  description="Профиль собаки уже создан. Добавьте первое напоминание о вакцинации, лекарстве или прогулке — оно появится здесь."
+                  action={{
+                    href: `/dog/${dogs[0].id}/reminders`,
+                    label: "Создать напоминание",
+                  }}
+                />
+              )
             ) : (
               <div className="reminder-list">
                 {activeReminders.map((item) => (
@@ -151,6 +183,9 @@ export default function HomePage() {
             <h2 className="section-title" id="home-discover-title">
               Рядом с вами
             </h2>
+            <Link className="section-link" href="/map">
+              Открыть карту →
+            </Link>
           </div>
           <div className="home-quick-grid">
             <Link className="home-quick-card" href="/map">

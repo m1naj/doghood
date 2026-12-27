@@ -843,7 +843,9 @@ class NotificationsIntegrationTest {
                         "reportType", "LOST",
                         "petName", petName,
                         "description", description,
-                        "approximateArea", area
+                        "approximateArea", area,
+                        "eventAt", java.time.Instant.now().minusSeconds(3600).toString(),
+                        "contact", "+7 913 000-00-01"
                 ), author.bearer());
         assertThat(result.getResponse().getStatus()).isEqualTo(201);
         return readJson(result).get("id").asText();

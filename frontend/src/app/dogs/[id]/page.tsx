@@ -75,7 +75,13 @@ export default function PublicDogPage({ params }: { params: Promise<{ id: string
     );
   }
 
-  const meta = [dog.breed, SEX_LABELS[dog.sex] ?? SEX_LABELS.UNKNOWN, formatAgeMonths(dog.ageMonths)]
+  const meta = [
+    dog.breed,
+    dog.sex ? SEX_LABELS[dog.sex] ?? SEX_LABELS.UNKNOWN : SEX_LABELS.UNKNOWN,
+    formatAgeMonths(dog.ageMonths),
+    dog.coatColor,
+    dog.distinctiveFeatures,
+  ]
     .filter(Boolean)
     .join(" · ");
 
@@ -87,13 +93,19 @@ export default function PublicDogPage({ params }: { params: Promise<{ id: string
         </div>
         <h2 className="public-dog-card__name">{dog.name}</h2>
         <p className="public-dog-card__meta">{meta}</p>
+        {dog.contact ? (
+          <p className="public-dog-card__meta">
+            Контакт для связи: <strong>{dog.contact}</strong>
+          </p>
+        ) : null}
         <div className="public-dog-card__author">
           <AuthorLink author={dog.author} />
         </div>
         <p className="form-hint public-dog-card__note">
           Владелец открыл эту карточку публично — она доступна всем посетителям по ссылке
           и может показываться в городском каталоге публичных карточек. Документы, заметки
-          и контакты остаются приватными; точная дата рождения не публикуется.
+          и контакты остаются приватными; точная дата рождения и микрочип не публикуются,
+          контакт показывается только по выбору владельца.
         </p>
       </article>
 

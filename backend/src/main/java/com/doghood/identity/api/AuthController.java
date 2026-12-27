@@ -1,11 +1,14 @@
 package com.doghood.identity.api;
 
 import com.doghood.identity.api.dto.AuthResponse;
+import com.doghood.identity.api.dto.ForgotPasswordRequest;
 import com.doghood.identity.api.dto.LoginRequest;
+import com.doghood.identity.api.dto.PasswordResetAcceptedResponse;
 import com.doghood.identity.api.dto.RegisterRequest;
 import com.doghood.identity.api.dto.RegisterResponse;
 import com.doghood.identity.api.dto.ResendVerificationRequest;
 import com.doghood.identity.api.dto.ResendVerificationResponse;
+import com.doghood.identity.api.dto.ResetPasswordRequest;
 import com.doghood.identity.api.dto.VerifyEmailRequest;
 import com.doghood.identity.service.AuthService;
 import com.doghood.platform.ratelimit.ClientIpResolver;
@@ -77,6 +80,36 @@ public class AuthController {
         authService.resendVerification(request.email());
         return ResponseEntity.status(HttpStatus.ACCEPTED)
                 .body(new ResendVerificationResponse("accepted"));
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<PasswordResetAcceptedResponse> forgotPassword(
+            @Valid @RequestBody ForgotPasswordRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        enforceIpAndEmail(
+                RateLimitRule.PASSWORD_RESET_IP,
+                RateLimitRule.PASSWORD_RESET_EMAIL,
+                httpRequest,
+                request.email()
+        );
+        authService.requestPasswordReset(request.email());
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(new PasswordResetAcceptedResponse("accepted"));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<Void> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        rateLimits.enforce(
+                RateLimitRule.PASSWORD_RESET_IP,
+                "ip",
+                ClientIpResolver.resolve(httpRequest)
+        );
+        authService.resetPassword(request);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/login")

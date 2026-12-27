@@ -19,6 +19,8 @@ public record RateLimitProperties(
         Rule loginEmail,
         Rule resendIp,
         Rule resendEmail,
+        Rule passwordResetIp,
+        Rule passwordResetEmail,
         Rule verifyIp,
         Rule publicRead,
         Rule publicDogCard,
@@ -56,6 +58,8 @@ public record RateLimitProperties(
         loginEmail = require(loginEmail, "login-email");
         resendIp = require(resendIp, "resend-ip");
         resendEmail = require(resendEmail, "resend-email");
+        passwordResetIp = require(passwordResetIp, "password-reset-ip");
+        passwordResetEmail = require(passwordResetEmail, "password-reset-email");
         verifyIp = require(verifyIp, "verify-ip");
         publicRead = require(publicRead, "public-read");
         publicDogCard = require(publicDogCard, "public-dog-card");
@@ -88,6 +92,8 @@ public record RateLimitProperties(
             case LOGIN_EMAIL -> loginEmail;
             case RESEND_IP -> resendIp;
             case RESEND_EMAIL -> resendEmail;
+            case PASSWORD_RESET_IP -> passwordResetIp;
+            case PASSWORD_RESET_EMAIL -> passwordResetEmail;
             case VERIFY_IP -> verifyIp;
             case PUBLIC_READ -> publicRead;
             case PUBLIC_DOG_CARD -> publicDogCard;

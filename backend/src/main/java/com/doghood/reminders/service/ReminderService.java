@@ -1,6 +1,9 @@
 package com.doghood.reminders.service;
 
 import com.doghood.common.security.AuthenticatedUser;
+import com.doghood.household.repo.HouseholdMemberRepository;
+import com.doghood.identity.domain.AppUser;
+import com.doghood.identity.repo.AppUserRepository;
 import com.doghood.owner.domain.OwnerProfile;
 import com.doghood.owner.repo.OwnerProfileRepository;
 import com.doghood.pets.api.exception.DogNotFoundException;
@@ -15,6 +18,7 @@ import com.doghood.reminders.api.exception.ReminderNotFoundException;
 import com.doghood.reminders.api.exception.ReminderValidationException;
 import com.doghood.reminders.api.exception.TimezoneUnavailableException;
 import com.doghood.reminders.domain.Reminder;
+import com.doghood.reminders.domain.ReminderCategory;
 import com.doghood.reminders.domain.ReminderCompletion;
 import com.doghood.reminders.domain.ReminderRecurrence;
 import com.doghood.reminders.domain.ReminderStatus;
@@ -31,6 +35,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -40,17 +45,23 @@ public class ReminderService {
     private final ReminderCompletionRepository completions;
     private final DogAccessService dogs;
     private final OwnerProfileRepository profiles;
+    private final HouseholdMemberRepository householdMembers;
+    private final AppUserRepository users;
 
     public ReminderService(
             ReminderRepository reminders,
             ReminderCompletionRepository completions,
             DogAccessService dogs,
-            OwnerProfileRepository profiles
+            OwnerProfileRepository profiles,
+            HouseholdMemberRepository householdMembers,
+            AppUserRepository users
     ) {
         this.reminders = reminders;
         this.completions = completions;
         this.dogs = dogs;
         this.profiles = profiles;
+        this.householdMembers = householdMembers;
+        this.users = users;
     }
 
     @Transactional
@@ -65,6 +76,8 @@ public class ReminderService {
             throw new ReminderInPastException();
         }
 
+        UUID assigneeUserId = validateAssignee(dog, request.assigneeUserId());
+        String details = normalizeDetails(request.details());
         Reminder reminder = new Reminder(
                 UUID.randomUUID(),
                 dog.id(),
@@ -72,10 +85,13 @@ public class ReminderService {
                 dueAt,
                 timeZone,
                 recurrenceFrom(request.recurrence()),
+                categoryFrom(request.category()),
+                details,
+                assigneeUserId,
                 now
         );
         reminders.saveAndFlush(reminder);
-        return toResponse(reminder, dog.name(), List.of());
+        return toResponse(reminder, dog.name(), List.of(), emailOf(assigneeUserId));
     }
 
     @Transactional(readOnly = true)
@@ -111,11 +127,23 @@ public class ReminderService {
                     .add(completion);
         }
 
+        Map<UUID, String> assigneeEmails = new HashMap<>();
+        Set<UUID> assigneeIds = new java.util.HashSet<>();
+        for (Reminder reminder : owned) {
+            if (reminder.getAssigneeUserId() != null) {
+                assigneeIds.add(reminder.getAssigneeUserId());
+            }
+        }
+        for (AppUser user : users.findAllById(assigneeIds)) {
+            assigneeEmails.put(user.getId(), user.getEmail());
+        }
+
         return owned.stream()
                 .map(reminder -> toResponse(
                         reminder,
                         dogNames.getOrDefault(reminder.getDogId(), ""),
-                        historyByReminder.getOrDefault(reminder.getId(), List.of())
+                        historyByReminder.getOrDefault(reminder.getId(), List.of()),
+                        assigneeEmails.get(reminder.getAssigneeUserId())
                 ))
                 .toList();
     }
@@ -161,7 +189,7 @@ public class ReminderService {
         DogAccess dog = dogs.requireReadAccess(owner, reminder.getDogId());
         List<ReminderCompletion> history =
                 completions.findAllByReminderIdOrderByCompletedAtDesc(reminder.getId());
-        return toResponse(reminder, dog.name(), history);
+        return toResponse(reminder, dog.name(), history, emailOf(reminder.getAssigneeUserId()));
     }
 
     @Transactional
@@ -200,10 +228,66 @@ public class ReminderService {
         }
     }
 
+    private ReminderCategory categoryFrom(String value) {
+        if (value == null || value.isBlank()) {
+            return ReminderCategory.OTHER;
+        }
+        try {
+            return ReminderCategory.valueOf(value.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            throw new ReminderValidationException();
+        }
+    }
+
+    private String normalizeDetails(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String value = raw.trim();
+        if (value.isEmpty()) {
+            return null;
+        }
+        if (value.length() > 500) {
+            throw new ReminderValidationException();
+        }
+        return value;
+    }
+
+    /**
+     * An assignee must be the dog owner or a current household member of the
+     * owner; arbitrary user ids are rejected without revealing whether they exist.
+     */
+    private UUID validateAssignee(DogAccess dog, UUID assigneeUserId) {
+        if (assigneeUserId == null) {
+            return null;
+        }
+        boolean owner = assigneeUserId.equals(dog.ownerId());
+        boolean member = !owner
+                && householdMembers.existsByOwnerIdAndMemberUserId(dog.ownerId(), assigneeUserId);
+        if (!owner && !member) {
+            throw new ReminderValidationException();
+        }
+        boolean active = users.findById(assigneeUserId)
+                .filter(user -> !user.isDeleted() && user.isEnabled())
+                .isPresent();
+        if (!active) {
+            throw new ReminderValidationException();
+        }
+        return assigneeUserId;
+    }
+
+    private String emailOf(UUID userId) {
+        if (userId == null) {
+            return null;
+        }
+        return users.findById(userId).map(AppUser::getEmail).orElse(null);
+    }
+
     private ReminderResponse toResponse(
             Reminder reminder,
             String dogName,
-            List<ReminderCompletion> history
+            List<ReminderCompletion> history,
+            String assigneeEmail
     ) {
         List<ReminderCompletionResponse> historyResponses = history.stream()
                 .map(completion -> new ReminderCompletionResponse(
@@ -222,6 +306,10 @@ public class ReminderService {
                 reminder.getDueAt(),
                 reminder.getTimeZone(),
                 reminder.getRecurrence().name(),
+                reminder.getCategory().name(),
+                reminder.getDetails(),
+                reminder.getAssigneeUserId(),
+                assigneeEmail,
                 reminder.getStatus().name(),
                 reminder.getCreatedAt(),
                 reminder.getUpdatedAt(),
