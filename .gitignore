@@ -31,6 +31,9 @@ backups/
 npm-debug.log*
 *.tsbuildinfo
 
+# local/source office documents (not part of product source)
+*.docx
+
 # os/editor
 .DS_Store
 Thumbs.db

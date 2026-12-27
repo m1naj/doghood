@@ -73,8 +73,8 @@ NDA); `СК` — строго конфиденциальное (доступ п�
 | Документ | Статус | Где / ссылка | Владелец | Конф. | Комментарий |
 | --- | --- | --- | --- | --- | --- |
 | Снимок репозитория (архив + commit hash) | существует | репозиторий `doghood` | `[Техлид]` | СК | Зафиксировать commit и дату |
-| Инструкция по локальному запуску | существует | `README.md` | `[Техлид]` | К | — |
-| Обзор API | существует | `README.md` (раздел «Implemented API»), OpenAPI в рантайме | `[Техлид]` | К | — |
+| Инструкция по локальному запуску | существует | `docs/DEVELOPMENT.md` | `[Техлид]` | К | — |
+| Обзор API | существует | `docs/DEVELOPMENT.md` (раздел «Implemented API»), OpenAPI в рантайме | `[Техлид]` | К | — |
 | Миграции БД (Flyway) | существует | `backend/src/main/resources/db/migration/` | `[Техлид]` | К | — |
 | Отчёты о тестах | отсутствует (артефакты) | на 27.12.2026: 144 backend (`mvn verify`), 214 Playwright (214 passed) | `[Техлид]` | К | Приложить логи прогона |
 | CI-конфигурация | существует | `.github/workflows/ci.yml` | `[Техлид]` | К | Backend verify + CycloneDX SBOM, frontend audit/lint/typecheck/build/Playwright |

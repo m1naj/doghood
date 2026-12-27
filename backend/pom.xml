@@ -15,7 +15,9 @@
 	<description>Doghood modular monolith</description>
 	<url/>
 	<licenses>
-		<license/>
+		<license>
+			<name>Proprietary - All rights reserved</name>
+		</license>
 	</licenses>
 	<developers>
 		<developer/>

@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Doghood — презентация продукта</title>
+<style>
+  :root{--bg:#f4f6f3;--surface:#fff;--text:#12201b;--muted:#5f6f68;--primary:#1d7a63;--accent:#e99a4f;--border:rgba(18,32,27,.12);--shadow:0 18px 60px rgba(27,54,43,.14)}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(ellipse at 12% 0%,rgba(94,211,176,.16),transparent 34%),radial-gradient(ellipse at 95% 12%,rgba(233,154,79,.12),transparent 28%),var(--bg);color:var(--text);font:18px/1.45 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;min-height:100vh}
+  .deck{max-width:1120px;margin:0 auto;padding:28px 24px 70px}
+  .topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;color:var(--muted);font-size:13px}
+  .brand{font-weight:800;color:var(--primary);letter-spacing:.08em;text-transform:uppercase}
+  .slide{display:none;background:var(--surface);border:1px solid var(--border);border-radius:28px;box-shadow:var(--shadow);padding:46px 52px;min-height:600px}
+  .slide.active{display:flex;flex-direction:column;justify-content:center}
+  .eyebrow{font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--primary);margin-bottom:12px}
+  h1{font-size:clamp(38px,6vw,68px);line-height:1.02;letter-spacing:-.06em;margin:0 0 16px}
+  h2{font-size:clamp(28px,4vw,44px);line-height:1.08;letter-spacing:-.045em;margin:0 0 22px}
+  p{margin:0 0 14px;color:var(--muted);max-width:70ch}
+  ul{margin:8px 0 0;padding-left:1.15em;color:var(--text);font-size:20px;line-height:1.55}
+  li{margin:7px 0}
+  .lead{font-size:24px;color:var(--text);max-width:28ch}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:26px;margin-top:12px}
+  .panel{background:#eef2ef;border-radius:18px;padding:20px 22px}
+  .panel h3{margin:0 0 8px;font-size:16px}
+  .panel p,.panel li{font-size:15px}
+  .stat{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}
+  .stat span{display:inline-flex;padding:9px 13px;border-radius:99px;background:rgba(29,122,99,.11);color:var(--primary);font-weight:750;font-size:14px}
+  .note{margin-top:20px;padding:14px 16px;border-radius:14px;background:rgba(233,154,79,.14);font-size:14px;color:var(--text)}
+  .controls{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.86);backdrop-filter:blur(14px);border:1px solid var(--border);border-radius:999px;padding:8px 12px;box-shadow:var(--shadow)}
+  .controls button{border:0;background:#eef2ef;border-radius:999px;min-width:42px;min-height:40px;padding:0 14px;font:inherit;font-weight:700;cursor:pointer;color:var(--text)}
+  .controls span{font-size:13px;color:var(--muted);min-width:52px;text-align:center}
+  @media(max-width:760px){.deck{padding:16px 14px 80px}.slide{padding:28px 22px;min-height:0;border-radius:22px}.two{grid-template-columns:1fr;gap:12px}ul{font-size:17px}.lead{font-size:20px}.controls{bottom:10px}}
+  @media print{body{background:#fff}.deck{padding:0;max-width:none}.topbar,.controls{display:none}.slide{display:flex!important;box-shadow:none;border:0;border-radius:0;min-height:0;page-break-after:always;padding:24px 0}.slide:last-child{page-break-after:auto}}
+</style>
+</head>
+<body>
+<div class="deck">
+  <div class="topbar"><span class="brand">Doghood</span><span>Презентация продукта · 2026</span></div>
+
+  <section class="slide active">
+    <div class="eyebrow">Doghood</div>
+    <h1>Спокойный цифровой дом для собаки и её семьи</h1>
+    <p class="lead">Здоровье, забота, семья, город и сообщество — в одном продукте.</p>
+    <div class="stat"><span>Web + PWA</span><span>Pre-launch</span><span>2026</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">01 · Проблема</div>
+    <h2>Жизнь собаки размазана по разным местам</h2>
+    <ul>
+      <li>Здоровье — в заметках, чатах и памяти</li>
+      <li>Прививки, лекарства и визиты забываются</li>
+      <li>Семья не видит общей картины</li>
+      <li>Полезные места приходится искать в картах и чатах района</li>
+      <li>Объявление о пропаже тонет в ленте</li>
+    </ul>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">02 · Решение</div>
+    <h2>Один продукт для повседневной заботы и городской жизни</h2>
+    <div class="two">
+      <div class="panel"><h3>Питомец и семья</h3><p>Профиль, паспорт, здоровье, напоминания, семейный доступ, галерея.</p></div>
+      <div class="panel"><h3>Город и сообщество</h3><p>Карта, места, потеряшки, лента, публичные карточки и модерация.</p></div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">03 · Питомец и здоровье</div>
+    <h2>Вся история питомца под рукой</h2>
+    <ul>
+      <li>Профиль, фото, паспорт, печатная карта для ветеринара</li>
+      <li>Журнал: визиты, вакцинации, обработки, процедуры, вес, заметки</li>
+      <li>Структурированные поля клиники, врача, стоимости и рекомендаций</li>
+      <li>График веса, календарь прививок, аллергии и противопоказания</li>
+      <li>Вложения с антивирусом и удалением EXIF/GPS</li>
+    </ul>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">04 · Забота и семья</div>
+    <h2>Вся семья знает, что и когда сделать</h2>
+    <ul>
+      <li>Разовые и повторяющиеся напоминания с категориями</li>
+      <li>Ответственный из семьи и история выполнений</li>
+      <li>Общий календарь заботы по всем собакам</li>
+      <li>Роли: OWNER, FAMILY_ADMIN, MEMBER</li>
+      <li>Приглашения по email и разграничение прав</li>
+    </ul>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">05 · Город и места</div>
+    <h2>Понятные места для прогулок и ухода</h2>
+    <ul>
+      <li>Карта Leaflet/OpenStreetMap и поиск рядом</li>
+      <li>Парки, площадки, клиники, груминг, зоомагазины, кафе, отели</li>
+      <li>Фильтры по условиям для собаки, радиусу и проверенности</li>
+      <li>Честный статус проверки и источник карточки</li>
+      <li>Отзывы, комментарии, фото и предложение новых мест</li>
+    </ul>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">06 · Потеряшки</div>
+    <h2>Быстрый городской канал помощи</h2>
+    <ul>
+      <li>Объявления «Пропала собака» / «Найдена собака»</li>
+      <li>Приблизительная зона (~1 км) вместо точного адреса</li>
+      <li>Время события, описание и контакт для связи</li>
+      <li>Фото, привязка профиля собаки, модерация</li>
+      <li>Продление на 30 дней и закрытие после находки</li>
+    </ul>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">07 · Сообщество</div>
+    <h2>Городская лента и контролируемая публичность</h2>
+    <ul>
+      <li>Посты с фото, комментарии, реакции, подписки</li>
+      <li>Персональная лента «для вас»</li>
+      <li>Публичные профили авторов и доверенные авторы</li>
+      <li>Каталог публичных карточек собак по городу</li>
+      <li>Явные переключатели: какие поля видны другим</li>
+    </ul>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">08 · Безопасность и доверие</div>
+    <h2>Продукт, к которому можно относиться серьёзно</h2>
+    <ul>
+      <li>Модерация, жалобы, апелляции, блокировки, журнал действий</li>
+      <li>Антивирус, карантин, удаление EXIF/GPS</li>
+      <li>Приватное S3 и короткоживущие ссылки</li>
+      <li>Экспорт данных, смена пароля, удаление аккаунта</li>
+      <li>Email, Web Push, PWA, светлая/тёмная темы</li>
+    </ul>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">09 · Технологии</div>
+    <h2>Современный и проверяемый стек</h2>
+    <div class="two">
+      <div class="panel"><h3>Frontend</h3><p>Next.js 16, React 19, TypeScript, собственная дизайн-система, PWA, Leaflet.</p></div>
+      <div class="panel"><h3>Backend</h3><p>Java 21, Spring Boot 4, PostgreSQL 16 + PostGIS, Flyway, S3, ClamAV.</p></div>
+    </div>
+    <div class="stat"><span>38 экранов</span><span>144 backend-теста</span><span>214 Playwright</span><span>0 уязвимостей npm</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">10 · Стадия</div>
+    <h2>Готовый инженерный фундамент</h2>
+    <div class="two">
+      <div class="panel"><h3>Что готово</h3><ul><li>Рабочие сценарии</li><li>Тесты, сборка, документация</li><li>Дизайн-система и прототип</li><li>60 OSM-кандидатов мест Новосибирска</li></ul></div>
+      <div class="panel"><h3>Что открыто</h3><ul><li>0 пользователей и 0 выручки</li><li>Нет production-домена и стенда</li><li>Юридические документы — черновики</li><li>Нужен пилот и проверка базы мест</li></ul></div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">11 · Покупателю</div>
+    <h2>Что передаётся вместе с продуктом</h2>
+    <ul>
+      <li>Исходный код backend и frontend</li>
+      <li>Миграции БД, тесты и CI</li>
+      <li>Дизайн-система и прототип</li>
+      <li>Документация: архитектура, эксплуатация, безопасность, API</li>
+      <li>Материалы для пилота и чек-листы передачи</li>
+    </ul>
+    <div class="note">Код и материалы являются проприетарными. Копирование и использование без письменного разрешения правообладателя запрещены.</div>
+  </section>
+</div>
+
+<div class="controls">
+  <button type="button" id="prev" aria-label="Предыдущий слайд">←</button>
+  <span id="counter">1 / 12</span>
+  <button type="button" id="next" aria-label="Следующий слайд">→</button>
+</div>
+
+<script>
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const counter = document.getElementById('counter');
+  let index = 0;
+  function show(nextIndex) {
+    index = (nextIndex + slides.length) % slides.length;
+    slides.forEach((slide, i) => slide.classList.toggle('active', i === index));
+    counter.textContent = (index + 1) + ' / ' + slides.length;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  document.getElementById('prev').addEventListener('click', () => show(index - 1));
+  document.getElementById('next').addEventListener('click', () => show(index + 1));
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowRight' || event.key === ' ') show(index + 1);
+    if (event.key === 'ArrowLeft') show(index - 1);
+  });
+</script>
+</body>
+</html>
